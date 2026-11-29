@@ -59,6 +59,19 @@ def _done_enum_from_schema(schema: dict) -> set[str]:
     raise AssertionError("done-marker schema missing string enum branch")
 
 
+def test_engine_enums_match_engine_specs() -> None:
+    """Refs sumipan/ghdag#8298 AC11."""
+    expected = sorted(ENGINE_SPECS)
+    exec_schema = load_schema("exec-record")
+    reply_schema = load_schema("reply-block")
+    exec_enum = exec_schema["properties"]["engine"]["enum"]
+    reply_enum = reply_schema["properties"]["children"]["items"]["properties"][
+        "engine"
+    ]["enum"]
+    assert exec_enum == expected
+    assert reply_enum == expected
+
+
 def test_workflow_config_key_sets_match_loader() -> None:
     schema = load_schema("workflow-config")
     assert set(schema["properties"]) == set(WORKFLOW_KEYS)

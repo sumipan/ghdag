@@ -13,7 +13,7 @@
     },
     "engine": {
       "type": "string",
-      "enum": ["claude", "codex", "cursor", "gemini", "shell"],
+      "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
       "description": "Engine used to run command."
     },
     "model": {
