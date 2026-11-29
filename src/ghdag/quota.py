@@ -987,11 +987,8 @@ def _effective_manual_override(sources: list[PauseSource], now: datetime) -> Pau
     manual = _manual_override_active(sources, now)
     if manual is None:
         return None
-    for src in sources:
-        if src.kind != "failure" or src.available:
-            continue
-        if src.observed_at > manual.observed_at:
-            return None
+    if _failure_beating_manual_override(sources, manual) is not None:
+        return None
     return manual
 
 
