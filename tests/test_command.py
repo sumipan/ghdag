@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
+import sys
 
 import pytest
 
@@ -172,3 +173,15 @@ class TestInjectResume:
         spec = ENGINE_SPECS[engine]
         cmd = render_exec_command(spec, order_path="jobs/x.md", model="M")
         assert inject_resume(spec, cmd, "S") == cmd
+
+
+def test_render_agy_wraps_order_as_ndjson() -> None:
+    """Refs sumipan/ghdag#8298 AC2."""
+    spec = ENGINE_SPECS["agy"]
+    cmd = render_exec_command(spec, order_path="o.md", model="m")
+    expected = (
+        f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt < o.md | "
+        "agy --model 'm' --input-format stream-json --output-format stream-json "
+        "--dangerously-skip-permissions"
+    )
+    assert cmd == expected

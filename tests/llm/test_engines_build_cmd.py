@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from ghdag.core.capabilities import WEB_RESEARCH
-from ghdag.llm import Permission
-from ghdag.llm.engines import build_llm_cmd
+import pytest
+
+from ghdag.core.capabilities import WEB_RESEARCH, Permission
+from ghdag.core.command import _build_agy_flags
+from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.llm.engines import _engine_stdin, build_llm_cmd
+from ghdag.llm.ndjson_prompt import wrap_prompt
 
 
 class TestBuildLLMCmd:
@@ -40,3 +44,57 @@ class TestBuildLLMCmdCapabilities:
         cmd = build_llm_cmd("claude", "claude-sonnet-4-6", "hello", permission=caps)
         allowed_idx = cmd.index("--allowed-tools")
         assert cmd[allowed_idx + 1] == "Read,WebSearch,WebFetch"
+
+
+_STREAM_JSON_PAIR = ["--input-format", "stream-json", "--output-format", "stream-json"]
+
+
+@pytest.mark.parametrize(
+    ("permission", "danger", "expected_head"),
+    [
+        (Permission(), False, "--mode=accept-edits"),
+        (Permission(), True, "--dangerously-skip-permissions"),
+        (Permission(sandbox="readonly"), False, "--mode=plan"),
+    ],
+)
+def test_agy_permission_flags(
+    permission: Permission,
+    danger: bool,
+    expected_head: str,
+) -> None:
+    """Refs sumipan/ghdag#8298 AC3."""
+    flags = _build_agy_flags(permission, danger)
+    assert flags[0] == expected_head
+    assert flags[-4:] == _STREAM_JSON_PAIR
+
+
+def test_agy_readonly_with_bypass_raises() -> None:
+    """Refs sumipan/ghdag#8298 AC3."""
+    with pytest.raises(ValueError):
+        _build_agy_flags(
+            Permission(sandbox="readonly"),
+            dangerously_skip_permissions=True,
+        )
+
+
+def test_agy_prompt_not_in_argv() -> None:
+    """Refs sumipan/ghdag#8298 AC4."""
+    cmd = build_llm_cmd("agy", "gemini-4-hydrogen-medium", "HELLO-PROMPT")
+    assert cmd == [
+        "agy",
+        "--model",
+        "gemini-4-hydrogen-medium",
+        "--mode=accept-edits",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+    ]
+
+
+def test_agy_stdin_is_ndjson() -> None:
+    """Refs sumipan/ghdag#8298 AC12."""
+    agy_stdin = _engine_stdin(ENGINE_SPECS["agy"], "P", "S")
+    assert agy_stdin == wrap_prompt("P\n\nS")
+    claude_stdin = _engine_stdin(ENGINE_SPECS["claude"], "P", "S")
+    assert claude_stdin == "P\n\nS"

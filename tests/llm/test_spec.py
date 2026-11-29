@@ -8,7 +8,7 @@ import pytest
 
 from ghdag.core import engine_spec as engine_spec_mod
 from ghdag.core.command import render_exec_command
-from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, warn_if_unverified
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
 
 
 class TestEngineSpec:
@@ -61,6 +61,12 @@ class TestEngineSpec:
 
     def test_gemini_spec_not_verified(self):
         assert ENGINE_SPECS["gemini"].verified is False
+
+    def test_agy_spec_is_unverified(self):
+        """Refs sumipan/ghdag#8298 AC1."""
+        spec = ENGINE_SPECS["agy"]
+        assert spec.input_mode is InputMode.STDIN_NDJSON
+        assert spec.verified is False
 
     def test_claude_spec_verified(self):
         assert ENGINE_SPECS["claude"].verified is True
