@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.158.5 - 2026-11-29
+
+### Added
+
+- checks: run branch-affected tests in the dev pipeline
+
+### Fixed
+
+- repair: remove unused repo in empty-junit test (#8311)
+
 ## 0.158.4 - 2026-11-29
 
 ### Changed
