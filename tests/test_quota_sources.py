@@ -100,3 +100,127 @@ def test_engine_row_without_sources_has_no_pause_source(tmp_path: Path) -> None:
     snap = gate.snapshot(now=_dt(12, 1))
     assert snap.engines["claude"].status == "available"
     assert snap.engines["claude"].sources == ()
+
+
+def test_failure_observed_after_manual_override_pauses_until_failure_expires(
+    tmp_path: Path,
+) -> None:
+    """Issue #7929 — failure reported after manual override wins until failure expires."""
+    gate = QuotaGate(tmp_path / "quota-gate.json", pause_ttl_seconds=None)
+    t_budget = _dt(12)
+    t_manual = _dt(13)
+    t_failure_report = _dt(13, 30)
+    t_failure_until = _dt(14)
+    t_override_until = _dt(16)
+
+    gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=t_budget,
+        kind="budget",
+        resume_at=None,
+        reason="budget exhausted",
+    )
+    gate.report(
+        engine="claude",
+        status="available",
+        observed_at=t_manual,
+        kind="manual",
+        resume_at=t_override_until,
+        reason="override",
+    )
+    failure_result = gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=t_failure_report,
+        kind="failure",
+        resume_at=t_failure_until,
+        reason="WAIT_QUOTA",
+    )
+    assert failure_result.applied is True
+
+    snap = gate.snapshot(now=_dt(13, 45))
+    assert snap.engines["claude"].status == "paused"
+    assert snap.engines["claude"].resume_at == t_failure_until
+    assert snap.engines["claude"].override_until is None
+
+    launch = gate.admit(
+        task_uuid="task-1",
+        engine="claude",
+        phase="launch",
+        now=_dt(13, 45),
+    )
+    assert launch.allowed is False
+
+
+def test_manual_override_resumes_after_post_override_failure_expires(tmp_path: Path) -> None:
+    """Issue #7929 — manual override applies again after a newer failure's until passes."""
+    gate = QuotaGate(tmp_path / "quota-gate.json", pause_ttl_seconds=None)
+    t_failure_until = _dt(14)
+    t_override_until = _dt(16)
+
+    gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=_dt(12),
+        kind="budget",
+        resume_at=None,
+    )
+    gate.report(
+        engine="claude",
+        status="available",
+        observed_at=_dt(13),
+        kind="manual",
+        resume_at=t_override_until,
+    )
+    gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=_dt(13, 30),
+        kind="failure",
+        resume_at=t_failure_until,
+    )
+
+    snap = gate.snapshot(now=_dt(15))
+    assert snap.engines["claude"].status == "available"
+    assert snap.engines["claude"].override_until == t_override_until
+
+    launch = gate.admit(
+        task_uuid="task-2",
+        engine="claude",
+        phase="launch",
+        now=_dt(15),
+    )
+    assert launch.allowed is True
+
+
+def test_failure_before_manual_override_stays_hidden_by_override(tmp_path: Path) -> None:
+    """Issue #7929 — failure observed before manual override does not block admission."""
+    gate = QuotaGate(tmp_path / "quota-gate.json", pause_ttl_seconds=None)
+
+    gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=_dt(12),
+        kind="failure",
+        resume_at=_dt(14),
+        reason="old failure",
+    )
+    gate.report(
+        engine="claude",
+        status="available",
+        observed_at=_dt(13),
+        kind="manual",
+        resume_at=_dt(16),
+    )
+
+    snap = gate.snapshot(now=_dt(13, 30))
+    assert snap.engines["claude"].status == "available"
+
+    launch = gate.admit(
+        task_uuid="task-3",
+        engine="claude",
+        phase="launch",
+        now=_dt(13, 30),
+    )
+    assert launch.allowed is True

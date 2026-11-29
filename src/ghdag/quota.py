@@ -139,11 +139,6 @@ class QuotaGate:
             existing = state["engines"].get(engine_name)
             sources = _sources_from_engine_payload(existing)
             active = _active_sources(sources, observed)
-            manual_override_kept_available = (
-                status == "paused"
-                and kind != "manual"
-                and _manual_override_active(active, observed) is not None
-            )
 
             same_kind = _source_for_kind(sources, kind)
             if same_kind is not None and observed < same_kind.observed_at:
@@ -183,6 +178,11 @@ class QuotaGate:
 
             active = _active_sources(sources, observed)
             derived = _derive_from_sources(active, observed)
+            manual_override_kept_available = (
+                status == "paused"
+                and kind != "manual"
+                and _effective_manual_override(active, observed) is not None
+            )
             if sources:
                 state["engines"][engine_name] = _engine_payload_from_sources(sources, derived)
             elif derived.status == "available":
@@ -983,6 +983,30 @@ def _manual_override_active(sources: list[PauseSource], now: datetime) -> PauseS
     return None
 
 
+def _effective_manual_override(sources: list[PauseSource], now: datetime) -> PauseSource | None:
+    manual = _manual_override_active(sources, now)
+    if manual is None:
+        return None
+    for src in sources:
+        if src.kind != "failure" or src.available:
+            continue
+        if src.observed_at > manual.observed_at:
+            return None
+    return manual
+
+
+def _failure_beating_manual_override(
+    sources: list[PauseSource],
+    manual: PauseSource,
+) -> PauseSource | None:
+    for src in sources:
+        if src.kind != "failure" or src.available:
+            continue
+        if src.observed_at > manual.observed_at:
+            return src
+    return None
+
+
 def _sources_from_engine_payload(payload: dict | None) -> list[PauseSource]:
     if payload is None:
         return []
@@ -1034,7 +1058,7 @@ def _derive_from_sources(active: list[PauseSource], now: datetime) -> EngineQuot
             override_until=None,
         )
 
-    manual = _manual_override_active(active, now)
+    manual = _effective_manual_override(active, now)
     if manual is not None:
         override_until = manual.until
         observed_at = max(s.observed_at for s in active)
@@ -1046,6 +1070,20 @@ def _derive_from_sources(active: list[PauseSource], now: datetime) -> EngineQuot
             sources=tuple(_ordered_sources(active)),
             override_until=override_until,
         )
+
+    raw_manual = _manual_override_active(active, now)
+    if raw_manual is not None:
+        beating = _failure_beating_manual_override(active, raw_manual)
+        if beating is not None:
+            reason = None if not beating.reason else f"failure: {beating.reason}"
+            return EngineQuotaState(
+                status="paused",
+                observed_at=beating.observed_at,
+                resume_at=beating.until,
+                reason=reason,
+                sources=tuple(_ordered_sources(active)),
+                override_until=None,
+            )
 
     unavailable = [s for s in active if not s.available]
     if unavailable:
