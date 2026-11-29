@@ -6,6 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ghdag.config.env import ghdag_audit_path
 from ghdag.core.models.files import PathTraversalError, WriteResult
 from ghdag.io.audit import append_audit_record, now_ts
 
@@ -63,7 +64,8 @@ def md_write(
             os.unlink(tmp)
         raise
 
-    audit_path = resolved.parent / "audit.jsonl"
+    audit_env = ghdag_audit_path()
+    audit_path = Path(audit_env) if audit_env else resolved.parent / "audit.jsonl"
     audit_kwargs: dict[str, str] = {}
     if source is not None:
         audit_kwargs["source"] = source

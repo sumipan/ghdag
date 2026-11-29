@@ -1,4 +1,5 @@
 """Tests for ghdag.files.promote (md_promote)."""
+import json
 from pathlib import Path
 
 import pytest
@@ -134,3 +135,38 @@ class TestDagHooksIntegration:
                     engine._launcher.check_completions()
 
         hooks.check_promote_target.assert_called_once()
+
+
+class TestMdPromoteAuditPath:
+    def test_env_set_writes_to_env_path(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Issue #8242: GHDAG_AUDIT_PATH directs md_promote audit records."""
+        from ghdag.files.promote import md_promote
+
+        audit_file = repo_root / "logs" / "audit.jsonl"
+        audit_file.parent.mkdir(parents=True)
+        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(audit_file))
+
+        write_file(repo_root / "result" / "r1.md", "content\n")
+        write_file(repo_root / "notes" / "summary.md", "# Summary\n")
+
+        md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
+
+        record = json.loads(audit_file.read_text(encoding="utf-8").strip())
+        assert record["event_type"] == "md_promote"
+        assert record["target_path"] == "notes/summary.md"
+        assert not (repo_root / "notes" / "audit.jsonl").exists()
+
+    def test_env_unset_writes_next_to_target(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Issue #8242: without GHDAG_AUDIT_PATH, audit stays beside the promote target."""
+        from ghdag.files.promote import md_promote
+
+        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+
+        write_file(repo_root / "result" / "r1.md", "content\n")
+        write_file(repo_root / "notes" / "summary.md", "# Summary\n")
+
+        md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
+
+        local_audit = repo_root / "notes" / "audit.jsonl"
+        record = json.loads(local_audit.read_text(encoding="utf-8").strip())
+        assert record["event_type"] == "md_promote"
