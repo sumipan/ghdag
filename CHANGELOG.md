@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.158.4 - 2026-11-29
+
+### Changed
+
+- issuesmith: add checks declaration for ghdag
+
 ## 0.158.3 - 2026-11-29
 
 ### Fixed
