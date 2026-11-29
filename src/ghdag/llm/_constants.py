@@ -4,6 +4,12 @@ from __future__ import annotations
 
 # Fallback defaults (used when no YAML config file exists)
 DEFAULT_ENGINE_MODELS: dict[str, list[str]] = {
+    "agy": [
+        "gemini-4-hydrogen-low",
+        "gemini-4-hydrogen-medium",
+        "gemini-4-hydrogen-high",
+        "gemini-4-hydrogen-xhigh",
+    ],
     "claude": [
         "claude-opus-4-7",
         "claude-opus-4-6",

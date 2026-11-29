@@ -14,6 +14,7 @@ _WARNED_ENGINES: set[str] = set()
 
 class InputMode(Enum):
     STDIN = auto()  # feed via `< <order>` (default)
+    STDIN_NDJSON = auto()  # wrap order as NDJSON on stdin (agy stream-json)
     ARGV = auto()   # put the order path at the end of argv (shell)
 
 
@@ -69,6 +70,18 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag_position="trailing",
         # --disable-slash-commands is added only when isolation=True (GHDAG_ENGINE_ISOLATION)
         extra_args=("--output-format", "stream-json", "--verbose"),
+    ),
+    "agy": EngineSpec(
+        name="agy", cli="agy",
+        input_mode=InputMode.STDIN_NDJSON,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag="--model",
+        default_model="gemini-4-hydrogen-medium",
+        danger_flag="--dangerously-skip-permissions",
+        danger_flag_position="trailing",
+        extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
+        verified=False,
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",

@@ -12,8 +12,15 @@ import pytest
 from ghdag.llm.engines import EngineModelError
 from ghdag.llm.quota_probe import (
     QuotaProbeUnsupportedError,
+    agy_usage_argv,
     probe_quota_windows,
 )
+
+
+def test_agy_usage_argv() -> None:
+    """Refs sumipan/ghdag#8298 AC10."""
+    assert agy_usage_argv() == ["agy", "-p=/usage", "--output-format", "json"]
+    assert "--disable-slash-commands" not in agy_usage_argv()
 
 
 def _rate_limit_line(

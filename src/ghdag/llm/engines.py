@@ -33,7 +33,7 @@ from ghdag.core.command import (
     _build_cursor_flags,
     build_llm_cmd,
 )
-from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
 from ghdag.core.exceptions import ConfigError, LLMParseError
 from ghdag.core.models.metrics import FailureClass, TokenUsage
 from ghdag.core.ports.output import EngineError
@@ -181,6 +181,14 @@ def validate_engine_model(engine: str, model: str | None) -> str:
 # (whether global config isolation is possible). Unsupported on cursor because its CLI has no
 # skills/rules isolation flag (physical isolation is the alternative).
 _UNSUPPORTED_PERMISSION_ATTRS: dict[str, set[str]] = {
+    "agy": {
+        "allowed_tools",
+        "disallowed_tools",
+        "resume",
+        "web_search",
+        "isolation",
+        "permission_mode",
+    },
     "gemini": {
         "disallowed_tools",
         "allowed_tools",
@@ -219,9 +227,10 @@ def _resolve_isolation(isolation: bool | None) -> bool:
 #   documents what was previously silently ignored.
 # Engines whose command builder turns permission_mode="bypassPermissions" into a bypass
 # flag (codex: --dangerously-bypass-approvals-and-sandbox, cursor: --force).
-_BYPASS_FLAG_ENGINES: frozenset[str] = frozenset({"codex", "cursor"})
+_BYPASS_FLAG_ENGINES: frozenset[str] = frozenset({"agy", "codex", "cursor"})
 
 _IGNORED_PERMISSION_ATTRS: dict[str, set[str]] = {
+    "agy": {"disallowed_tools"},
     "codex": {"allowed_tools", "disallowed_tools"},
     "cursor": {"disallowed_tools", "web_search"},
 }
@@ -454,6 +463,23 @@ def _compose_stdin(prompt: str, stdin_text: str | None) -> str:
     return prompt + "\n\n" + stdin_text
 
 
+def _engine_stdin(
+    spec: EngineSpec | None,
+    prompt: str,
+    stdin_text: str | None,
+) -> str | None:
+    """Resolve subprocess stdin for the engine input mode."""
+    from ghdag.llm.ndjson_prompt import wrap_prompt
+
+    if spec is None:
+        return stdin_text
+    if spec.input_mode is InputMode.STDIN:
+        return _compose_stdin(prompt, stdin_text)
+    if spec.input_mode is InputMode.STDIN_NDJSON:
+        return wrap_prompt(_compose_stdin(prompt, stdin_text))
+    return stdin_text
+
+
 def _launch_failure_result(executable: str, returncode: int, reason: str, t0: float) -> _SubprocessRun:
     """Turn a launch failure (FileNotFoundError / PermissionError) into a shell-style run."""
     return _SubprocessRun(
@@ -643,9 +669,7 @@ def _call_once(
     # STDIN engines (claude / cursor / gemini / codex) receive the prompt via stdin
     # (on argv it would exceed Linux MAX_ARG_STRLEN and fail with E2BIG).
     spec = ENGINE_SPECS.get(engine)
-    effective_stdin = stdin_text
-    if spec and spec.input_mode is InputMode.STDIN:
-        effective_stdin = _compose_stdin(prompt, stdin_text)
+    effective_stdin = _engine_stdin(spec, prompt, stdin_text)
 
     cmd = build_llm_cmd(
         engine,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import sys
 from collections.abc import Callable
 from typing import Protocol
 
@@ -17,6 +18,7 @@ __all__ = [
     "EngineAdapter",
     "_PERMISSION_FLAG_BUILDERS",
     "_GenericAdapter",
+    "_build_agy_flags",
     "_build_claude_flags",
     "_build_codex_flags",
     "_build_cursor_flags",
@@ -183,6 +185,28 @@ def _build_cursor_flags(
     return flags
 
 
+def _build_agy_flags(
+    permission: Permission, dangerously_skip_permissions: bool
+) -> list[str]:
+    bypass = (
+        dangerously_skip_permissions
+        or permission.permission_mode == "bypassPermissions"
+    )
+    flags: list[str] = []
+    if permission.sandbox == "readonly":
+        if bypass:
+            raise ValueError(
+                "sandbox='readonly' conflicts with --force (bypass permissions)"
+            )
+        flags.append("--mode=plan")
+    elif bypass:
+        flags.append("--dangerously-skip-permissions")
+    else:
+        flags.append("--mode=accept-edits")
+    flags += ["--input-format", "stream-json", "--output-format", "stream-json"]
+    return flags
+
+
 def _build_codex_flags(
     permission: Permission, dangerously_skip_permissions: bool
 ) -> list[str]:
@@ -206,6 +230,7 @@ def _build_codex_flags(
 
 
 _PERMISSION_FLAG_BUILDERS: dict[str, Callable[[Permission, bool], list[str]]] = {
+    "agy": _build_agy_flags,
     "claude": _build_claude_flags,
     "cursor": _build_cursor_flags,
     "codex": _build_codex_flags,
@@ -274,11 +299,15 @@ def render_exec_command(
         parts.append(order_path)
         return " ".join(parts)
 
-    if spec.input_mode is not InputMode.STDIN:
+    if spec.input_mode not in {InputMode.STDIN, InputMode.STDIN_NDJSON}:
         raise ValueError(f"Unknown input_mode: {spec.input_mode!r}")
 
     pre_args = _capability_pre_subcommand_args(spec.name, spec, permission)
     if in_container:
+        if spec.input_mode is InputMode.STDIN_NDJSON:
+            raise ValueError(
+                f"sandbox='container' is not supported for STDIN_NDJSON engine {spec.name!r}"
+            )
         assert permission is not None
         parts = [*container_prefix(permission), spec.cli]
     else:
@@ -312,7 +341,7 @@ def render_exec_command(
         if effective_extra_args:
             parts.extend(effective_extra_args)
     else:
-        # claude / gemini / codex: prompt → model → resume → extra_args → danger/perm
+        # claude / gemini / codex / agy: prompt → model → resume → extra_args → danger/perm
         _append_prompt_flag()
         _append_model()
         if resume_flags:
@@ -321,7 +350,14 @@ def render_exec_command(
             parts.extend(effective_extra_args)
         _append_danger_or_perm()
 
-    return " ".join(parts) + f" < {shlex.quote(order_path)}"
+    engine_cmd = " ".join(parts)
+    if spec.input_mode is InputMode.STDIN_NDJSON:
+        prefix = (
+            f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt "
+            f"< {shlex.quote(order_path)} | "
+        )
+        return prefix + engine_cmd
+    return engine_cmd + f" < {shlex.quote(order_path)}"
 
 
 def inject_resume(spec: EngineSpec, command: str, session_id: str) -> str:
