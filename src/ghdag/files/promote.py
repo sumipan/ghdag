@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from ghdag.config.env import ghdag_audit_path
 from ghdag.core.models.files import AppendStatus, PathTraversalError, PromoteResult, PromoteStatus
 from ghdag.files.append import md_append
 from ghdag.files.reader import md_read
@@ -69,7 +70,8 @@ def md_promote(
     else:
         promote_status = PromoteStatus.PROMOTED
 
-    audit_path = resolved_target.parent / "audit.jsonl"
+    audit_env = ghdag_audit_path()
+    audit_path = Path(audit_env) if audit_env else resolved_target.parent / "audit.jsonl"
     try:
         _write_promote_audit(
             audit_path,
