@@ -87,7 +87,7 @@ def test_changed_test_file_selected(tmp_path: Path) -> None:
 
 def test_no_affected_tests_writes_empty_junit(tmp_path: Path) -> None:
     """Refs #8311 AC3: no tests writes empty junit and skips pytest."""
-    repo = _init_repo(tmp_path)
+    _init_repo(tmp_path)
     junit = tmp_path / "out" / "junit.xml"
     argv = ["-q", f"--junitxml={junit}"]
 
