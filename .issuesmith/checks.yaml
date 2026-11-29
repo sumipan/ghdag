@@ -5,6 +5,7 @@ setup:
 lint:
   command: [ruff, check, src/, tests/]
 test:
-  command: [python3, -m, pytest, -q, --junitxml=.issuesmith/junit.xml]
+  command:
+    [python3, .issuesmith/affected_tests.py, -q, --junitxml=.issuesmith/junit.xml]
   report: junit
   report_path: .issuesmith/junit.xml
