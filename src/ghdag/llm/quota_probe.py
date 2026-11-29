@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -11,13 +12,19 @@ from ghdag.core.command import build_llm_cmd
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters.agy_stream import agy_quota_windows
 from ghdag.llm.engines import validate_engine_model
 
 PROBE_PROMPT = "Reply with OK only."
 
 PROBE_DEFAULT_MODELS: dict[str, str] = {
+    "agy": "gemini-4-hydrogen-medium",
     "claude": "claude-haiku-4-5-20251001",
 }
+
+
+def agy_usage_argv() -> list[str]:
+    return ["agy", "-p=/usage", "--output-format", "json"]
 
 
 class QuotaProbeUnsupportedError(GhdagError):
@@ -51,24 +58,29 @@ def probe_quota_windows(
     resolved_model = model if model is not None else PROBE_DEFAULT_MODELS[engine]
     resolved_model = validate_engine_model(engine, resolved_model)
 
-    permission = Permission(
-        stream=True,
-        disallowed_tools=TEXT_ONLY.disallowed_tools,
-    )
-    argv = build_llm_cmd(
-        engine,
-        resolved_model,
-        PROBE_PROMPT,
-        permission=permission,
-        isolation=True,
-    )
-    argv += ["--tools", "", "--no-session-persistence", "--strict-mcp-config"]
+    if engine == "agy":
+        argv = agy_usage_argv()
+        run_input: str | None = None
+    else:
+        permission = Permission(
+            stream=True,
+            disallowed_tools=TEXT_ONLY.disallowed_tools,
+        )
+        argv = build_llm_cmd(
+            engine,
+            resolved_model,
+            PROBE_PROMPT,
+            permission=permission,
+            isolation=True,
+        )
+        argv += ["--tools", "", "--no-session-persistence", "--strict-mcp-config"]
+        run_input = PROBE_PROMPT
 
     with tempfile.TemporaryDirectory() as temp_dir:
         try:
             completed = subprocess.run(
                 argv,
-                input=PROBE_PROMPT,
+                input=run_input,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -92,11 +104,19 @@ def probe_quota_windows(
                 stderr=f"probe timed out after {timeout} seconds",
             )
 
-    adapter = get_output_adapter(engine)
-    windows = adapter.extract_quota_windows(
-        completed.stdout.encode("utf-8"),
-        completed.stderr.encode("utf-8"),
-    )
+    if engine == "agy":
+        try:
+            payload = json.loads(completed.stdout)
+        except json.JSONDecodeError:
+            windows: tuple = ()
+        else:
+            windows = agy_quota_windows(payload, resolved_model)
+    else:
+        adapter = get_output_adapter(engine)
+        windows = adapter.extract_quota_windows(
+            completed.stdout.encode("utf-8"),
+            completed.stderr.encode("utf-8"),
+        )
     return QuotaProbeResult(
         engine=engine,
         model=resolved_model,
@@ -111,5 +131,6 @@ __all__ = [
     "PROBE_PROMPT",
     "QuotaProbeResult",
     "QuotaProbeUnsupportedError",
+    "agy_usage_argv",
     "probe_quota_windows",
 ]

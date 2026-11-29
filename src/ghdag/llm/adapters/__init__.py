@@ -55,6 +55,9 @@ def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
     if engine == "codex":
         from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
         return CodexJsonlAdapter()
+    if engine == "agy":
+        from ghdag.llm.adapters.agy_stream import AgyStreamAdapter
+        return AgyStreamAdapter()
     return _DEFAULT_ADAPTER
 
 

@@ -61,7 +61,7 @@
           },
           "engine": {
             "type": "string",
-            "enum": ["claude", "codex", "cursor", "gemini", "shell"],
+            "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
             "description": "LLM engine override; defaults to the parent task."
           },
           "model": {
