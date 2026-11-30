@@ -55,12 +55,14 @@ def test_same_cwd_resumes(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8339 AC7."""
     ws = tmp_path / "workspace"
     ws.mkdir()
+    link = tmp_path / "workspace-link"
+    link.symlink_to(ws)
     launcher = _make_launcher(tmp_path, cwd=ws)
     launcher._session_store.record(
         "parent-uuid",
         "agy",
         "sess-parent",
-        cwd=str(ws),
+        cwd=str(link),
     )
     task = Task(
         uuid="child-uuid",
