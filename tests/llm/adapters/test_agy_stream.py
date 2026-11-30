@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.core.models.metrics import FailureClass, TokenUsage
+from ghdag.dag.task_launcher import _RESUME_ERROR_RE
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.agy_stream import agy_quota_windows
 
@@ -65,6 +66,12 @@ def test_usage_fixture_quota_windows(adapter) -> None:
     assert window.resets_at == datetime(
         2026, 12, 6, 7, 43, 4, tzinfo=timezone.utc
     )
+
+
+def test_resume_not_found_stderr_is_fallback_target() -> None:
+    """Refs sumipan/ghdag#8339 AC10."""
+    stderr = _read_fixture("agy_stream_resume_not_found.stderr")
+    assert _RESUME_ERROR_RE.search(stderr.decode("utf-8"))
 
 
 def test_quota_group_selection_by_model() -> None:

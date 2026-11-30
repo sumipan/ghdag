@@ -42,6 +42,7 @@ class EngineSpec:
     pre_subcommand_args: tuple[str, ...] = ()  # static args after cli, before subcommand
     cli_aliases: tuple[str, ...] = ()  # legacy CLI names for matching only (not used to build argv)
     verified: bool = True
+    resume_binds_workspace: bool = False
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:
@@ -82,6 +83,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag_position="trailing",
         extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
         verified=False,
+        resume_binds_workspace=True,
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",
