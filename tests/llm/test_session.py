@@ -68,3 +68,25 @@ def test_lookup_legacy_record_falls_back_to_mtime(tmp_path):
     assert resolved.engine == "claude"
     assert resolved.session_id == "sess-legacy"
     assert resolved.created_at == expected
+
+
+def test_record_cwd_roundtrip(tmp_path) -> None:
+    """Refs sumipan/ghdag#8339 AC6."""
+    target = tmp_path / "work"
+    target.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    store = SessionStore(tmp_path / ".sessions")
+    store.record("k", "agy", "sess-1", cwd=str(link))
+    resolved = store.lookup("k")
+    assert resolved is not None
+    assert resolved.cwd == os.path.realpath(target)
+
+
+def test_legacy_record_without_cwd(tmp_path) -> None:
+    """Refs sumipan/ghdag#8339 AC6."""
+    store = SessionStore(tmp_path / ".sessions")
+    store.record("legacy", "claude", "sess-old")
+    resolved = store.lookup("legacy")
+    assert resolved is not None
+    assert resolved.cwd is None
