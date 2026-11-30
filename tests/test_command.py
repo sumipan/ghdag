@@ -192,7 +192,7 @@ def test_inject_resume_agy() -> None:
     base = render_exec_command(spec, order_path="o.md", model="m")
     once = inject_resume(spec, base, "S1")
     assert once.count("--resume") == 1
-    assert " --resume 'S1'" in once
+    assert " --model 'm' --resume 'S1'" in once
     assert once.rfind(" | ") < once.index(" --resume 'S1'")
     twice = inject_resume(spec, once, "S2")
     assert twice == once
