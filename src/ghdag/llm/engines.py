@@ -184,7 +184,6 @@ _UNSUPPORTED_PERMISSION_ATTRS: dict[str, set[str]] = {
     "agy": {
         "allowed_tools",
         "disallowed_tools",
-        "resume",
         "web_search",
         "isolation",
         "permission_mode",
@@ -846,6 +845,9 @@ def call(
 
     Walks ``route`` from front to back, skipping paused engines when a
     ``quota_gate`` is provided, and stopping on the first non-retriable failure.
+
+    When ``resume_session_id`` is set for an engine with
+    ``resume_binds_workspace``, callers must ensure ``cwd`` matches the prior run.
     """
     if not route:
         raise ValueError("route must not be empty")

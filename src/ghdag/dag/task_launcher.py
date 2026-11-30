@@ -103,7 +103,7 @@ _RESUME_ERROR_RE = re.compile(
     re.IGNORECASE,
 )
 
-_REPAIR_RESUME_ENGINES = frozenset({"claude", "cursor", "codex"})
+_REPAIR_RESUME_ENGINES = frozenset({"agy", "claude", "cursor", "codex"})
 
 
 @dataclass
@@ -643,7 +643,7 @@ class TaskLauncher:
         logger.info("Launching [%s]: %s", uuid, task.command)
 
         command_before_resume = task.command
-        self._apply_resume_if_available(uuid, task)
+        self._apply_resume_if_available(uuid, task, cwd)
 
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
@@ -885,10 +885,15 @@ class TaskLauncher:
                 exc,
             )
 
+    @staticmethod
+    def _effective_cwd(cwd: str | None) -> str:
+        return os.path.realpath(cwd or os.getcwd())
+
     def _read_completion_facts(
         self,
         uuid: str,
         exit_ctx: _ExitContext,
+        cwd: str | None,
     ) -> tuple[CompletionFacts, str | None]:
         adapter = get_output_adapter(exit_ctx.engine)
         self._observe_quota_from_output(
@@ -926,7 +931,12 @@ class TaskLauncher:
                 exit_ctx.stdout_data, exit_ctx.stderr_bytes
             )
             if session_id and isinstance(exit_ctx.engine, str):
-                self._session_store.record(uuid, exit_ctx.engine, session_id)
+                self._session_store.record(
+                    uuid,
+                    exit_ctx.engine,
+                    session_id,
+                    cwd=self._effective_cwd(cwd),
+                )
             transformed = adapter.extract_result_text(
                 exit_ctx.stdout_data, exit_ctx.stderr_bytes
             )
@@ -1412,7 +1422,9 @@ class TaskLauncher:
         cwd: str | None,
     ) -> bool:
         """Read facts, decide, and apply. Return True to continue the outer loop."""
-        facts, effective_result_path = self._read_completion_facts(uuid, exit_ctx)
+        facts, effective_result_path = self._read_completion_facts(
+            uuid, exit_ctx, cwd
+        )
         # Shell failure output is written only on the plain non-zero exit path.
         adapter = get_output_adapter(exit_ctx.engine)
         if (
@@ -1917,7 +1929,12 @@ class TaskLauncher:
             logger.warning("Failed to relaunch task [%s] for repair turn", uuid, exc_info=True)
             return False
 
-    def _apply_resume_if_available(self, uuid: str, task: Task) -> None:
+    def _apply_resume_if_available(
+        self,
+        uuid: str,
+        task: Task,
+        cwd: str | None = None,
+    ) -> None:
         resume_from_uuid = task.annotations.get("resume_from_uuid")
         if not resume_from_uuid:
             return
@@ -1951,6 +1968,32 @@ class TaskLauncher:
                 parent_session_id=session_id,
                 compacted_session_id=None,
                 engine=task.engine,
+            )
+            return
+
+        spec = ENGINE_SPECS.get(engine) if engine else None
+        if (
+            spec is not None
+            and spec.resume_binds_workspace
+            and (
+                resolved.cwd is None
+                or resolved.cwd != self._effective_cwd(cwd)
+            )
+        ):
+            logger.warning(
+                "Task [%s] resume skipped due to cwd mismatch: parent=%s task=%s",
+                uuid,
+                resolved.cwd,
+                self._effective_cwd(cwd),
+            )
+            write_compaction_audit(
+                self._queue_audit_path(),
+                task_uuid=uuid,
+                status="fallback",
+                reason="cwd_mismatch",
+                parent_session_id=session_id,
+                compacted_session_id=None,
+                engine=engine,
             )
             return
 

@@ -74,6 +74,12 @@ def _seed_running(launcher: TaskLauncher, uuid: str, task: Task) -> None:
     )
 
 
+def test_agy_supports_repair_resume(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8339 AC11."""
+    launcher = _make_launcher(tmp_path)
+    assert launcher._engine_supports_repair_resume("agy") is True
+
+
 class TestRepairTurn:
     def test_invalid_reply_block_triggers_one_repair(self, tmp_path):
         launcher = _make_launcher(tmp_path)

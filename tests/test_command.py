@@ -157,7 +157,7 @@ class TestRenderExecCommandContainer:
 class TestInjectResume:
     """Resume injection into render_exec_command strings (sumipan/nexus#6084)."""
 
-    @pytest.mark.parametrize("engine", ["claude", "cursor", "codex"])
+    @pytest.mark.parametrize("engine", ["agy", "claude", "cursor", "codex"])
     def test_inject_resume_already_resumed_is_unchanged(self, engine: str) -> None:
         spec = ENGINE_SPECS[engine]
         cmd = render_exec_command(
@@ -173,6 +173,29 @@ class TestInjectResume:
         spec = ENGINE_SPECS[engine]
         cmd = render_exec_command(spec, order_path="jobs/x.md", model="M")
         assert inject_resume(spec, cmd, "S") == cmd
+
+
+def test_render_agy_resume_on_engine_side() -> None:
+    """Refs sumipan/ghdag#8339 AC2."""
+    spec = ENGINE_SPECS["agy"]
+    cmd = render_exec_command(
+        spec, order_path="o.md", model="m", resume_session_id="abc"
+    )
+    left, _, right = cmd.partition(" | ")
+    assert "--resume" not in left
+    assert "--resume 'abc'" in right
+
+
+def test_inject_resume_agy() -> None:
+    """Refs sumipan/ghdag#8339 AC3."""
+    spec = ENGINE_SPECS["agy"]
+    base = render_exec_command(spec, order_path="o.md", model="m")
+    once = inject_resume(spec, base, "S1")
+    assert once.count("--resume") == 1
+    assert " --model 'm' --resume 'S1'" in once
+    assert once.rfind(" | ") < once.index(" --resume 'S1'")
+    twice = inject_resume(spec, once, "S2")
+    assert twice == once
 
 
 def test_render_agy_wraps_order_as_ndjson() -> None:
