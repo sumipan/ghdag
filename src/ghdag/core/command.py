@@ -278,7 +278,7 @@ def render_exec_command(
     resume_flags: list[str] = []
     subcommand = list(spec.subcommand)
     if resume_session_id:
-        if spec.name in {"claude", "cursor"}:
+        if spec.name in {"claude", "cursor", "agy"}:
             resume_flags = ["--resume", f"'{resume_session_id}'"]
         elif spec.name == "codex":
             subcommand = ["exec", "resume", f"'{resume_session_id}'"]
@@ -401,6 +401,19 @@ def inject_resume(spec: EngineSpec, command: str, session_id: str) -> str:
                 return command[: match.start()] + replacement + command[match.end() :]
         return command
 
+    if spec.name == "agy":
+        if _RESUME_ALREADY_CLAUDE_CURSOR.search(command):
+            return command
+        pipe_idx = command.rfind(" | ")
+        if pipe_idx < 0:
+            return command
+        right = command[pipe_idx + 3 :]
+        model_match = _MODEL_WITH_VALUE.search(right)
+        if not model_match:
+            return command
+        insert_at = pipe_idx + 3 + model_match.end()
+        return command[:insert_at] + resume_snippet + command[insert_at:]
+
     return command
 
 
@@ -463,7 +476,7 @@ def build_llm_cmd(
             cmd += [spec.prompt_flag_token]
         elif spec.prompt_flag_token:
             cmd += [spec.prompt_flag_token, prompt]
-        if resume_session_id and spec.name in {"claude", "cursor"}:
+        if resume_session_id and spec.name in {"claude", "cursor", "agy"}:
             cmd += ["--resume", resume_session_id]
 
     builder = _PERMISSION_FLAG_BUILDERS.get(engine)

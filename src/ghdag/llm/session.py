@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -19,6 +20,7 @@ class SessionRecord:
     parent_session_id: str | None = None
     is_compacted: bool = False
     summary_tokens: int | None = None
+    cwd: str | None = None
 
 
 class SessionStore:
@@ -27,15 +29,21 @@ class SessionStore:
     def __init__(self, store_dir: str | Path) -> None:
         self._store_dir = Path(store_dir)
 
-    def record(self, key: str, engine: str, session_id: str) -> None:
-        self._atomic_write(
-            key,
-            {
-                "engine": engine,
-                "session_id": session_id,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            },
-        )
+    def record(
+        self,
+        key: str,
+        engine: str,
+        session_id: str,
+        cwd: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "engine": engine,
+            "session_id": session_id,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if cwd is not None:
+            payload["cwd"] = os.path.realpath(cwd)
+        self._atomic_write(key, payload)
 
     def record_compacted(
         self,
@@ -100,6 +108,9 @@ class SessionStore:
         if summary_tokens is not None and not isinstance(summary_tokens, int):
             summary_tokens = None
 
+        raw_cwd = data.get("cwd")
+        record_cwd = raw_cwd if isinstance(raw_cwd, str) else None
+
         return SessionRecord(
             engine=engine,
             session_id=session_id,
@@ -107,6 +118,7 @@ class SessionStore:
             parent_session_id=parent_session_id,
             is_compacted=is_compacted,
             summary_tokens=summary_tokens,
+            cwd=record_cwd,
         )
 
     def invalidate(self, key: str) -> bool:

@@ -128,3 +128,12 @@ class TestRenderExecCommand:
         spec = ENGINE_SPECS["shell"]
         cmd = render_exec_command(spec, order_path="queue/order.sh", model=None)
         assert cmd == "bash -o pipefail queue/order.sh"
+
+
+def test_resume_binds_workspace_only_agy() -> None:
+    """Refs sumipan/ghdag#8339 AC1."""
+    assert ENGINE_SPECS["agy"].resume_binds_workspace is True
+    for name, spec in ENGINE_SPECS.items():
+        if name == "agy":
+            continue
+        assert spec.resume_binds_workspace is False, name

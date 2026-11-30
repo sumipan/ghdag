@@ -92,6 +92,21 @@ def test_agy_prompt_not_in_argv() -> None:
     ]
 
 
+def test_agy_resume_argv() -> None:
+    """Refs sumipan/ghdag#8339 AC4."""
+    cmd = build_llm_cmd(
+        "agy",
+        "gemini-4-hydrogen-medium",
+        "ignored",
+        resume_session_id="abc",
+    )
+    assert cmd[cmd.index("--resume") : cmd.index("--resume") + 2] == [
+        "--resume",
+        "abc",
+    ]
+    assert "ignored" not in cmd
+
+
 def test_agy_stdin_is_ndjson() -> None:
     """Refs sumipan/ghdag#8298 AC12."""
     agy_stdin = _engine_stdin(ENGINE_SPECS["agy"], "P", "S")
