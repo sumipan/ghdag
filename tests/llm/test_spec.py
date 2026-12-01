@@ -137,3 +137,12 @@ def test_resume_binds_workspace_only_agy() -> None:
         if name == "agy":
             continue
         assert spec.resume_binds_workspace is False, name
+
+
+def test_prelaunch_quota_probe_only_agy() -> None:
+    """Refs sumipan/ghdag#8362 AC1."""
+    assert ENGINE_SPECS["agy"].prelaunch_quota_probe is True
+    for name, spec in ENGINE_SPECS.items():
+        if name == "agy":
+            continue
+        assert spec.prelaunch_quota_probe is False, name
