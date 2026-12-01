@@ -45,7 +45,7 @@ def _step_primary_engine(step: dict) -> str:
 def _validate_step_engine_model(
     *,
     engine: str,
-    model: object,
+    has_model: bool,
     handler_name: str,
     step_index: int,
     filename: str,
@@ -58,7 +58,7 @@ def _validate_step_engine_model(
             code="STEP_ENGINE_UNKNOWN",
             hint=f"available engines: {', '.join(sorted(ENGINE_SPECS))}",
         )
-    if engine != "shell" and model is None:
+    if engine != "shell" and not has_model:
         step_id = path_suffix or str(step_index)
         raise ValidationError(
             f"handler '{handler_name}' step[{step_index}]{path_suffix} "
@@ -250,10 +250,9 @@ def _validate(data: dict, filename: str) -> None:
                             code="STEP_ROUTE_INVALID",
                         )
                     cand_engine = str(item.get("engine", "claude"))
-                    cand_model = item.get("model")
                     _validate_step_engine_model(
                         engine=cand_engine,
-                        model=cand_model,
+                        has_model="model" in item,
                         handler_name=handler_name,
                         step_index=i,
                         filename=filename,
@@ -263,7 +262,7 @@ def _validate(data: dict, filename: str) -> None:
                 engine = str(step.get("engine", "claude"))
                 _validate_step_engine_model(
                     engine=engine,
-                    model=step.get("model"),
+                    has_model=has_model,
                     handler_name=handler_name,
                     step_index=i,
                     filename=filename,
