@@ -15,7 +15,6 @@ from ghdag.llm.engines import (
     EngineModelError,
     LLMResult,
     call,
-    get_engine_models,
     list_engines,
     supports_capability,
     validate_engine_model,
@@ -39,7 +38,6 @@ __all__ = [
     "TEXT_ONLY",
     "DANGEROUS_FULL_ACCESS",
     "call",
-    "get_engine_models",
     "list_engines",
     "validate_engine_model",
 ]
