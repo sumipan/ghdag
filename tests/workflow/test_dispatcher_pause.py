@@ -53,29 +53,17 @@ def _read_audit_events(tmp_path: Path) -> list[dict]:
 
 
 def test_pause_file_skips_poll_once(tmp_path):
-    """While the pause file exists, do not call poll_once / dispatch."""
+    """While the pause file exists, the forge is not listed and nothing is queued."""
     pause_file = tmp_path / "pause.txt"
     pause_file.write_text("quota exhausted", encoding="utf-8")
     dispatcher = _make_dispatcher(tmp_path, pause_file=pause_file)
-    poll_calls = 0
-    dispatch_calls = 0
-
-    def record_poll_once() -> list:
-        nonlocal poll_calls
-        poll_calls += 1
-        return []
-
-    def record_dispatch(*_args, **_kwargs) -> None:
-        nonlocal dispatch_calls
-        dispatch_calls += 1
-
-    dispatcher.poll_once = record_poll_once  # type: ignore[method-assign]
-    dispatcher.dispatch = record_dispatch  # type: ignore[method-assign]
+    listed: list[str] = []
+    dispatcher._githubs[0].list_all_issues = lambda state, *a, **k: listed.append(state) or []  # type: ignore[method-assign]
 
     dispatcher.run(max_iterations=2)
 
-    assert poll_calls == 0
-    assert dispatch_calls == 0
+    assert listed == []
+    assert dispatcher._task_queue.method_calls == []
 
 
 def test_pause_and_resume_events_are_recorded_once(tmp_path):

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -14,11 +14,19 @@ from ghdag.dag.task_launcher import TaskLauncher
 
 @dataclass
 class _RecordingProc:
-    pid: int = 424_242
-    poll_result: int | None = None
+    """Leader-only fake (pid=None): no real killpg; records signals it receives."""
+
+    pid: None = None
+    signals: list[str] = field(default_factory=list)
 
     def poll(self) -> int | None:
-        return self.poll_result
+        return None
+
+    def terminate(self) -> None:
+        self.signals.append("TERM")
+
+    def kill(self) -> None:
+        self.signals.append("KILL")
 
 
 class _FakeClock:
@@ -103,7 +111,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        assert rt.term_sent_at is not None
+        assert rt.proc.signals == ["TERM"]
 
     def test_invalid_annotation_falls_back_to_global(self, tmp_path, fake_clock) -> None:
         launcher = _make_launcher(tmp_path, task_timeout=600.0)
@@ -112,7 +120,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        assert rt.term_sent_at is not None
+        assert rt.proc.signals == ["TERM"]
 
     def test_zero_annotation_falls_back_to_global(self, tmp_path, fake_clock) -> None:
         launcher = _make_launcher(tmp_path, task_timeout=600.0)
@@ -121,7 +129,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        assert rt.term_sent_at is not None
+        assert rt.proc.signals == ["TERM"]
 
 
     def test_sigkill_after_kill_grace_when_term_ignored(self, tmp_path, fake_clock) -> None:
@@ -133,11 +141,7 @@ class TestCheckCompletionsTimeoutOverride:
             term_sent_at=fake_clock.monotonic() - 6.0,
         )
         launcher._running[rt.uuid] = rt
-        host = launcher._process_host_for(rt)
-        host.group_exists = lambda _pgid: True  # type: ignore[method-assign]
-        kill_tree_calls: list[object] = []
-        host.kill_tree = lambda proc: kill_tree_calls.append(proc)  # type: ignore[method-assign]
 
         launcher.check_completions()
 
-        assert len(kill_tree_calls) == 1
+        assert rt.proc.signals == ["KILL"]
