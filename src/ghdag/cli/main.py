@@ -6,12 +6,13 @@ import argparse
 import json
 import logging
 import sys
+from typing import NoReturn
 
 from ghdag.core.exceptions import CliUsageError, GhdagError
 
 
 class _GhdagArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         raise CliUsageError(message, hint=f"run '{self.prog} --help' for usage")
 
 
