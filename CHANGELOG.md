@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.160.3 - 2026-12-01
+
+### Added
+
+- exports: drop unused public names from dag, llm, pipeline
+
 ## 0.160.2 - 2026-12-01
 
 ### Added
