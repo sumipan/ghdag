@@ -369,6 +369,23 @@ class AdoptedTask:
     node: str | None = None
 
 
+def _route_head_engine(task: Task) -> str | None:
+    """Return the first route candidate's engine, or None without a route."""
+    route_raw = task.annotations.get("route")
+    if isinstance(route_raw, str):
+        try:
+            route_raw = json.loads(route_raw)
+        except ValueError:
+            return None
+    if not isinstance(route_raw, list) or not route_raw:
+        return None
+    head = route_raw[0]
+    if not isinstance(head, dict):
+        return None
+    engine = head.get("engine")
+    return engine if isinstance(engine, str) and engine else None
+
+
 class TaskLauncher:
     """Manage subprocess launch and completion detection for DAG tasks."""
 
@@ -626,15 +643,18 @@ class TaskLauncher:
         launch_engine = task.engine
         if launch_engine is None:
             launch_engine, _ = parse_engine_model(task.command)
-        if isinstance(launch_engine, str):
-            had_entry = self._engine_quarantine.has_entry(launch_engine)
-            if self._engine_quarantine.is_quarantined(launch_engine):
-                logger.warning("Task [%s] launch skipped: engine %s is quarantined", uuid, launch_engine)
+        # A previous launch may have switched task.engine to a later route
+        # candidate; the head quarantine check must still target route[0].
+        head_engine = _route_head_engine(task) or launch_engine
+        if isinstance(head_engine, str):
+            had_entry = self._engine_quarantine.has_entry(head_engine)
+            if self._engine_quarantine.is_quarantined(head_engine):
+                logger.warning("Task [%s] launch skipped: engine %s is quarantined", uuid, head_engine)
                 return False
             if had_entry:
                 write_quarantine_audit(
                     self._queue_audit_path(),
-                    engine=launch_engine,
+                    engine=head_engine,
                     action="expire",
                     cooldown_sec=None,
                 )
