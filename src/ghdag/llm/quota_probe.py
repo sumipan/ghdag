@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import build_llm_cmd
@@ -41,6 +43,13 @@ class QuotaProbeResult:
     returncode: int
     windows: tuple[QuotaWindow, ...]
     stderr: str
+
+
+def exhausted_resume_at(windows: Sequence[QuotaWindow]) -> datetime | None:
+    exhausted = [window for window in windows if window.used_percent >= 100]
+    if not exhausted:
+        return None
+    return max(window.resets_at for window in exhausted)
 
 
 def probe_quota_windows(
@@ -132,5 +141,6 @@ __all__ = [
     "QuotaProbeResult",
     "QuotaProbeUnsupportedError",
     "agy_usage_argv",
+    "exhausted_resume_at",
     "probe_quota_windows",
 ]

@@ -43,6 +43,7 @@ class EngineSpec:
     cli_aliases: tuple[str, ...] = ()  # legacy CLI names for matching only (not used to build argv)
     verified: bool = True
     resume_binds_workspace: bool = False
+    prelaunch_quota_probe: bool = False
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:
@@ -84,6 +85,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
         verified=False,
         resume_binds_workspace=True,
+        prelaunch_quota_probe=True,
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",
