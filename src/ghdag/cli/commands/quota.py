@@ -19,6 +19,14 @@ from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import EngineUsage, QuotaGate
 
 
+def _quota_state_corruption_hint(state_dir: str | None) -> str:
+    path = _quota_state_path(state_dir)
+    return (
+        f"check or remove corrupt state file {path} "
+        "to start from an empty quota state"
+    )
+
+
 def cmd_quota_report(args) -> None:
     gate = _build_gate(args.state_dir)
     try:
@@ -32,7 +40,11 @@ def cmd_quota_report(args) -> None:
             reason=args.reason,
         )
     except ValueError as exc:
-        raise GhdagError(str(exc), code="QUOTA_INVALID_INPUT") from exc
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
     print(json.dumps(_report_to_dict(result), ensure_ascii=False))
 
 
@@ -42,7 +54,11 @@ def cmd_quota_clear(args) -> None:
         observed_at = _parse_iso_datetime(args.observed_at, "--observed-at")
         result = gate.clear(engine=args.engine, observed_at=observed_at)
     except ValueError as exc:
-        raise GhdagError(str(exc), code="QUOTA_INVALID_INPUT") from exc
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
     print(json.dumps(_report_to_dict(result), ensure_ascii=False))
 
 
@@ -52,7 +68,11 @@ def cmd_quota_drain(args) -> None:
         gate.drain(engine=args.engine, reason=args.reason, now=datetime.now(timezone.utc))
         snapshot = gate.snapshot()
     except ValueError as exc:
-        raise GhdagError(str(exc), code="QUOTA_INVALID_INPUT") from exc
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
 
     print(json.dumps(_engine_status_payload(snapshot, args.engine), ensure_ascii=False))
 
@@ -63,7 +83,11 @@ def cmd_quota_resume(args) -> None:
         released = gate.resume(engine=args.engine, now=datetime.now(timezone.utc))
         snapshot = gate.snapshot()
     except ValueError as exc:
-        raise GhdagError(str(exc), code="QUOTA_INVALID_INPUT") from exc
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
 
     payload = _engine_status_payload(snapshot, args.engine)
     payload["released"] = released
@@ -118,7 +142,11 @@ def cmd_quota_status(args) -> None:
     try:
         snapshot = gate.snapshot()
     except ValueError as exc:
-        raise GhdagError(str(exc), code="QUOTA_INVALID_INPUT") from exc
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
 
     running_by_engine: dict[str, int] = {}
     for running_state in snapshot.running_tasks.values():
@@ -176,21 +204,39 @@ def cmd_quota_status(args) -> None:
     print(json.dumps(payload, ensure_ascii=False))
 
 
+def _quota_state_path(state_dir: str | None) -> Path:
+    if state_dir:
+        return Path(state_dir) / "quota-gate.json"
+    return resolve_state_dir("jobs") / "quota-gate.json"
+
+
 def _build_gate(state_dir: str | None) -> QuotaGate:
+    state_path = _quota_state_path(state_dir)
     if state_dir:
         d = Path(state_dir)
-        return QuotaGate(d / "quota-gate.json", audit_path=d / "audit.jsonl")
+        return QuotaGate(state_path, audit_path=d / "audit.jsonl")
     # Default: quota state follows GHDAG_STATE_DIR, audit stays in jobs/.
-    return QuotaGate(resolve_state_dir("jobs") / "quota-gate.json", audit_path=Path("jobs") / "audit.jsonl")
+    return QuotaGate(state_path, audit_path=Path("jobs") / "audit.jsonl")
+
+
+_ISO_DATETIME_HINT = "use ISO 8601 with a timezone, e.g. 2026-01-01T00:00:00+00:00"
 
 
 def _parse_iso_datetime(raw: str, field_name: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError as exc:
-        raise ValueError(f"invalid {field_name}: {raw}") from exc
+        raise GhdagError(
+            f"invalid {field_name}: {raw}",
+            code="QUOTA_INVALID_INPUT",
+            hint=_ISO_DATETIME_HINT,
+        ) from exc
     if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
-        raise ValueError(f"{field_name} must be timezone-aware")
+        raise GhdagError(
+            f"{field_name} must be timezone-aware",
+            code="QUOTA_INVALID_INPUT",
+            hint=_ISO_DATETIME_HINT,
+        )
     return parsed
 
 
