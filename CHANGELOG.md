@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.160.5 - 2026-12-01
+
+### Changed
+
+- python: align declared minimum with runtime and CI (3.11)
+
 ## 0.160.3 - 2026-12-01
 
 ### Added
