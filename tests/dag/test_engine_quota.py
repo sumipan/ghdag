@@ -258,13 +258,21 @@ def test_resume_fallback_command_forms_unchanged_across_engines(
     fallback_proc.stdout = io.BytesIO(b"")
     fallback_proc.stderr = io.BytesIO(b"")
 
+    popen_calls: list[tuple[tuple, dict]] = []
+
+    def record_popen(*args, **kwargs):
+        popen_calls.append((args, kwargs))
+        return fallback_proc
+
     with patch(
-        "ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc
-    ) as mock_popen, patch("ghdag.dag.task_launcher.state_mark_done"):
+        "ghdag.dag._process_host.subprocess.Popen", side_effect=record_popen
+    ), patch("ghdag.dag.task_launcher.state_mark_done"):
         engine._launcher.check_completions()
 
-    assert mock_popen.call_args[0][0] == ["bash", "-o", "pipefail", "-c", original_cmd]
-    assert mock_popen.call_args.kwargs.get("start_new_session") is True
+    assert len(popen_calls) == 1
+    launched = popen_calls[0]
+    assert launched[0][0] == ["bash", "-o", "pipefail", "-c", original_cmd]
+    assert launched[1].get("start_new_session") is True
 
 
 def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:

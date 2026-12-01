@@ -53,17 +53,17 @@ def _read_audit_events(tmp_path: Path) -> list[dict]:
 
 
 def test_pause_file_skips_poll_once(tmp_path):
-    """While the pause file exists, do not call poll_once / dispatch."""
+    """While the pause file exists, the forge is not listed and nothing is queued."""
     pause_file = tmp_path / "pause.txt"
     pause_file.write_text("quota exhausted", encoding="utf-8")
     dispatcher = _make_dispatcher(tmp_path, pause_file=pause_file)
-    dispatcher.poll_once = MagicMock(return_value=[])  # type: ignore[method-assign]
-    dispatcher.dispatch = MagicMock()  # type: ignore[method-assign]
+    listed: list[str] = []
+    dispatcher._githubs[0].list_all_issues = lambda state, *a, **k: listed.append(state) or []  # type: ignore[method-assign]
 
     dispatcher.run(max_iterations=2)
 
-    dispatcher.poll_once.assert_not_called()
-    dispatcher.dispatch.assert_not_called()
+    assert listed == []
+    assert dispatcher._task_queue.method_calls == []
 
 
 def test_pause_and_resume_events_are_recorded_once(tmp_path):

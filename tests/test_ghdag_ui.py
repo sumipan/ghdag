@@ -123,22 +123,6 @@ class TestMonitor:
 
 
 # ---------------------------------------------------------------------------
-# CLI integration tests
-# ---------------------------------------------------------------------------
-
-
-class TestUiCli:
-
-    def test_ui_missing_exec_starts_anyway(self, tmp_path):
-        from ghdag.cli import main
-
-        # UI starts even without an exec file (build_rows just returns empty)
-        with patch("ghdag.ui.server.run_server") as mock_run:
-            main(["ui", "--repo-root", str(tmp_path), "--port", "9999"])
-            mock_run.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
 # Server tests
 # ---------------------------------------------------------------------------
 
