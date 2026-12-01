@@ -154,13 +154,27 @@ class TestSignalProcessTree:
 
     def test_refuses_runner_pgid(self) -> None:
         runner = os.getpgrp()
-        proc = MagicMock()
-        proc.pid = runner
-        proc.poll.return_value = None
-        with patch("ghdag.dag._process_host.os.killpg") as mock_killpg:
-            LocalProcessHost().terminate_tree(proc)
-        mock_killpg.assert_not_called()
-        proc.terminate.assert_called_once()
+
+        class _StubProc:
+            pid = runner
+            terminate_calls = 0
+
+            def poll(self):
+                return None
+
+            def terminate(self) -> None:
+                self.terminate_calls += 1
+
+        proc = _StubProc()
+        killpg_calls: list[tuple[int, int]] = []
+
+        def record_killpg(pgid: int, sig: int) -> None:
+            killpg_calls.append((pgid, sig))
+
+        with patch("ghdag.dag._process_host.os.killpg", side_effect=record_killpg):
+            LocalProcessHost().terminate_tree(proc)  # type: ignore[arg-type]
+        assert killpg_calls == []
+        assert proc.terminate_calls == 1
 
 
 
