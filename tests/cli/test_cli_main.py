@@ -127,6 +127,63 @@ class TestStatusJson:
         captured = capsys.readouterr()
         payload = json.loads(captured.out.strip())
         assert payload["error"]["code"] == "STATUS_TARGET_REQUIRED"
+        assert payload["error"]["hint"]
+
+
+class TestCliUsageErrors:
+    """Refs sumipan/nexus#8425 AC1, AC2, AC11."""
+
+    def test_missing_required_arg_reports_cli_usage(self, capsys):
+        from ghdag.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["quota", "report", "claude", "--status", "paused"])
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        assert captured.err.startswith("error[CLI_USAGE]: ")
+        assert any(line.startswith("  hint: ") for line in captured.err.splitlines())
+
+    def test_missing_required_arg_json_reports_cli_usage(self, capsys):
+        from ghdag.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(
+                [
+                    "quota",
+                    "report",
+                    "claude",
+                    "--status",
+                    "paused",
+                    "--json",
+                ]
+            )
+        assert exc.value.code == 2
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out.strip())
+        assert payload["error"]["code"] == "CLI_USAGE"
+        assert payload["error"]["hint"]
+
+    def test_help_and_version_unchanged(self, capsys):
+        from ghdag import __version__
+        from ghdag.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["--help"])
+        assert exc.value.code == 0
+        captured = capsys.readouterr()
+        assert captured.out.startswith("usage: ")
+        assert captured.err == ""
+
+        with pytest.raises(SystemExit) as exc:
+            main(["quota", "report", "--help"])
+        assert exc.value.code == 0
+        captured = capsys.readouterr()
+        assert captured.out.startswith("usage: ")
+        assert captured.err == ""
+
+        main(["version"])
+        captured = capsys.readouterr()
+        assert captured.out.strip() == __version__
 
 
 class TestPythonM:

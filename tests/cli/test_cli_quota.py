@@ -251,6 +251,48 @@ class TestQuotaCli:
         assert payload["error"]["code"] == "QUOTA_INVALID_INPUT"
         assert payload["error"]["message"] == "--observed-at must be timezone-aware"
         assert payload["error"]["exit_code"] == 1
+        assert payload["error"]["hint"]
+
+    def test_quota_report_unparsable_timestamp_has_hint(self, tmp_path, capsys):
+        """Refs sumipan/nexus#8425 AC7."""
+        import json
+
+        from ghdag.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main([
+                "quota",
+                "report",
+                "claude",
+                "--status",
+                "paused",
+                "--observed-at",
+                "notadate",
+                "--state-dir",
+                str(tmp_path),
+                "--json",
+            ])
+        assert exc.value.code == 1
+        payload = json.loads(capsys.readouterr().out.strip())
+        assert payload["error"]["code"] == "QUOTA_INVALID_INPUT"
+        assert payload["error"]["hint"]
+
+    def test_quota_status_corrupt_state_file_hint_includes_path(self, tmp_path, capsys):
+        """Refs sumipan/nexus#8425 AC8."""
+        import json
+
+        from ghdag.cli import main
+
+        state_dir = tmp_path / "state"
+        state_dir.mkdir()
+        (state_dir / "quota-gate.json").write_text("{not json", encoding="utf-8")
+
+        with pytest.raises(SystemExit) as exc:
+            main(["quota", "status", "--state-dir", str(state_dir), "--json"])
+        assert exc.value.code == 1
+        payload = json.loads(capsys.readouterr().out.strip())
+        assert payload["error"]["code"] == "QUOTA_INVALID_INPUT"
+        assert str(state_dir / "quota-gate.json") in (payload["error"]["hint"] or "")
 
     def test_quota_invalid_engine_exits_1(self, tmp_path):
         from ghdag.cli import main

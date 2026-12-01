@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ghdag.core.exceptions import GhdagError
 from ghdag.io.audit import append_audit_record, now_ts
 
 __all__ = [
@@ -45,15 +46,25 @@ class CommitResult:
     paths: tuple[str, ...] = ()
 
 
-class OwnershipError(ValueError):
+class OwnershipError(GhdagError, ValueError):
     """A path is outside ``allow_prefixes`` or the subject does not start with ``<owner>(``."""
 
+    code = "VCS_OWNERSHIP"
 
-class ConflictError(RuntimeError):
+
+class ConflictError(GhdagError, RuntimeError):
     """Rebase onto the remote conflicted; local versions were saved under ``inbox/``."""
 
-    def __init__(self, message: str, inbox_paths: Sequence[Path] = ()) -> None:
-        super().__init__(message)
+    code = "VCS_CONFLICT"
+
+    def __init__(
+        self,
+        message: str,
+        inbox_paths: Sequence[Path] = (),
+        *,
+        hint: str | None = None,
+    ) -> None:
+        GhdagError.__init__(self, message, hint=hint)
         self.inbox_paths: tuple[Path, ...] = tuple(inbox_paths)
 
 
@@ -218,18 +229,29 @@ class GitSink:
 
     def _check_ownership(self, paths: tuple[str, ...], message: str) -> None:
         if not paths:
-            raise OwnershipError("no paths given")
+            raise OwnershipError(
+                "no paths given",
+                hint="pass at least one path under the configured allow_prefixes",
+            )
         for p in paths:
             parts = Path(p).parts
             if Path(p).is_absolute() or ".." in parts:
-                raise OwnershipError(f"path must be relative to repo_root without '..': {p!r}")
+                raise OwnershipError(
+                    f"path must be relative to repo_root without '..': {p!r}",
+                    hint="paths must be relative to repo_root without '..'",
+                )
             if not any(p.startswith(prefix) for prefix in self.allow_prefixes):
                 raise OwnershipError(
-                    f"path {p!r} is outside allow_prefixes {list(self.allow_prefixes)} of sink {self.name!r}"
+                    f"path {p!r} is outside allow_prefixes {list(self.allow_prefixes)} "
+                    f"of sink {self.name!r}",
+                    hint=f"allowed prefixes: {list(self.allow_prefixes)}",
                 )
         subject = message.splitlines()[0] if message else ""
         if not subject.startswith(f"{self.owner}("):
-            raise OwnershipError(f"commit subject must start with {self.owner + '('!r}: {subject!r}")
+            raise OwnershipError(
+                f"commit subject must start with {self.owner + '('!r}: {subject!r}",
+                hint=f"subject must start with '{self.owner}('",
+            )
 
     # --- git plumbing ---
 
@@ -331,6 +353,7 @@ class GitSink:
         raise ConflictError(
             f"rebase onto {upstream} conflicted; saved {len(saved)} file(s) to inbox/",
             inbox_paths=saved,
+            hint="local versions were saved under inbox/; resolve and commit again",
         )
 
     def _audit(self, event: str, result: CommitResult, trailers: Mapping[str, str]) -> None:

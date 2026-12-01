@@ -190,6 +190,22 @@ class TestAuditQueryErrors:
         assert payload["error"]["code"] == "AUDIT_QUERY_MODE_CONFLICT"
         assert payload["error"]["exit_code"] == 2
 
+    def test_no_mode_json_includes_hint(self, tmp_path, capsys):
+        """Refs sumipan/nexus#8425 AC6."""
+        import json
+
+        from ghdag.cli import main
+
+        audit = tmp_path / "audit.jsonl"
+        audit.write_text("")
+
+        with pytest.raises(SystemExit) as exc:
+            main(["audit-query", "--audit-path", str(audit), "--json"])
+        assert exc.value.code == 2
+        payload = json.loads(capsys.readouterr().out.strip())
+        assert payload["error"]["code"] == "AUDIT_QUERY_MODE_REQUIRED"
+        assert payload["error"]["hint"]
+
     def test_invalid_since_exit_2(self, tmp_path, capsys):
         from ghdag.cli import main
 

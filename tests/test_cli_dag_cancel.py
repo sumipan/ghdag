@@ -39,6 +39,7 @@ class TestCliDagCancel:
         assert exc_info.value.code == 1
         payload = json.loads(capsys.readouterr().out.strip())
         assert payload["error"]["code"] == "TASK_NOT_RUNNING"
+        assert payload["error"]["hint"]
         assert not (jobs / "cancel" / uuid).exists()
 
     def test_cancel_waiting_exclusive_creates_control_file(self, tmp_path, capsys, monkeypatch):
