@@ -94,6 +94,7 @@ class TestDagHooksIntegration:
 
         result_file = repo_root / "result" / "r1.md"
         target_file = repo_root / "notes" / "summary.md"
+        write_file(result_file, "promoted content\n")
         write_file(target_file, "# Summary\n")
 
         exec_file = repo_root / "exec.jsonl"
@@ -120,21 +121,16 @@ class TestDagHooksIntegration:
             uuid="t1", task=task, proc=proc,
             started_at=1_700_000_000.0, started_at_mono=10_000.0,
             stderr_buf=io.BytesIO(b""), retry_depth=0,
-            stdout_buf=io.BytesIO(b"promoted content\n"),
+            stdout_buf=io.BytesIO(b""),
         )
         engine._launcher._running["t1"] = rt
 
-        with patch("ghdag.dag.task_launcher.state_mark_done"):
-            with patch("ghdag.files.promote.md_append") as mock_append:
-                from ghdag.core.models.files import AppendResult, AppendStatus
-                mock_append.return_value = AppendResult(
-                    status=AppendStatus.APPENDED, path=str(target_file),
-                    section="Promoted", body_hash="abc123",
-                )
-                with patch("ghdag.files.promote._write_promote_audit"):
-                    engine._launcher.check_completions()
+        with patch("ghdag.dag.task_launcher.state_mark_done"), patch(
+            "ghdag.files.promote._write_promote_audit"
+        ):
+            engine._launcher.check_completions()
 
-        hooks.check_promote_target.assert_called_once()
+        assert "promoted content" in target_file.read_text(encoding="utf-8")
 
 
 class TestMdPromoteAuditPath:

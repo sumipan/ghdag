@@ -172,10 +172,11 @@ class TestRepairTurn:
             retry_depth=0,
             stdout_buf=io.BytesIO(b""),
         )
-        with patch("ghdag.dag._process_host.subprocess.Popen") as popen:
-            launcher.check_completions()
-            popen.assert_not_called()
-
+        launcher.check_completions()
+        done = tmp_path / "jobs" / "done" / uuid
+        assert done.exists()
+        assert done.read_text(encoding="utf-8") == f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
+        assert list(tmp_path.glob("jobs/*-repair*.md")) == []
 
     def test_max_repair_turns_zero_disables_repair(self, tmp_path):
         launcher = _make_launcher(tmp_path, max_repair_turns=0)
@@ -190,9 +191,11 @@ class TestRepairTurn:
         )
         _seed_running(launcher, uuid, task)
         launcher._session_store.record(uuid, "claude", "sess")
-        with patch("ghdag.dag._process_host.subprocess.Popen") as popen:
-            launcher.check_completions()
-            popen.assert_not_called()
+        launcher.check_completions()
+        done = tmp_path / "jobs" / "done" / uuid
+        assert done.exists()
+        assert done.read_text(encoding="utf-8") == f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
+        assert list(tmp_path.glob("jobs/*-repair*.md")) == []
 
 
 
