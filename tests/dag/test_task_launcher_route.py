@@ -262,3 +262,31 @@ def test_skips_quarantined_candidate(tmp_path: Path) -> None:
     _spin_until(third_marker, launcher)
     assert task.engine == "cursor"
     launcher._quota_gate.finish_run(task_uuid=UUID)
+
+
+def test_head_quarantine_checked_after_switch(tmp_path: Path) -> None:
+    """After a switch, the head quarantine check still targets route[0]."""
+    head_marker = tmp_path / "head.txt"
+    task = _route_task(
+        tmp_path,
+        commands=(
+            f"sh -c 'echo head > {head_marker}'",
+            "sh -c 'echo tail'",
+        ),
+        engines=("claude", "codex"),
+    )
+    # Simulate a previous launch that switched to the second candidate.
+    task.engine = "codex"
+    task.command = task.annotations["route"][1]["command"]
+    launcher = _make_launcher(tmp_path)
+
+    launcher._engine_quarantine.enter("claude", cooldown=3600)
+    assert launcher.launch(UUID, task) is False
+    assert UUID not in launcher._running
+
+    launcher2 = _make_launcher(tmp_path / "second")
+    launcher2._engine_quarantine.enter("codex", cooldown=3600)
+    assert launcher2.launch(UUID, task) is True
+    _spin_until(head_marker, launcher2)
+    assert task.engine == "claude"
+    launcher2._quota_gate.finish_run(task_uuid=UUID)
