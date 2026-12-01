@@ -50,6 +50,7 @@ class AdmissionDecision:
     status: str
     reason: str | None
     resume_at: datetime | None
+    cause: Literal["paused", "draining", "engine_limit"] | None = None
 
 
 @dataclass(frozen=True)
@@ -691,6 +692,25 @@ class QuotaGate:
         task_uuid: str = "",
         check_engine_limits: bool = False,
     ) -> AdmissionDecision:
+        stored_sources = _sources_from_engine_payload(state["engines"].get(engine))
+        has_source_backed_drain = _source_for_kind(stored_sources, "drain") is not None
+        active_sources = _active_sources(stored_sources, now)
+        if has_source_backed_drain and any(
+            src.kind == "drain" and not src.available for src in active_sources
+        ):
+            drain_state = _to_drain_state(state["draining_engines"].get(engine))
+            deferred_reason = (
+                fallback_reason
+                or (drain_state.reason if drain_state is not None else None)
+                or "engine draining"
+            )
+            return AdmissionDecision(
+                allowed=False,
+                status="DEFERRED",
+                reason=deferred_reason,
+                resume_at=None,
+                cause="draining",
+            )
         engine_state = _to_engine_state(state["engines"].get(engine), now=now)
         if engine_state is not None and _is_paused(engine_state, now):
             deferred_reason = fallback_reason or engine_state.reason or "quota paused"
@@ -699,10 +719,9 @@ class QuotaGate:
                 status="DEFERRED",
                 reason=deferred_reason,
                 resume_at=engine_state.resume_at,
+                cause="paused",
             )
         drain_state = _to_drain_state(state["draining_engines"].get(engine))
-        stored_sources = _sources_from_engine_payload(state["engines"].get(engine))
-        has_source_backed_drain = _source_for_kind(stored_sources, "drain") is not None
         if drain_state is not None and not has_source_backed_drain:
             deferred_reason = fallback_reason or drain_state.reason or "engine draining"
             return AdmissionDecision(
@@ -710,6 +729,7 @@ class QuotaGate:
                 status="DEFERRED",
                 reason=deferred_reason,
                 resume_at=None,
+                cause="draining",
             )
         if check_engine_limits and self._limits is not None and engine in self._limits:
             if self._count_running_for_engine(state, engine, task_uuid) >= self._limits[engine]:
@@ -718,6 +738,7 @@ class QuotaGate:
                     status="DEFERRED",
                     reason="engine_limit",
                     resume_at=None,
+                    cause="engine_limit",
                 )
         return AdmissionDecision(True, "ALLOWED", None, None)
 

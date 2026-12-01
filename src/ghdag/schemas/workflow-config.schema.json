@@ -124,6 +124,27 @@
           "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
           "description": "Execution engine."
         },
+        "route": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ordered engine/model candidates when quota blocks the preferred engine.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["engine"],
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
+                "description": "Candidate execution engine."
+              },
+              "model": {
+                "type": "string",
+                "description": "LLM model id for this candidate (required for non-shell engines)."
+              }
+            }
+          }
+        },
         "depends": {
           "type": "array",
           "items": { "type": "string" },
