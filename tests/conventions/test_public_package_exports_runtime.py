@@ -28,9 +28,14 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "default_check_rejected",
             "execute_recover",
             "extract_tee_target",
+            "find_reply_block",
             "parse_fanout_spec",
+            "parse_reply_block",
             "parse_wait_quota_signal",
+            "PIPELINE_REPLY_BLOCK_FAILED",
             "plan_recover",
+            "REPLY_BLOCK_INFO",
+            "ReplyBlockError",
             "running_uuids_from_queue_dir",
         }
     ),
@@ -141,6 +146,18 @@ def test_runtime_public_exports_match_curated_contract() -> None:
     for module_name, expected in CURATED_RUNTIME_EXPORTS.items():
         mod = importlib.import_module(module_name)
         assert frozenset(mod.__all__) == expected, module_name
+
+
+def test_dag_reply_block_exports_are_core_objects() -> None:
+    """Issue #8424 — ``ghdag.dag`` reply-block names are re-exports of ``ghdag.core`` objects."""
+    from ghdag import dag
+    from ghdag.core import reply_block, vocabulary
+
+    assert dag.find_reply_block is reply_block.find_reply_block
+    assert dag.parse_reply_block is reply_block.parse_reply_block
+    assert dag.ReplyBlockError is reply_block.ReplyBlockError
+    assert dag.REPLY_BLOCK_INFO is vocabulary.REPLY_BLOCK_INFO
+    assert dag.PIPELINE_REPLY_BLOCK_FAILED is vocabulary.PIPELINE_REPLY_BLOCK_FAILED
 
 
 def test_removed_reexports_require_definition_module() -> None:
