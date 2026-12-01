@@ -12,7 +12,7 @@ from ._util import WaitQuotaSignal, check_pipeline_status, default_check_rejecte
 from ._util import _extract_tee_target as extract_tee_target
 from .audit_hooks import AuditHooks
 from .engine import DagEngine
-from .fanout import FanOutSpec, build_child_jsonl_record, parse_fanout_spec
+from .fanout import FanOutSpec, parse_fanout_spec
 from .hooks import DagHooks
 from .models import DagConfig, Task
 from .recover import execute_recover, plan_recover, running_uuids_from_queue_dir
@@ -27,7 +27,6 @@ __all__ = [
     "PIPELINE_WAIT_QUOTA",
     "Task",
     "WaitQuotaSignal",
-    "build_child_jsonl_record",
     "check_pipeline_status",
     "default_check_rejected",
     "execute_recover",
