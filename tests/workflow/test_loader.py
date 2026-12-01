@@ -274,3 +274,165 @@ handlers:
         err = exc_info.value
         assert err.code == "STEP_DEPENDENCY_UNKNOWN"
         assert err.hint is not None and "existing" in err.hint
+
+
+def test_step_route_loaded(tmp_path):
+    """Refs sumipan/ghdag#8361 AC1 — route step exposes primary engine/model from head candidate."""
+    yaml_content = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - id: search
+        template: search
+        permission: web_research
+        route:
+          - {engine: agy, model: gemini-4-hydrogen-medium}
+          - {engine: cursor, model: gemini-3.8-flash-high}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "search")
+    step = load_workflows(tmp_path)[0].handlers["h"].steps[0]
+    assert step.route == [
+        ("agy", "gemini-4-hydrogen-medium"),
+        ("cursor", "gemini-3.8-flash-high"),
+    ]
+    assert step.engine == "agy"
+    assert step.model == "gemini-4-hydrogen-medium"
+
+
+def test_step_route_and_engine_conflict(tmp_path):
+    """Refs sumipan/ghdag#8361 AC2."""
+    yaml_content = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        engine: claude
+        model: claude-sonnet-4-6
+        route:
+          - {engine: codex, model: gpt-5.6-sol}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "STEP_ROUTE_INVALID"
+
+
+def test_step_route_with_live_render_rejected(tmp_path):
+    """Refs sumipan/ghdag#8361 AC3."""
+    yaml_content = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        render: live
+        route:
+          - {engine: claude, model: claude-sonnet-4-6}
+          - {engine: codex, model: gpt-5.6-sol}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "STEP_ROUTE_INVALID"
+
+
+@pytest.mark.parametrize(
+    ("yaml_fragment", "expected_code"),
+    [
+        (
+            """\
+      - template: step1
+        route:
+          - {engine: noclient, model: x}
+          - {engine: codex, model: gpt-5.6-sol}
+""",
+            "STEP_ENGINE_UNKNOWN",
+        ),
+        (
+            """\
+      - template: step1
+        route:
+          - {engine: claude}
+          - {engine: codex, model: gpt-5.6-sol}
+""",
+            "STEP_MODEL_REQUIRED",
+        ),
+    ],
+    ids=["unknown_engine", "missing_model"],
+)
+def test_step_route_candidate_validation(
+    tmp_path, yaml_fragment: str, expected_code: str
+) -> None:
+    """Refs sumipan/ghdag#8361 AC4."""
+    yaml_content = f"""\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+{yaml_fragment}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == expected_code
+
+
+@pytest.mark.parametrize(
+    ("child_engine", "expect_valid"),
+    [
+        ("agy", True),
+        ("claude", False),
+    ],
+    ids=["matching_parent_engine", "mismatched_parent_engine"],
+)
+def test_step_route_resume_from_uses_first_engine(
+    tmp_path, child_engine: str, expect_valid: bool
+) -> None:
+    """Refs sumipan/ghdag#8361 AC5 — resume_from matches route head engine, not default claude."""
+    yaml_content = f"""\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - id: parent
+        template: parent
+        route:
+          - {{engine: agy, model: gemini-4-hydrogen-medium}}
+          - {{engine: cursor, model: gemini-3.8-flash-high}}
+      - id: child
+        template: child
+        engine: {child_engine}
+        model: gemini-4-hydrogen-medium
+        resume_from: parent
+        depends: [parent]
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "parent", "child")
+    if expect_valid:
+        configs = load_workflows(tmp_path)
+        assert len(configs[0].handlers["h"].steps) == 2
+    else:
+        with pytest.raises(ValidationError) as exc_info:
+            load_workflows(tmp_path)
+        assert exc_info.value.code == "STEP_RESUME_FROM_INVALID"

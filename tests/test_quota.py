@@ -92,3 +92,36 @@ def test_modify_exception_propagates_and_state_is_unchanged(tmp_path: Path) -> N
     assert state_path.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    ("setup", "expected_cause"),
+    [
+        ("pause", "paused"),
+        ("drain", "draining"),
+        ("limit", "engine_limit"),
+    ],
+    ids=["paused", "draining", "engine_limit"],
+)
+def test_admission_decision_cause(
+    tmp_path: Path, setup: str, expected_cause: str
+) -> None:
+    """Refs sumipan/ghdag#8361 AC8 — begin_run rejections expose admission cause."""
+    gate = QuotaGate(tmp_path / "quota-gate.json", limits={"claude": 1})
+    if setup == "pause":
+        gate.report(
+            engine="claude",
+            status="paused",
+            observed_at=_dt(12, 0),
+            resume_at=_dt(17, 0),
+        )
+        decision = gate.begin_run(task_uuid="task-1", engine="claude", now=_dt(12, 5))
+    elif setup == "drain":
+        gate.drain(engine="claude", now=_dt(12, 0))
+        decision = gate.begin_run(task_uuid="task-1", engine="claude", now=_dt(12, 5))
+    else:
+        gate.begin_run(task_uuid="other", engine="claude", now=_dt(12, 0))
+        decision = gate.begin_run(task_uuid="task-1", engine="claude", now=_dt(12, 5))
+
+    assert decision.allowed is False
+    assert decision.cause == expected_cause
+
+

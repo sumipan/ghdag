@@ -302,15 +302,41 @@ class TaskQueue:
             order_filename = self.write_order(
                 ts, step_uuid, order_content, self._queue_dir, engine=engine,
             )
-            record = self._build_exec_record(
-                step_uuid=step_uuid,
-                depends=[step_uuid_map[d] for d in step.depends],
-                order_filename=order_filename,
-                result_filename=result_filename,
-                engine=engine,
-                model=step.model,
-                permission=step.permission,
-            )
+            depends_uuids = [step_uuid_map[d] for d in step.depends]
+            build_kwargs = {
+                "step_uuid": step_uuid,
+                "depends": depends_uuids,
+                "order_filename": order_filename,
+                "result_filename": result_filename,
+                "permission": step.permission,
+            }
+            if step.route and len(step.route) >= 2:
+                route_payload: list[dict[str, object]] = []
+                for cand_engine, cand_model in step.route:
+                    cand_record = self._build_exec_record(
+                        **build_kwargs,
+                        engine=cand_engine,
+                        model=cand_model,
+                    )
+                    route_payload.append(
+                        {
+                            "engine": cand_record["engine"],
+                            "model": cand_record["model"],
+                            "command": cand_record["command"],
+                        }
+                    )
+                record = self._build_exec_record(
+                    **build_kwargs,
+                    engine=engine,
+                    model=step.model,
+                )
+                record.setdefault("annotations", {})["route"] = route_payload
+            else:
+                record = self._build_exec_record(
+                    **build_kwargs,
+                    engine=engine,
+                    model=step.model,
+                )
             record.setdefault("annotations", {})["step_name"] = step_id
             if step.resume_from:
                 record.setdefault("annotations", {})["resume_from_uuid"] = step_uuid_map[

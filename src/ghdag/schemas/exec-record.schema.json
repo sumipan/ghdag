@@ -66,6 +66,30 @@
           "type": "string",
           "enum": ["true"],
           "description": "Marks the task as exclusive (runner holds other launches)."
+        },
+        "route": {
+          "type": "array",
+          "description": "Per-candidate launch commands when the workflow step defined route.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["engine", "command"],
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
+                "description": "Engine for this route candidate."
+              },
+              "model": {
+                "type": ["string", "null"],
+                "description": "Model id when the engine accepts a model flag."
+              },
+              "command": {
+                "type": "string",
+                "description": "Shell command for this candidate (same order path as the head record)."
+              }
+            }
+          }
         }
       },
       "description": "Structured metadata not passed on the CLI argv."

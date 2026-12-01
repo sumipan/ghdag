@@ -30,6 +30,43 @@ from ghdag.core.models.workflow import (
 
 logger = logging.getLogger(__name__)
 
+_ROUTE_ITEM_KEYS = frozenset({"engine", "model"})
+
+
+def _step_primary_engine(step: dict) -> str:
+    route = step.get("route")
+    if isinstance(route, list) and route:
+        first = route[0]
+        if isinstance(first, dict) and "engine" in first:
+            return str(first["engine"])
+    return str(step.get("engine", "claude"))
+
+
+def _validate_step_engine_model(
+    *,
+    engine: str,
+    has_model: bool,
+    handler_name: str,
+    step_index: int,
+    filename: str,
+    path_suffix: str,
+) -> None:
+    if engine not in ENGINE_SPECS:
+        raise ValidationError(
+            f"handler '{handler_name}' step[{step_index}]{path_suffix} "
+            f"has unknown engine {engine!r}: {filename}",
+            code="STEP_ENGINE_UNKNOWN",
+            hint=f"available engines: {', '.join(sorted(ENGINE_SPECS))}",
+        )
+    if engine != "shell" and not has_model:
+        step_id = path_suffix or str(step_index)
+        raise ValidationError(
+            f"handler '{handler_name}' step[{step_index}]{path_suffix} "
+            f"requires 'model': {filename}",
+            code="STEP_MODEL_REQUIRED",
+            hint=f"every non-shell step needs model: {step_id}",
+        )
+
 
 class ValidationError(ConfigError):
     """Raised when workflow YAML fails validation."""
@@ -173,19 +210,63 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}] requires 'template': {filename}",
                     code="STEP_TEMPLATE_REQUIRED",
                 )
-            engine = str(step.get("engine", "claude"))
-            if engine not in ENGINE_SPECS:
+            has_route = "route" in step
+            has_engine = "engine" in step
+            has_model = "model" in step
+            if has_route and (has_engine or has_model):
                 raise ValidationError(
-                    f"handler '{handler_name}' step[{i}] has unknown engine {engine!r}: {filename}",
-                    code="STEP_ENGINE_UNKNOWN",
-                    hint=f"available engines: {', '.join(sorted(ENGINE_SPECS))}",
+                    f"handler '{handler_name}' step[{i}] must not set 'route' "
+                    f"together with 'engine' or 'model': {filename}",
+                    code="STEP_ROUTE_INVALID",
                 )
-            if engine != "shell" and "model" not in step:
-                step_id = step.get("id") or step.get("template") or str(i)
+            render = step.get("render", "frozen")
+            if has_route and render == "live":
                 raise ValidationError(
-                    f"handler '{handler_name}' step[{i}] requires 'model': {filename}",
-                    code="STEP_MODEL_REQUIRED",
-                    hint=f"every non-shell step needs model: {step_id}",
+                    f"handler '{handler_name}' step[{i}].render=live cannot be used "
+                    f"with 'route': {filename}",
+                    code="STEP_ROUTE_INVALID",
+                )
+            route_data = step.get("route")
+            if route_data is not None:
+                if not isinstance(route_data, list) or len(route_data) == 0:
+                    raise ValidationError(
+                        f"handler '{handler_name}' step[{i}].route must be a "
+                        f"non-empty list: {filename}",
+                        code="STEP_ROUTE_INVALID",
+                    )
+                for j, item in enumerate(route_data):
+                    if not isinstance(item, dict):
+                        raise ValidationError(
+                            f"handler '{handler_name}' step[{i}].route[{j}] "
+                            f"must be a mapping: {filename}",
+                            code="STEP_ROUTE_INVALID",
+                        )
+                    unknown_route = sorted(set(item) - _ROUTE_ITEM_KEYS)
+                    if unknown_route:
+                        unknown_paths = ", ".join(unknown_route)
+                        raise ValidationError(
+                            f"handler '{handler_name}' step[{i}].route[{j}] "
+                            f"has unknown key(s): {unknown_paths}: {filename}",
+                            code="STEP_ROUTE_INVALID",
+                        )
+                    cand_engine = str(item.get("engine", "claude"))
+                    _validate_step_engine_model(
+                        engine=cand_engine,
+                        has_model="model" in item,
+                        handler_name=handler_name,
+                        step_index=i,
+                        filename=filename,
+                        path_suffix=f".route[{j}]",
+                    )
+            else:
+                engine = str(step.get("engine", "claude"))
+                _validate_step_engine_model(
+                    engine=engine,
+                    has_model=has_model,
+                    handler_name=handler_name,
+                    step_index=i,
+                    filename=filename,
+                    path_suffix="",
                 )
             permission = step.get("permission")
             if permission is not None and permission not in PERMISSIONS:
@@ -195,7 +276,6 @@ def _validate(data: dict, filename: str) -> None:
                     code="STEP_PERMISSION_UNKNOWN",
                     hint=f"available presets: {', '.join(sorted(PERMISSIONS))}",
                 )
-            render = step.get("render", "frozen")
             if render not in ("frozen", "live"):
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].render must be 'frozen' or 'live' "
@@ -203,7 +283,7 @@ def _validate(data: dict, filename: str) -> None:
                 )
             step_id = step.get("id")
             if isinstance(step_id, str):
-                step_engine_by_id[step_id] = str(step.get("engine", "claude"))
+                step_engine_by_id[step_id] = _step_primary_engine(step)
 
         for i, step in enumerate(steps):
             if not isinstance(step, dict):
@@ -218,14 +298,16 @@ def _validate(data: dict, filename: str) -> None:
             if resume_from not in step_engine_by_id:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].resume_from references unknown step id "
-                    f"{resume_from!r}: {filename}"
+                    f"{resume_from!r}: {filename}",
+                    code="STEP_RESUME_FROM_INVALID",
                 )
-            step_engine = str(step.get("engine", "claude"))
+            step_engine = _step_primary_engine(step)
             parent_engine = step_engine_by_id[resume_from]
             if step_engine != parent_engine:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].resume_from requires same engine "
-                    f"(self={step_engine!r}, parent={parent_engine!r}): {filename}"
+                    f"(self={step_engine!r}, parent={parent_engine!r}): {filename}",
+                    code="STEP_RESUME_FROM_INVALID",
                 )
 
     handler_names = set(data["handlers"].keys())
@@ -354,12 +436,27 @@ def _parse(data: dict, *, workflow_dir: Path | None = None) -> WorkflowConfig:
 
         steps = []
         for s in h.get("steps", []):
+            raw_route = s.get("route")
+            route: list[tuple[str, str | None]] | None = None
+            if isinstance(raw_route, list):
+                route = [
+                    (str(item["engine"]), item.get("model"))
+                    for item in raw_route
+                    if isinstance(item, dict) and "engine" in item
+                ]
+            if route:
+                engine = route[0][0]
+                model = route[0][1]
+            else:
+                engine = s.get("engine", "claude")
+                model = s.get("model")
             steps.append(
                 StepConfig(
                     id=s.get("id"),
                     template=s["template"],
-                    model=s.get("model"),
-                    engine=s.get("engine", "claude"),
+                    model=model,
+                    engine=engine,
+                    route=route,
                     depends=s.get("depends", []),
                     resume_from=s.get("resume_from"),
                     permission=s.get("permission"),
