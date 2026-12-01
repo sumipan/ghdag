@@ -9,15 +9,12 @@ CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
     "ghdag.pipeline": frozenset(
         {
             "AuditContext",
-            "PipelineConfig",
             "TaskQueue",
             "OrderBuilder",
             "TemplateOrderBuilder",
             "InlineOrderBuilder",
             "TemplateVariableError",
-            "build_idempotency_key",
             "get_command_adapter",
-            "resolve_models",
             "wait_for_result",
             "write_task_exit_audit",
         }
