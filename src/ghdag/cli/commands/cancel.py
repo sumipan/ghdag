@@ -19,7 +19,11 @@ def cmd_cancel(args) -> None:
     if not running_path.is_file():
         gate = read_exclusive_gate(queue_dir)
         if gate != (uuid, "waiting"):
-            raise GhdagError(f"not running: {uuid}", code="TASK_NOT_RUNNING")
+            raise GhdagError(
+                f"not running: {uuid}",
+                code="TASK_NOT_RUNNING",
+                hint="list running tasks with: ghdag status --running",
+            )
 
     cancel_dir = queue_dir / "cancel"
     cancel_dir.mkdir(parents=True, exist_ok=True)

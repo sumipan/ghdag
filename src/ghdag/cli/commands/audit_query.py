@@ -28,11 +28,13 @@ def cmd_audit_query(args) -> None:
         raise CliUsageError(
             "--correlation-id and --burst-detect are mutually exclusive",
             code="AUDIT_QUERY_MODE_CONFLICT",
+            hint="example: ghdag audit-query --correlation-id <id>",
         )
     if not has_cid and not has_burst:
         raise CliUsageError(
             "either --correlation-id or --burst-detect is required",
             code="AUDIT_QUERY_MODE_REQUIRED",
+            hint="example: ghdag audit-query --correlation-id <id>",
         )
 
     audit_path = Path(args.audit_path or ghdag_audit_path() or "jobs/audit.jsonl")

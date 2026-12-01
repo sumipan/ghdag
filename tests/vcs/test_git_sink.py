@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from ghdag.core.exceptions import GhdagError
 from ghdag.vcs import ConflictError, LocalGitSink, OwnershipError
 from ghdag.vcs.sink import GitSink
 
@@ -72,8 +73,12 @@ def test_ownership_error_leaves_repo_untouched(sink: GitSink, paths: list[str], 
     _write(sink, "notes/2026-09-25.md", "b\n")
     before_status = _git(sink.repo_root, "status", "--porcelain")
     before_head = _git(sink.repo_root, "rev-parse", "HEAD")
-    with pytest.raises(OwnershipError):
+    with pytest.raises(OwnershipError) as excinfo:
         sink.commit(paths, message)
+    err = excinfo.value
+    assert isinstance(err, GhdagError) and isinstance(err, ValueError)
+    assert err.code == "VCS_OWNERSHIP"
+    assert err.hint
     assert _git(sink.repo_root, "status", "--porcelain") == before_status
     assert _git(sink.repo_root, "rev-parse", "HEAD") == before_head
 
@@ -114,7 +119,11 @@ def test_conflict_saves_local_version_to_inbox(sink: GitSink, tmp_path: Path) ->
     assert len(inbox) == 1
     assert inbox[0].name.endswith("-diary__2026-09-25.md")
     assert inbox[0].read_text(encoding="utf-8") == "local version\n"
-    assert excinfo.value.inbox_paths == (inbox[0],)
+    err = excinfo.value
+    assert isinstance(err, GhdagError) and isinstance(err, RuntimeError)
+    assert err.code == "VCS_CONFLICT"
+    assert err.hint
+    assert err.inbox_paths == (inbox[0],)
 
 
 # --- AC-3b: trailers ---
