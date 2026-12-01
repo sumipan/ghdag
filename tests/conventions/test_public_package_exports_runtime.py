@@ -23,7 +23,6 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "PIPELINE_WAIT_QUOTA",
             "Task",
             "WaitQuotaSignal",
-            "build_child_jsonl_record",
             "check_pipeline_status",
             "default_check_rejected",
             "execute_recover",
@@ -58,7 +57,6 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "TEXT_ONLY",
             "DANGEROUS_FULL_ACCESS",
             "call",
-            "get_engine_models",
             "list_engines",
             "validate_engine_model",
         }

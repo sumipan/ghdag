@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ghdag.pipeline import PipelineConfig, TaskQueue, TemplateOrderBuilder
-from ghdag.pipeline.config import ModelValidationError, resolve_models
+from ghdag.pipeline import TaskQueue, TemplateOrderBuilder
+from ghdag.pipeline.config import ModelValidationError, PipelineConfig, resolve_models
 from ghdag.pipeline.state import parse_frontmatter, status_rank
 
 # ---------------------------------------------------------------------------
