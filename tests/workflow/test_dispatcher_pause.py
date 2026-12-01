@@ -57,13 +57,25 @@ def test_pause_file_skips_poll_once(tmp_path):
     pause_file = tmp_path / "pause.txt"
     pause_file.write_text("quota exhausted", encoding="utf-8")
     dispatcher = _make_dispatcher(tmp_path, pause_file=pause_file)
-    dispatcher.poll_once = MagicMock(return_value=[])  # type: ignore[method-assign]
-    dispatcher.dispatch = MagicMock()  # type: ignore[method-assign]
+    poll_calls = 0
+    dispatch_calls = 0
+
+    def record_poll_once() -> list:
+        nonlocal poll_calls
+        poll_calls += 1
+        return []
+
+    def record_dispatch(*_args, **_kwargs) -> None:
+        nonlocal dispatch_calls
+        dispatch_calls += 1
+
+    dispatcher.poll_once = record_poll_once  # type: ignore[method-assign]
+    dispatcher.dispatch = record_dispatch  # type: ignore[method-assign]
 
     dispatcher.run(max_iterations=2)
 
-    dispatcher.poll_once.assert_not_called()
-    dispatcher.dispatch.assert_not_called()
+    assert poll_calls == 0
+    assert dispatch_calls == 0
 
 
 def test_pause_and_resume_events_are_recorded_once(tmp_path):

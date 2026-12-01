@@ -50,6 +50,10 @@ class TestTC9NonIntIssueNumberSkipsComment:
         """TC-9: non-int issue_number does not crash"""
         workflow = _make_workflow()
         dispatcher, github_client = _make_dispatcher(workflow)
+        posted_comments: list[tuple[int, str]] = []
+        github_client.issue_comment = lambda number, body: posted_comments.append(  # type: ignore[method-assign]
+            (number, body)
+        )
 
         handler = workflow.handlers["brushup"]
         trigger = workflow.triggers[0]
@@ -68,7 +72,7 @@ class TestTC9NonIntIssueNumberSkipsComment:
 
         dispatcher.run(max_iterations=1)
 
-        github_client.issue_comment.assert_not_called()
+        assert posted_comments == []
 
 
 def test_github_issue_port_spec_restricts_unknown_methods():

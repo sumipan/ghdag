@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import MagicMock
+from dataclasses import dataclass
 
 import pytest
 
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.models import DagConfig, Task, _RunningProcess
 from ghdag.dag.task_launcher import TaskLauncher
+
+
+@dataclass
+class _RecordingProc:
+    pid: int = 424_242
+    poll_result: int | None = None
+
+    def poll(self) -> int | None:
+        return self.poll_result
 
 
 class _FakeClock:
@@ -44,6 +53,8 @@ def _make_launcher(tmp_path, *, task_timeout: float | None = 600.0, kill_grace: 
         task_timeout=task_timeout,
         kill_grace=kill_grace,
     )
+    from unittest.mock import MagicMock
+
     return TaskLauncher(
         config,
         hooks=MagicMock(),
@@ -60,8 +71,7 @@ def _make_running_task(
     annotations: dict[str, str] | None = None,
     term_sent_at: float | None = None,
 ) -> _RunningProcess:
-    proc = MagicMock()
-    proc.poll.return_value = None
+    proc = _RecordingProc()
     task = Task(
         uuid="test-uuid",
         command="sleep 60",
@@ -93,7 +103,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        rt.proc.terminate.assert_called_once()
+        assert rt.term_sent_at is not None
 
     def test_invalid_annotation_falls_back_to_global(self, tmp_path, fake_clock) -> None:
         launcher = _make_launcher(tmp_path, task_timeout=600.0)
@@ -102,7 +112,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        rt.proc.terminate.assert_called_once()
+        assert rt.term_sent_at is not None
 
     def test_zero_annotation_falls_back_to_global(self, tmp_path, fake_clock) -> None:
         launcher = _make_launcher(tmp_path, task_timeout=600.0)
@@ -111,7 +121,7 @@ class TestCheckCompletionsTimeoutOverride:
 
         launcher.check_completions()
 
-        rt.proc.terminate.assert_called_once()
+        assert rt.term_sent_at is not None
 
 
     def test_sigkill_after_kill_grace_when_term_ignored(self, tmp_path, fake_clock) -> None:
@@ -123,8 +133,11 @@ class TestCheckCompletionsTimeoutOverride:
             term_sent_at=fake_clock.monotonic() - 6.0,
         )
         launcher._running[rt.uuid] = rt
+        host = launcher._process_host_for(rt)
+        host.group_exists = lambda _pgid: True  # type: ignore[method-assign]
+        kill_tree_calls: list[object] = []
+        host.kill_tree = lambda proc: kill_tree_calls.append(proc)  # type: ignore[method-assign]
 
         launcher.check_completions()
 
-        rt.proc.terminate.assert_not_called()
-        rt.proc.kill.assert_called_once()
+        assert len(kill_tree_calls) == 1

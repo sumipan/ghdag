@@ -133,9 +133,14 @@ class TestUiCli:
         from ghdag.cli import main
 
         # UI starts even without an exec file (build_rows just returns empty)
-        with patch("ghdag.ui.server.run_server") as mock_run:
+        started = {"called": False}
+
+        def record_run_server(*_args, **_kwargs) -> None:
+            started["called"] = True
+
+        with patch("ghdag.ui.server.run_server", side_effect=record_run_server):
             main(["ui", "--repo-root", str(tmp_path), "--port", "9999"])
-            mock_run.assert_called_once()
+        assert started["called"]
 
 
 # ---------------------------------------------------------------------------

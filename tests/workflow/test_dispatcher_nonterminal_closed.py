@@ -135,10 +135,13 @@ class TestIdempotency:
             }
         ]
 
+        reopen_calls: list[int] = []
+        github_client.reopen_issue = lambda number: reopen_calls.append(number)  # type: ignore[method-assign]
+
         dispatcher.poll_once()
         dispatcher.poll_once()
 
-        github_client.reopen_issue.assert_not_called()
+        assert reopen_calls == []
 
 
 class TestTriggerAction:

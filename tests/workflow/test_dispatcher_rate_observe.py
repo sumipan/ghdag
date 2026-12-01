@@ -48,14 +48,37 @@ def _make_dispatcher(tmp_path: Path, polling_interval: int = 30) -> tuple[Workfl
     return dispatcher, github
 
 
+class _RateLimitGitHubStub:
+    def __init__(self) -> None:
+        self.get_rate_limit_calls = 0
+        self._last: dict | None = None
+
+    def list_all_issues(self, *args, **kwargs):
+        return []
+
+    def get_last_rate_limit(self):
+        return self._last
+
+    def get_rate_limit(self):
+        self.get_rate_limit_calls += 1
+        return None
+
+
 class TestObserveUsesLastRateLimit:
     def test_does_not_call_get_rate_limit_api(self, tmp_path):
-        dispatcher, github = _make_dispatcher(tmp_path)
-        github.get_last_rate_limit.return_value = {
+        github = _RateLimitGitHubStub()
+        github._last = {
             "remaining": 1000,
             "limit": 5000,
             "used": 4000,
             "reset": 1700000000,
         }
+        task_queue = MagicMock(spec=TaskQueue)
+        dispatcher = WorkflowDispatcher(
+            workflows=[_make_workflow()],
+            github_client=github,
+            task_queue=task_queue,
+            queue_dir=str(tmp_path),
+        )
         dispatcher._observe_rate_limit()
-        github.get_rate_limit.assert_not_called()
+        assert github.get_rate_limit_calls == 0
