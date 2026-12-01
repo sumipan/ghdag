@@ -125,6 +125,7 @@ class TestRunError:
         payload = json.loads(capsys.readouterr().out.strip())
         assert payload["error"]["code"] == "EXEC_JSONL_NOT_FOUND"
         assert payload["error"]["message"] == "file not found: nonexistent_exec.jsonl"
+        assert payload["error"]["hint"]
 
     def test_run_exits_1_on_invalid_nodes_file(self, tmp_path: Path) -> None:
         """Refs sumipan/ghdag#7651 — duplicate node names in --nodes exit 1."""

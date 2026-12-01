@@ -7,13 +7,24 @@ import json
 import logging
 import sys
 
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import CliUsageError, GhdagError
+
+
+class _GhdagArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        raise CliUsageError(message, hint=f"run '{self.prog} --help' for usage")
 
 
 def main(argv: list[str] | None = None) -> None:
     """CLI main entry point. argv=None → sys.argv[1:]. Arguments can be injected in tests."""
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    effective_argv = sys.argv[1:] if argv is None else argv
+    try:
+        args = parser.parse_args(argv)
+    except GhdagError as exc:
+        output_json = "--json" in effective_argv
+        _print_error(exc, output_json=output_json)
+        raise SystemExit(exc.exit_code) from None
     _setup_logging(args)
     if not hasattr(args, "func"):
         parser.print_help()
@@ -96,7 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
     from ghdag.cli.commands.validate import add_parser as add_validate_parser
     from ghdag.cli.commands.watch import add_parser as add_watch_parser
 
-    parser = argparse.ArgumentParser(
+    parser = _GhdagArgumentParser(
         prog="ghdag",
         description="Generic DAG execution engine",
         allow_abbrev=False,

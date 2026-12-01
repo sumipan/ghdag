@@ -21,6 +21,7 @@ def cmd_status(args) -> None:
         raise CliUsageError(
             "specify --issue N and/or --running",
             code="STATUS_TARGET_REQUIRED",
+            hint="example: ghdag status --running",
         )
 
     exec_jsonl = Path(

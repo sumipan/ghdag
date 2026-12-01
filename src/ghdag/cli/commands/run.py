@@ -175,6 +175,10 @@ def cmd_run(args) -> None:
         raise GhdagError(
             f"file not found: {args.exec_jsonl}",
             code="EXEC_JSONL_NOT_FOUND",
+            hint=(
+                "create the file (an empty file is valid) or pass "
+                "the path of an existing exec.jsonl"
+            ),
         )
 
     from ghdag.dag.engine import DagEngine
