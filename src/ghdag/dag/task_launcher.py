@@ -63,7 +63,7 @@ from ghdag.llm.compaction import (
 from ghdag.llm.engines import list_engines, read_ps
 from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
-from ghdag.quota import QuotaGate
+from ghdag.quota import AdmissionDecision, QuotaGate
 
 from ._nodes import NodeSpec, load_nodes, pick_node
 from ._process_host import _STDIN_REDIR_RE, LocalProcessHost, SshProcessHost
@@ -537,6 +537,89 @@ class TaskLauncher:
         )
         self._call_on_task_failure(uuid, task, -1, message, metrics)
 
+    def _begin_run_for_task(
+        self,
+        uuid: str,
+        task: Task,
+        launch_engine: str | None,
+    ) -> tuple[AdmissionDecision, str | None]:
+        route_raw = task.annotations.get("route")
+        if not route_raw:
+            engine_name = launch_engine or task.engine
+            if engine_name is None:
+                return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
+            return decision, launch_engine
+
+        if isinstance(route_raw, str):
+            route_raw = json.loads(route_raw)
+        if not isinstance(route_raw, list) or not route_raw:
+            engine_name = launch_engine or task.engine
+            if engine_name is None:
+                return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
+            return decision, launch_engine
+
+        last_decision: AdmissionDecision | None = None
+        skip_reason: str | None = None
+        from_engine = task.engine or launch_engine or ""
+
+        for index, entry in enumerate(route_raw):
+            if not isinstance(entry, dict):
+                continue
+            cand_engine = entry.get("engine")
+            if not isinstance(cand_engine, str) or not cand_engine:
+                continue
+            if index > 0 and self._engine_quarantine.is_quarantined(cand_engine):
+                continue
+            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=cand_engine)
+            if decision.allowed:
+                cand_command = entry.get("command")
+                switched = cand_engine != task.engine or (
+                    isinstance(cand_command, str) and cand_command != task.command
+                )
+                if switched:
+                    append_audit_record(
+                        self._queue_audit_path(),
+                        {
+                            "schema_version": 3,
+                            "event_type": "route_switched",
+                            "timestamp": now_ts(self._config.timezone),
+                            "uuid": uuid,
+                            "from_engine": from_engine,
+                            "to_engine": cand_engine,
+                            "reason": skip_reason,
+                        },
+                    )
+                    logger.info(
+                        "Task [%s] route switched: %s -> %s",
+                        uuid,
+                        from_engine,
+                        cand_engine,
+                    )
+                    if isinstance(cand_command, str):
+                        task.command = cand_command
+                    task.engine = cand_engine
+                    if "model" in entry:
+                        cand_model = entry.get("model")
+                        task.model = cand_model if isinstance(cand_model, str) else None
+                    launch_engine = cand_engine
+                return decision, launch_engine
+
+            last_decision = decision
+            if decision.cause == "engine_limit":
+                return decision, launch_engine
+            if decision.cause in ("paused", "draining"):
+                skip_reason = decision.reason
+                continue
+            return decision, launch_engine
+
+        if last_decision is not None:
+            return last_decision, launch_engine
+        return AdmissionDecision(
+            False, "DEFERRED", "no route candidate", None,
+        ), launch_engine
+
     def launch(self, uuid: str, task: Task) -> bool:
         """Start a subprocess for the given task and register it in _running."""
         cwd = str(self._config.cwd) if self._config.cwd else None
@@ -623,10 +706,7 @@ class TaskLauncher:
             spawn_host = self._node_hosts[pick.name]
             spawn_node_name = pick.name
 
-        decision = self._quota_gate.begin_run(
-            task_uuid=uuid,
-            engine=launch_engine,
-        )
+        decision, launch_engine = self._begin_run_for_task(uuid, task, launch_engine)
         if not decision.allowed:
             defer_key = (launch_engine, decision.reason)
             if self._last_quota_deferred.get(uuid) != defer_key:
