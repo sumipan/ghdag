@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -15,6 +14,8 @@ from ghdag.dag.task_launcher import TaskLauncher
 
 JST = timezone(timedelta(hours=9))
 UUID = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+_FAR_FUTURE = datetime(2099, 1, 1, tzinfo=timezone.utc)
+_SPIN_LIMIT = 500_000
 
 
 def _make_launcher(tmp_path: Path) -> TaskLauncher:
@@ -25,8 +26,6 @@ def _make_launcher(tmp_path: Path) -> TaskLauncher:
         exec_jsonl_path=jobs / "exec.jsonl",
         exec_done_dir=done,
         audit_path=jobs / "audit.jsonl",
-        poll_interval=0.05,
-        kill_grace=0.5,
     )
     hooks = MagicMock()
     hooks.check_rejected.return_value = False
@@ -66,13 +65,21 @@ def _dt(hour: int) -> datetime:
     return datetime(2026, 9, 2, hour, tzinfo=JST)
 
 
-def _wait_for(path: Path) -> None:
-    deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
+def _spin_until(path: Path, launcher: TaskLauncher | None = None) -> None:
+    for _ in range(_SPIN_LIMIT):
         if path.exists():
             return
-        time.sleep(0.05)
+        if launcher is not None:
+            launcher.check_completions()
     raise AssertionError(f"timed out waiting for {path}")
+
+
+def _spin_while_running(launcher: TaskLauncher) -> None:
+    for _ in range(_SPIN_LIMIT):
+        if not launcher.is_running(UUID):
+            return
+        launcher.check_completions()
+    raise AssertionError("task did not finish")
 
 
 def test_switches_when_first_paused(tmp_path: Path) -> None:
@@ -91,11 +98,11 @@ def test_switches_when_first_paused(tmp_path: Path) -> None:
         engine="claude",
         status="paused",
         observed_at=_dt(12),
-        resume_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+        resume_at=_FAR_FUTURE,
     )
 
     assert launcher.launch(UUID, task) is True
-    _wait_for(marker)
+    _spin_until(marker, launcher)
     assert marker.read_text(encoding="utf-8").strip() == "second"
     launcher._quota_gate.finish_run(task_uuid=UUID)
 
@@ -137,10 +144,9 @@ def test_all_paused_waits(tmp_path: Path) -> None:
         engines=("claude", "codex"),
     )
     launcher = _make_launcher(tmp_path)
-    far = datetime(2099, 1, 1, tzinfo=timezone.utc)
     for eng in ("claude", "codex"):
         launcher.quota_gate.report(
-            engine=eng, status="paused", observed_at=_dt(12), resume_at=far,
+            engine=eng, status="paused", observed_at=_dt(12), resume_at=_FAR_FUTURE,
         )
 
     assert launcher.launch(UUID, task) is False
@@ -164,15 +170,12 @@ def test_returns_to_first_after_recovery(tmp_path: Path) -> None:
         engine="claude",
         status="paused",
         observed_at=_dt(12),
-        resume_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+        resume_at=_FAR_FUTURE,
     )
 
     assert launcher.launch(UUID, task) is True
-    _wait_for(second_marker)
-    deadline = time.monotonic() + 5.0
-    while launcher.is_running(UUID) and time.monotonic() < deadline:
-        launcher.check_completions()
-        time.sleep(0.05)
+    _spin_until(second_marker, launcher)
+    _spin_while_running(launcher)
 
     launcher.quota_gate.report(
         engine="claude",
@@ -183,11 +186,7 @@ def test_returns_to_first_after_recovery(tmp_path: Path) -> None:
     task.engine = "claude"
 
     assert launcher.launch(UUID, task) is True
-    deadline = time.monotonic() + 5.0
-    while not first_marker.exists() and time.monotonic() < deadline:
-        launcher.check_completions()
-        time.sleep(0.05)
-    assert first_marker.exists()
+    _spin_until(first_marker, launcher)
     launcher._quota_gate.finish_run(task_uuid=UUID)
 
 
@@ -209,7 +208,7 @@ def test_quota_exhausted_then_switches(tmp_path: Path) -> None:
     result_file.write_text("placeholder", encoding="utf-8")
     task.result_path = str(result_file)
 
-    resume_at = datetime.now(timezone.utc) + timedelta(days=7)
+    resume_at = _FAR_FUTURE
     stdout = (
         b'{"is_error":true,"error":{"message":"quota exhausted. Try again at '
         + resume_at.isoformat().encode("utf-8")
@@ -222,8 +221,8 @@ def test_quota_exhausted_then_switches(tmp_path: Path) -> None:
         uuid=UUID,
         task=task,
         proc=proc,
-        started_at=time.time(),
-        started_at_mono=time.monotonic(),
+        started_at=0.0,
+        started_at_mono=0.0,
         stderr_buf=io.BytesIO(b""),
         stdout_buf=io.BytesIO(stdout),
     )
@@ -235,11 +234,7 @@ def test_quota_exhausted_then_switches(tmp_path: Path) -> None:
     assert launcher.quota_gate.snapshot().engines["claude"].status == "paused"
 
     assert launcher.launch(UUID, task) is True
-    deadline = time.monotonic() + 5.0
-    while not second_marker.exists() and time.monotonic() < deadline:
-        launcher.check_completions()
-        time.sleep(0.05)
-    assert second_marker.exists()
+    _spin_until(second_marker, launcher)
 
 
 def test_skips_quarantined_candidate(tmp_path: Path) -> None:
@@ -259,11 +254,11 @@ def test_skips_quarantined_candidate(tmp_path: Path) -> None:
         engine="claude",
         status="paused",
         observed_at=_dt(12),
-        resume_at=datetime(2099, 1, 1, tzinfo=timezone.utc),
+        resume_at=_FAR_FUTURE,
     )
     launcher._engine_quarantine.enter("codex", cooldown=3600)
 
     assert launcher.launch(UUID, task) is True
-    _wait_for(third_marker)
+    _spin_until(third_marker, launcher)
     assert task.engine == "cursor"
     launcher._quota_gate.finish_run(task_uuid=UUID)

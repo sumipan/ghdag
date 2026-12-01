@@ -695,9 +695,10 @@ class QuotaGate:
         stored_sources = _sources_from_engine_payload(state["engines"].get(engine))
         has_source_backed_drain = _source_for_kind(stored_sources, "drain") is not None
         active_sources = _active_sources(stored_sources, now)
-        if has_source_backed_drain and any(
+        drain_blocks = has_source_backed_drain and any(
             src.kind == "drain" and not src.available for src in active_sources
-        ):
+        )
+        if drain_blocks and _effective_manual_override(active_sources, now) is None:
             drain_state = _to_drain_state(state["draining_engines"].get(engine))
             deferred_reason = (
                 fallback_reason
