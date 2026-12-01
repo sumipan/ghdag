@@ -31,6 +31,7 @@ from ghdag.config.env import (
 )
 from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS, warn_if_unverified
+from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.stall_guard import StallTracker
@@ -61,6 +62,11 @@ from ghdag.llm.compaction import (
     lookup_parent_token_usage,
 )
 from ghdag.llm.engines import list_engines, read_ps
+from ghdag.llm.quota_probe import (
+    QuotaProbeResult,
+    exhausted_resume_at,
+    probe_quota_windows,
+)
 from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import AdmissionDecision, QuotaGate
@@ -104,6 +110,9 @@ _RESUME_ERROR_RE = re.compile(
 )
 
 _REPAIR_RESUME_ENGINES = frozenset({"agy", "claude", "cursor", "codex"})
+
+_PRELAUNCH_PROBE_TTL_SEC = 300
+_PRELAUNCH_PROBE_TIMEOUT_SEC = 30
 
 
 @dataclass
@@ -397,6 +406,9 @@ class TaskLauncher:
         fanout_manager: FanOutManager,
         promote_fn: Callable[[str | None], None],
         quota_gate: QuotaGate | None = None,
+        *,
+        quota_probe_fn: Callable[..., QuotaProbeResult] = probe_quota_windows,
+        monotonic_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self._config = config
         self._hooks = hooks
@@ -423,6 +435,9 @@ class TaskLauncher:
             self._nodes = load_nodes(config.nodes_path)
             self._node_hosts = {n.name: SshProcessHost(n) for n in self._nodes}
         self._last_node_deferred: dict[str, str] = {}
+        self._quota_probe_fn = quota_probe_fn
+        self._monotonic_fn = monotonic_fn
+        self._last_prelaunch_probe: dict[tuple[str, str | None], float] = {}
 
     @property
     def quota_gate(self) -> QuotaGate:
@@ -554,6 +569,53 @@ class TaskLauncher:
         )
         self._call_on_task_failure(uuid, task, -1, message, metrics)
 
+    def _prelaunch_probe(self, engine: str, model: str | None) -> None:
+        spec = ENGINE_SPECS.get(engine)
+        if spec is None or not spec.prelaunch_quota_probe:
+            return
+        cache_key = (engine, model)
+        now_mono = self._monotonic_fn()
+        last = self._last_prelaunch_probe.get(cache_key)
+        if last is not None and now_mono - last < _PRELAUNCH_PROBE_TTL_SEC:
+            return
+        self._last_prelaunch_probe[cache_key] = now_mono
+        try:
+            result = self._quota_probe_fn(
+                engine,
+                model=model,
+                timeout=_PRELAUNCH_PROBE_TIMEOUT_SEC,
+            )
+        except GhdagError as exc:
+            logger.warning(
+                "prelaunch quota probe for %s failed: %s",
+                engine,
+                exc,
+            )
+            return
+        if result.returncode != 0 or not result.windows:
+            logger.warning(
+                "prelaunch quota probe for %s returned no windows (rc=%s)",
+                engine,
+                result.returncode,
+            )
+            return
+        observed_at = datetime.now(timezone.utc)
+        self._quota_gate.observe(
+            engine=engine,
+            windows=result.windows,
+            observed_at=observed_at,
+        )
+        resume_at = exhausted_resume_at(result.windows)
+        if resume_at is not None:
+            self._quota_gate.report(
+                engine=engine,
+                status="paused",
+                observed_at=observed_at,
+                resume_at=resume_at,
+                reason="prelaunch probe: quota window exhausted",
+                kind="failure",
+            )
+
     def _begin_run_for_task(
         self,
         uuid: str,
@@ -565,6 +627,7 @@ class TaskLauncher:
             engine_name = launch_engine or task.engine
             if engine_name is None:
                 return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+            self._prelaunch_probe(engine_name, task.model)
             decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
             return decision, launch_engine
 
@@ -574,6 +637,7 @@ class TaskLauncher:
             engine_name = launch_engine or task.engine
             if engine_name is None:
                 return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+            self._prelaunch_probe(engine_name, task.model)
             decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
             return decision, launch_engine
 
@@ -589,6 +653,9 @@ class TaskLauncher:
                 continue
             if index > 0 and self._engine_quarantine.is_quarantined(cand_engine):
                 continue
+            cand_model = entry.get("model")
+            model = cand_model if isinstance(cand_model, str) else None
+            self._prelaunch_probe(cand_engine, model)
             decision = self._quota_gate.begin_run(task_uuid=uuid, engine=cand_engine)
             if decision.allowed:
                 cand_command = entry.get("command")

@@ -5,22 +5,52 @@ from __future__ import annotations
 import json
 import os
 import stat
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
+from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm.engines import EngineModelError
 from ghdag.llm.quota_probe import (
     QuotaProbeUnsupportedError,
     agy_usage_argv,
+    exhausted_resume_at,
     probe_quota_windows,
 )
+
+_FAR = datetime(2099, 1, 1, tzinfo=timezone.utc)
+_LATER = datetime(2099, 6, 1, tzinfo=timezone.utc)
 
 
 def test_agy_usage_argv() -> None:
     """Refs sumipan/ghdag#8298 AC10."""
     assert agy_usage_argv() == ["agy", "-p=/usage", "--output-format", "json"]
     assert "--disable-slash-commands" not in agy_usage_argv()
+
+
+@pytest.mark.parametrize(
+    ("windows", "expected"),
+    [
+        ((), None),
+        ((QuotaWindow(300, 50.0, _FAR),), None),
+        (
+            (QuotaWindow(300, 100.0, _FAR), QuotaWindow(10080, 50.0, _LATER)),
+            _FAR,
+        ),
+        (
+            (QuotaWindow(300, 100.0, _FAR), QuotaWindow(10080, 100.0, _LATER)),
+            _LATER,
+        ),
+    ],
+    ids=["empty", "below_cap", "single_exhausted", "latest_exhausted"],
+)
+def test_exhausted_resume_at(
+    windows: tuple[QuotaWindow, ...],
+    expected: datetime | None,
+) -> None:
+    """Refs sumipan/ghdag#8362 AC2."""
+    assert exhausted_resume_at(windows) == expected
 
 
 def _rate_limit_line(
