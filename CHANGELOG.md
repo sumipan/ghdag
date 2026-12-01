@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.159.2 - 2026-12-01
+
+### Added
+
+- workflow: add step route for quota failover across engines
+
+### Fixed
+
+- quota: respect manual override during source-backed drain admission
+
 ## 0.159.1 - 2026-11-30
 
 ### Added

@@ -72,6 +72,45 @@ def test_engine_enums_match_engine_specs() -> None:
     assert reply_enum == expected
 
 
+def test_step_route_engine_enum_matches_engine_specs() -> None:
+    """Refs sumipan/ghdag#8361 AC15."""
+    schema = load_schema("workflow-config")
+    route_engine = schema["$defs"]["step"]["properties"]["route"]["items"]["properties"][
+        "engine"
+    ]["enum"]
+    assert route_engine == sorted(ENGINE_SPECS)
+
+
+def test_route_exec_record_annotations_in_schema(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8361 AC16."""
+    schema = load_schema("exec-record")
+    annotation_keys = set(schema["properties"]["annotations"]["properties"])
+    exec_jsonl = tmp_path / "exec.jsonl"
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir()
+    api = TaskQueue(
+        state_dir=tmp_path / "state",
+        exec_jsonl_path=exec_jsonl,
+        order_builder=InlineOrderBuilder(),
+        queue_dir=str(queue_dir),
+    )
+    steps = [
+        StepConfig(
+            id="search",
+            template="search",
+            permission="web_research",
+            engine="agy",
+            model="gemini-4-hydrogen-medium",
+            route=[
+                ("agy", "gemini-4-hydrogen-medium"),
+                ("cursor", "gemini-3.8-flash-high"),
+            ],
+        ),
+    ]
+    record = json.loads(api.enqueue(steps, {}, audit_context=AuditContext(source="test"))[0])
+    assert set(record["annotations"]) <= annotation_keys
+
+
 def test_workflow_config_key_sets_match_loader() -> None:
     schema = load_schema("workflow-config")
     assert set(schema["properties"]) == set(WORKFLOW_KEYS)

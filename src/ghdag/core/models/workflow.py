@@ -28,6 +28,7 @@ STEP_KEYS = frozenset(
         "template",
         "model",
         "engine",
+        "route",
         "depends",
         "resume_from",
         "permission",
@@ -45,6 +46,7 @@ class StepConfig:
     model: str | None = None  # execution model (required except shell)
     id: str | None = None   # step ID (referenced by depends)
     engine: str = "claude"  # LLM engine name ("claude", "gemini", "cursor", etc.)
+    route: list[tuple[str, str | None]] | None = None  # engine/model candidates (YAML route:)
     depends: list[str] = field(default_factory=list)  # list of dependency step IDs
     resume_from: str | None = None  # ID of the parent step whose session is continued
     permission: str | Permission | None = None  # preset name, or a Permission value built by the host (Python API only)
