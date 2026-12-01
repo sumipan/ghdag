@@ -10,7 +10,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from ghdag.config.env import engine_isolation_enabled, ghdag_safe_default_permission
 from ghdag.config.env import state_dir as resolve_state_dir
@@ -303,21 +303,22 @@ class TaskQueue:
                 ts, step_uuid, order_content, self._queue_dir, engine=engine,
             )
             depends_uuids = [step_uuid_map[d] for d in step.depends]
-            build_kwargs = {
-                "step_uuid": step_uuid,
-                "depends": depends_uuids,
-                "order_filename": order_filename,
-                "result_filename": result_filename,
-                "permission": step.permission,
-            }
+
+            def _record(candidate_engine: str, candidate_model: str | None) -> dict[str, Any]:
+                return self._build_exec_record(
+                    step_uuid=step_uuid,
+                    depends=depends_uuids,
+                    order_filename=order_filename,
+                    result_filename=result_filename,
+                    permission=step.permission,
+                    engine=candidate_engine,
+                    model=candidate_model,
+                )
+
             if step.route and len(step.route) >= 2:
                 route_payload: list[dict[str, object]] = []
                 for cand_engine, cand_model in step.route:
-                    cand_record = self._build_exec_record(
-                        **build_kwargs,
-                        engine=cand_engine,
-                        model=cand_model,
-                    )
+                    cand_record = _record(cand_engine, cand_model)
                     route_payload.append(
                         {
                             "engine": cand_record["engine"],
@@ -325,18 +326,10 @@ class TaskQueue:
                             "command": cand_record["command"],
                         }
                     )
-                record = self._build_exec_record(
-                    **build_kwargs,
-                    engine=engine,
-                    model=step.model,
-                )
+                record = _record(engine, step.model)
                 record.setdefault("annotations", {})["route"] = route_payload
             else:
-                record = self._build_exec_record(
-                    **build_kwargs,
-                    engine=engine,
-                    model=step.model,
-                )
+                record = _record(engine, step.model)
             record.setdefault("annotations", {})["step_name"] = step_id
             if step.resume_from:
                 record.setdefault("annotations", {})["resume_from_uuid"] = step_uuid_map[
