@@ -1,4 +1,4 @@
-"""Contract tests: GitHub real fixtures vs LocalForge (nexus #3100).
+"""Contract tests: GitHub real fixtures vs LocalForge (#3100).
 
 Fixtures under tests/fixtures/forge/ were captured with the same CLI shapes
 that github_cli emits via --json / --jq (CLAUDE.md §10: success / failure /

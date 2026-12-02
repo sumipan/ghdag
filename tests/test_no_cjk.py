@@ -1,4 +1,4 @@
-"""Gate: src/ and tests/ must contain zero raw CJK characters (Issue #3384, nexus #4468).
+"""Gate: src/ and tests/ must contain zero raw CJK characters (Issue #3384, #4468).
 
 The ranges are written as ``\\u`` escapes so this file itself stays CJK-free.
 Escape sequences and ``chr()`` calls are not the characters themselves, so they pass.

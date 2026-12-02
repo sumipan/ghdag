@@ -36,9 +36,9 @@ class TestTaskMetrics:
             status="success",
             started_at=_FIXED_STARTED_AT,
             finished_at=_FIXED_STARTED_AT + 10.5,
-            correlation_id="issuesmith:brushup:958",
+            correlation_id="host:brushup:958",
         )
-        assert m.correlation_id == "issuesmith:brushup:958"
+        assert m.correlation_id == "host:brushup:958"
 
     def test_task_metrics_rejects_mutation(self):
         """frozen=True: mutation is rejected."""

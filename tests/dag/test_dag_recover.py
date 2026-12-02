@@ -22,7 +22,7 @@ FIXED_NOW = datetime(2026, 9, 14, 20, 10, 0, tzinfo=timezone.utc)
 UUID_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 UUID_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 UUID_C = "cccccccc-cccc-cccc-cccc-cccccccccccc"
-KEY = "issuesmith:impl:2876"
+KEY = "host:impl:2876"
 
 
 def _make_state(tmp_path: Path) -> tuple[TaskQueue, Path, Path, Path, Path]:
@@ -47,7 +47,7 @@ def _plan_kwargs(
     return {
         "state_dir": state_dir,
         "exec_jsonl_path": exec_jsonl,
-        "workflow_name": "issuesmith",
+        "workflow_name": "host",
         "handler_name": "impl",
         "issue_number": 2876,
         "queue_dir": jobs,

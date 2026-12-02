@@ -1,6 +1,6 @@
 """Tests for nonterminal_closed detection in WorkflowDispatcher — Issue #2870.
 
-Updated for nexus #3070: poll uses list_all_issues batch fetch + local label filter.
+Updated for #3070: poll uses list_all_issues batch fetch + local label filter.
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ def _make_workflow(
     nonterminal_closed: NonterminalClosedConfig | None = None,
     handler_name: str = "impl",
 ) -> WorkflowConfig:
-    trigger_labels = triggers or ["issuesmith:develop-done"]
+    trigger_labels = triggers or ["host:develop-done"]
     return WorkflowConfig(
-        name="issuesmith",
+        name="host",
         triggers=[
             TriggerConfig(label=lb, handler=handler_name if lb.endswith("done") else "merge")
             for lb in trigger_labels
@@ -100,11 +100,11 @@ class TestReopenAction:
     def test_closed_nonterminal_issue_is_reopened(self):
         config = NonterminalClosedConfig(
             action="reopen",
-            terminal_labels=["issuesmith:merge-done", "issuesmith:rejected"],
+            terminal_labels=["host:merge-done", "host:rejected"],
         )
         workflow = _make_workflow(nonterminal_closed=config)
         dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(42, ["issuesmith:develop-done"], state="closed")
+        issue = _make_issue(42, ["host:develop-done"], state="closed")
         github_client.list_all_issues.side_effect = _fake_list_all(
             closed_issues=[issue],
         )
@@ -121,11 +121,11 @@ class TestIdempotency:
     def test_marker_prevents_duplicate_reopen(self):
         config = NonterminalClosedConfig(
             action="reopen",
-            terminal_labels=["issuesmith:merge-done"],
+            terminal_labels=["host:merge-done"],
         )
         workflow = _make_workflow(nonterminal_closed=config)
         dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(55, ["issuesmith:develop-done"], state="closed")
+        issue = _make_issue(55, ["host:develop-done"], state="closed")
         github_client.list_all_issues.side_effect = _fake_list_all(closed_issues=[issue])
         github_client.get_issue_comments.return_value = [
             {
@@ -148,15 +148,15 @@ class TestTriggerAction:
     def test_trigger_action_dispatches_handler_while_issue_stays_closed(self):
         config = NonterminalClosedConfig(
             action="trigger",
-            trigger="issuesmith:merge-ready",
-            terminal_labels=["issuesmith:merge-done"],
+            trigger="host:merge-ready",
+            terminal_labels=["host:merge-done"],
         )
         workflow = _make_workflow(
-            triggers=["issuesmith:develop-done", "issuesmith:merge-ready"],
+            triggers=["host:develop-done", "host:merge-ready"],
             nonterminal_closed=config,
         )
         dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(88, ["issuesmith:develop-done"], state="closed")
+        issue = _make_issue(88, ["host:develop-done"], state="closed")
         github_client.list_all_issues.side_effect = _fake_list_all(closed_issues=[issue])
 
         matches = dispatcher.poll_once()
@@ -164,7 +164,7 @@ class TestTriggerAction:
         assert len(matches) == 1
         assert matches[0]["issue"] == 88
         assert matches[0]["handler"] == "merge"
-        assert matches[0]["_trigger"].label == "issuesmith:merge-ready"
+        assert matches[0]["_trigger"].label == "host:merge-ready"
         github_client.reopen_issue.assert_not_called()
         github_client.issue_comment.assert_called_once()
         assert "<!-- ghdag:nonterminal_closed:trigger:88 -->" in github_client.issue_comment.call_args[0][1]
@@ -183,20 +183,20 @@ class TestTriggerAction:
 class TestLoaderParse:
     def test_parse_nonterminal_closed(self):
         data = {
-            "name": "issuesmith",
-            "triggers": [{"label": "issuesmith:develop-done", "handler": "impl"}],
+            "name": "host",
+            "triggers": [{"label": "host:develop-done", "handler": "impl"}],
             "handlers": {
                 "impl": {"steps": [{"template": "impl", "model": "claude-opus-4-6"}]},
             },
             "nonterminal_closed": {
                 "action": "reopen",
-                "terminal_labels": ["issuesmith:merge-done"],
+                "terminal_labels": ["host:merge-done"],
             },
         }
         config = _parse(data)
         assert config.nonterminal_closed is not None
         assert config.nonterminal_closed.action == "reopen"
-        assert config.nonterminal_closed.terminal_labels == ["issuesmith:merge-done"]
+        assert config.nonterminal_closed.terminal_labels == ["host:merge-done"]
         assert config.nonterminal_closed.trigger is None
 
 

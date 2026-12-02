@@ -99,7 +99,7 @@ class _TrackingDict(dict):
 
 
 def test_top_level_roles_map_key_is_rejected(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#6680."""
+    """Refs #6680."""
     _write_workflow(tmp_path, _workflow_yaml("roles:\n  impl: [claude]\n"))
     with pytest.raises(ValidationError, match=r"workflow\.roles"):
         load_workflows(tmp_path)

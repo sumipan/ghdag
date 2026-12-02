@@ -1,4 +1,4 @@
-"""Behavior tests for ghdag.core.stall_guard (sumipan/nexus#6350)."""
+"""Behavior tests for ghdag.core.stall_guard (Refs #6350)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _grep_ps_text(
 
 
 def test_recursive_grep_killed_once_when_cpu_time_frozen() -> None:
-    """sumipan/nexus#6350: frozen CPU time on recursive grep under snap shell."""
+    """Refs #6350: frozen CPU time on recursive grep under snap shell."""
     kills: list[tuple[int, int]] = []
     grep_pid = 400
 
@@ -50,7 +50,7 @@ def test_recursive_grep_killed_once_when_cpu_time_frozen() -> None:
 
 
 def test_recursive_grep_not_killed_while_cpu_time_advances() -> None:
-    """sumipan/nexus#6350: advancing grep CPU time resets the stall clock."""
+    """Refs #6350: advancing grep CPU time resets the stall clock."""
     kills: list[tuple[int, int]] = []
     times = [f"0:00.{10 + i:02d}" for i in range(21)]
 
@@ -74,7 +74,7 @@ def test_recursive_grep_not_killed_while_cpu_time_advances() -> None:
 
 
 def test_non_recursive_grep_not_killed() -> None:
-    """sumipan/nexus#6350: plain grep without recursive flags is not a stall target."""
+    """Refs #6350: plain grep without recursive flags is not a stall target."""
     kills: list[tuple[int, int]] = []
 
     def fake_ps() -> str:
@@ -93,7 +93,7 @@ def test_non_recursive_grep_not_killed() -> None:
 
 
 def test_grep_without_snap_marker_parent_not_killed() -> None:
-    """sumipan/nexus#6350: recursive grep without snap parent is not a stall target."""
+    """Refs #6350: recursive grep without snap parent is not a stall target."""
     kills: list[tuple[int, int]] = []
 
     def fake_ps() -> str:

@@ -90,7 +90,7 @@ class TestCall:
 
 
 class TestUnverifiedEngineWarning:
-    """Refs sumipan/nexus#6937 — warn once when launching unverified engine definitions."""
+    """Refs #6937 — warn once when launching unverified engine definitions."""
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_gemini_call_emits_single_unverified_warning(
@@ -139,7 +139,7 @@ class TestCallCapabilities:
 
 
 class TestEngineIsolation:
-    """Engine isolation opt-in — nexus #3174 (conditionalizes always-on isolation from #3044)."""
+    """Engine isolation opt-in — #3174 (conditionalizes always-on isolation from #3044)."""
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_codex_call_sets_codex_home_when_isolation_and_auth(

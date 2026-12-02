@@ -1,4 +1,4 @@
-"""Tests for ForgePort protocol and get_forge factory (nexus #3099)."""
+"""Tests for ForgePort protocol and get_forge factory (#3099)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ def test_github_client_satisfies_forge_port() -> None:
 
 
 def test_github_client_and_local_forge_satisfy_merged_forge_port(tmp_path: Path) -> None:
-    """nexus #7546 AC1: both forge implementations satisfy the merged ForgePort."""
+    """#7546 AC1: both forge implementations satisfy the merged ForgePort."""
     from ghdag.forge.local import LocalForge
 
     assert isinstance(GitHubClient(token="token", repo="owner/repo"), ForgePort)
@@ -30,7 +30,7 @@ def test_github_client_and_local_forge_satisfy_merged_forge_port(tmp_path: Path)
 
 
 def test_factories_and_dispatcher_use_forge_port_type_hints() -> None:
-    """nexus #7546 AC3: factory return types and dispatcher client hints are ForgePort."""
+    """#7546 AC3: factory return types and dispatcher client hints are ForgePort."""
     from ghdag.github_client import create_github_client, create_github_clients
     from ghdag.workflow.dispatcher import WorkflowDispatcher
 
@@ -116,7 +116,7 @@ def test_unknown_forge_fails_with_same_message(
     entrypoint: str,
     argv,
 ) -> None:
-    """Refs sumipan/nexus#6804 — unknown GHDAG_FORGE fails consistently."""
+    """Refs #6804 — unknown GHDAG_FORGE fails consistently."""
     monkeypatch.setenv("GHDAG_FORGE", "bogus")
     workflows_dir = tmp_path / "workflows"
     _write_minimal_run_workflow(workflows_dir)

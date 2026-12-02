@@ -17,7 +17,7 @@ ISSUE_NUMBER = 2876
 
 def _make_workflow() -> WorkflowConfig:
     return WorkflowConfig(
-        name="issuesmith",
+        name="host",
         triggers=[TriggerConfig(label="develop-ready", handler="impl")],
         handlers={
             "impl": HandlerConfig(
@@ -42,7 +42,7 @@ def _setup(tmp_path: Path):
     result_path = jobs / f"20260905120000-shell-result-{UUID_P2}.md"
     result_path.write_text("PIPELINE_STATUS: VERIFY_FAILED\n", encoding="utf-8")
 
-    key = build_idempotency_key("issuesmith", "impl", ISSUE_NUMBER, 0)
+    key = build_idempotency_key("host", "impl", ISSUE_NUMBER, 0)
     rec = {
         "uuid": UUID_P2,
         "engine": "shell",

@@ -53,7 +53,7 @@ _STDIN_ENGINE_MODELS = {
 
 
 class TestCallPromptViaStdin:
-    """nexus #3805: every STDIN engine gets prompt (+ stdin_text) via subprocess stdin."""
+    """#3805: every STDIN engine gets prompt (+ stdin_text) via subprocess stdin."""
 
     @staticmethod
     def _run(engine: str, prompt: str, stdin_text: str | None) -> tuple[list[str], dict]:
@@ -165,7 +165,7 @@ class TestExtraArgsDedupe:
 
 
 class TestSandboxCapability:
-    """sandbox capability and READONLY_OBSERVE preset (nexus Issue #2640)."""
+    """sandbox capability and READONLY_OBSERVE preset (host Issue #2640)."""
 
     def test_readonly_observe_preset(self):
         """PERMISSIONS['readonly_observe'] has sandbox=readonly and edit-tool denies."""
@@ -285,7 +285,7 @@ class TestCallLaunchFailure:
 
 
 class TestCallTimeout:
-    """subprocess.TimeoutExpired becomes an LLMResult tagged TIMEOUT (sumipan/nexus#4304)."""
+    """subprocess.TimeoutExpired becomes an LLMResult tagged TIMEOUT (Refs #4304)."""
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_timeout_keeps_partial_bytes_output(self, mock_run: MagicMock):

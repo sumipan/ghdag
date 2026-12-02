@@ -106,7 +106,7 @@ def test_submodule_all_names_resolve() -> None:
     [
         pytest.param(
             p,
-            marks=pytest.mark.xfail(strict=True, reason="sumipan/nexus#3572 baseline")
+            marks=pytest.mark.xfail(strict=True, reason="Refs #3572 baseline")
             if str(p.relative_to(_SRC)) in _KNOWN_PRIVATE_IMPORT_VIOLATIONS
             else [],
         )

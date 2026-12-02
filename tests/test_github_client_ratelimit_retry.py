@@ -1,4 +1,4 @@
-"""Tests for GitHubClient rate-limit retry on 403 (nexus #3070).
+"""Tests for GitHubClient rate-limit retry on 403 (#3070).
 
 On 403 + X-RateLimit-Remaining: 0:
   1. Prefer Retry-After when present

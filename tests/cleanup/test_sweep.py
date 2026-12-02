@@ -73,7 +73,7 @@ class TestIsSweepableExtra:
             ("slack-pending-dddddddd-dddd-dddd-dddd-dddddddddddd.json", "dddddddd"),
             ("quota-gate.json", None),
             ("engine-stall-notified.json", None),
-            ("issuesmith-brake.json", None),
+            ("host-brake.json", None),
             (".ghdag-release-state.json", None),
             ("news_batch.json", None),
             ("quota-gate.json.lock", None),

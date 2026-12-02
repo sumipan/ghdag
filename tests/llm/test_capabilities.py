@@ -17,7 +17,7 @@ from ghdag.llm.engines import (
 
 
 def test_permission_registry_identity() -> None:
-    """Issue sumipan/nexus#6501 — Permission defaults and PERMISSIONS preset keys."""
+    """Issue Refs #6501 — Permission defaults and PERMISSIONS preset keys."""
     assert Permission().permission_mode == "default"
     assert Permission().output_format == "text"
     assert Permission().web_search is False

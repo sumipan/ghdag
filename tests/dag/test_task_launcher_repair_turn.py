@@ -200,7 +200,7 @@ class TestRepairTurn:
 
 
     def test_repair_turn_skipped_when_engine_paused(self, tmp_path):
-        """Refs sumipan/nexus#6802."""
+        """Refs #6802."""
         jobs = tmp_path / "jobs"
         launcher = _make_launcher(tmp_path)
         launcher.quota_gate.report(
@@ -234,7 +234,7 @@ class TestRepairTurn:
             assert "llm.repair_turn" not in audit.read_text(encoding="utf-8")
 
     def test_repair_turn_finish_clears_running_task(self, tmp_path):
-        """Refs sumipan/nexus#6802."""
+        """Refs #6802."""
         launcher = _make_launcher(tmp_path)
         uuid = "task-quota-4"
         result = tmp_path / "jobs" / "result.md"
@@ -275,7 +275,7 @@ class TestRepairTurn:
         assert uuid not in launcher.quota_gate.snapshot().running_tasks
 
     def test_repair_order_ts_defaults_to_machine_timezone(self, tmp_path, monkeypatch):
-        """Refs sumipan/nexus#6872."""
+        """Refs #6872."""
         import os
         import time
         from zoneinfo import ZoneInfo
@@ -332,7 +332,7 @@ class TestRepairTurn:
     def test_repair_turn_relaunch_attaches_stall_tracker_for_cursor(
         self, tmp_path, monkeypatch
     ):
-        """Refs sumipan/nexus#6874."""
+        """Refs #6874."""
         monkeypatch.delenv("GHDAG_ENGINE_STALL_GUARD", raising=False)
         launcher = _make_launcher(tmp_path)
         uuid = "task-cursor-stall-repair"

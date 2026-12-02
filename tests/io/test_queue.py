@@ -1,4 +1,4 @@
-"""Tests for ghdag.io.queue — queue directory scan consolidation (nexus Issue #2675)."""
+"""Tests for ghdag.io.queue — queue directory scan consolidation (host Issue #2675)."""
 
 from __future__ import annotations
 

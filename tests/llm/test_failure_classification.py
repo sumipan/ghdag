@@ -129,7 +129,7 @@ def test_fixtures_have_no_cjk():
 
 
 def test_codex_capacity_classifies_as_engine_error() -> None:
-    """Refs sumipan/nexus#6602: capacity error event maps to ENGINE_ERROR via extract_error."""
+    """Refs #6602: capacity error event maps to ENGINE_ERROR via extract_error."""
     adapter = CodexAdapter()
     stdout = (
         b'{"type":"error","message":"Selected model is at capacity. '
@@ -139,14 +139,14 @@ def test_codex_capacity_classifies_as_engine_error() -> None:
 
 
 def test_claude_capacity_classifies_as_engine_error() -> None:
-    """Refs sumipan/nexus#6602: overloaded maps to ENGINE_ERROR via extract_error."""
+    """Refs #6602: overloaded maps to ENGINE_ERROR via extract_error."""
     adapter = ClaudeJsonAdapter()
     stdout = b'{"is_error":true,"error":{"message":"overloaded"}}'
     assert adapter.classify_failure(1, stdout, b"") is FailureClass.ENGINE_ERROR
 
 
 def test_cursor_capacity_classifies_as_engine_error() -> None:
-    """Refs sumipan/nexus#6602: result error capacity maps to ENGINE_ERROR via extract_error."""
+    """Refs #6602: result error capacity maps to ENGINE_ERROR via extract_error."""
     adapter = CursorStreamAdapter()
     stdout = (
         b'{"type":"result","subtype":"error","is_error":true,'

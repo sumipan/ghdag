@@ -116,7 +116,7 @@ def test_legacy_wait_quota_lines_complete_without_pauses(
 
 
 def _shell_task_wait_quota_recorded(engine: DagEngine, tmp_path: Path) -> Task:
-    """Refs sumipan/nexus#6632."""
+    """Refs #6632."""
     result_file = tmp_path / "wait_quota_result.md"
     result_file.write_text(
         '```ghdag\nstatus: wait_quota\n'
@@ -151,7 +151,7 @@ def _shell_task_wait_quota_recorded(engine: DagEngine, tmp_path: Path) -> Task:
 def test_wait_quota_task_is_not_relaunched_while_its_engines_are_paused(
     tmp_path: Path,
 ) -> None:
-    """Refs sumipan/nexus#6632."""
+    """Refs #6632."""
     engine, _, _ = _make_engine(tmp_path)
     task = _shell_task_wait_quota_recorded(engine, tmp_path)
     gate = engine._quota_gate.snapshot()
@@ -171,7 +171,7 @@ def test_wait_quota_task_is_not_relaunched_while_its_engines_are_paused(
 def test_wait_quota_task_relaunches_when_one_engine_becomes_available(
     tmp_path: Path,
 ) -> None:
-    """Refs sumipan/nexus#6632."""
+    """Refs #6632."""
     engine, _, _ = _make_engine(tmp_path)
     task = _shell_task_wait_quota_recorded(engine, tmp_path)
 
@@ -192,7 +192,7 @@ def test_wait_quota_task_relaunches_when_one_engine_becomes_available(
 
 
 def _record_wait_quota_codex(engine: DagEngine, tmp_path: Path) -> Task:
-    """Refs sumipan/nexus#6936 AC3."""
+    """Refs #6936 AC3."""
     result_file = tmp_path / "wait_codex.md"
     result_file.write_text(
         "```ghdag\nstatus: wait_quota\nengines: [codex]\n```\n",
@@ -226,7 +226,7 @@ class TestPersistedQuotaWaiting:
     def test_restored_wait_quota_defers_until_listed_engine_admits(
         self, tmp_path: Path
     ) -> None:
-        """Refs sumipan/nexus#6936 AC3."""
+        """Refs #6936 AC3."""
         engine1, _, _ = _make_engine(tmp_path)
         task = _record_wait_quota_codex(engine1, tmp_path)
 
@@ -245,7 +245,7 @@ class TestPersistedQuotaWaiting:
     def test_launch_after_waiting_engine_available_clears_quota_file(
         self, tmp_path: Path
     ) -> None:
-        """Refs sumipan/nexus#6936 AC4."""
+        """Refs #6936 AC4."""
         engine1, _, _ = _make_engine(tmp_path)
         task = _record_wait_quota_codex(engine1, tmp_path)
 

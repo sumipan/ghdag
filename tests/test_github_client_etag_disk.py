@@ -1,4 +1,4 @@
-"""Tests for GitHubClient disk-persistent ETag cache (nexus #3761, sumipan/ghdag#7466).
+"""Tests for GitHubClient disk-persistent ETag cache (#3761, sumipan/ghdag#7466).
 
 Each cache entry is stored as its own JSON file under ``etag_cache_path`` so
 processes do not load the full cache into memory at startup.

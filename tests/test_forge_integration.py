@@ -1,4 +1,4 @@
-"""GHDAG_FORGE=local end-to-end integration (nexus #3101).
+"""GHDAG_FORGE=local end-to-end integration (#3101).
 
 Exercises github_cli via get_forge → LocalForge without GitHub network:
 issue create → label transition → PR create → merge.
