@@ -37,7 +37,7 @@ print("OK")
 
 
 def test_import_quota_as_first_ghdag_module_succeeds() -> None:
-    """First ghdag import may be ghdag.quota without circular import (nexus #6484)."""
+    """First ghdag import may be ghdag.quota without circular import (#6484)."""
     code = r"""
 import ghdag.quota  # noqa: F401
 print("OK")
@@ -56,7 +56,7 @@ print("OK")
 
 
 def test_import_exec_jsonl_as_first_ghdag_module_succeeds() -> None:
-    """First ghdag import may be ghdag.io.exec_jsonl without circular import (nexus #6484)."""
+    """First ghdag import may be ghdag.io.exec_jsonl without circular import (#6484)."""
     code = r"""
 import ghdag.io.exec_jsonl  # noqa: F401
 print("OK")

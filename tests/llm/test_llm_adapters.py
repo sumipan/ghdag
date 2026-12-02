@@ -25,7 +25,7 @@ class TestCodexAdapterExtractText:
 class TestClaudeJsonAdapterExtractQuotaWindows:
 
     def test_uses_last_rate_limit_event_line(self):
-        """Refs sumipan/nexus#6717 — later rate_limit_event wins."""
+        """Refs #6717 — later rate_limit_event wins."""
         later_five = 1794667300
         lines = [
             json.dumps(
@@ -64,7 +64,7 @@ class TestClaudeJsonAdapterExtractQuotaWindows:
         assert windows[0].resets_at == datetime.fromtimestamp(later_five, tz=timezone.utc)
 
     def test_drops_invalid_windows_and_keeps_valid_one(self):
-        """Refs sumipan/nexus#6717 — invalid utilization or resetsAt are skipped."""
+        """Refs #6717 — invalid utilization or resetsAt are skipped."""
         payload = {
             "type": "rate_limit_event",
             "rate_limit_info": {

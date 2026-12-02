@@ -1,4 +1,4 @@
-"""Tests for ghdag.io.audit — audit I/O consolidation (nexus Issue #2673)."""
+"""Tests for ghdag.io.audit — audit I/O consolidation (host Issue #2673)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,6 @@ class TestCompatImports:
     def test_pipeline_audit_context(self) -> None:
         from ghdag.io.audit import AuditContext
 
-        ctx = AuditContext(source="issuesmith", correlation_id="c1")
-        assert ctx.source == "issuesmith"
+        ctx = AuditContext(source="host-runner", correlation_id="c1")
+        assert ctx.source == "host-runner"
         assert ctx.correlation_id == "c1"

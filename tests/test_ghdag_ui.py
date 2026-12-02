@@ -101,15 +101,15 @@ class TestMonitor:
         assert ts_display("cat queue/20260413223000-order.md") == "2026-04-13 22:30"
         assert ts_display("echo hello") == "\u2014"
 
-    def test_cmd_preview_issuesmith_key(self):
+    def test_cmd_preview_host_impl_key(self):
         from ghdag.ui.monitor import cmd_preview
 
-        assert cmd_preview("echo hello", idempotency_key="issuesmith:impl:1203") == "#1203 \u00b7 impl"
+        assert cmd_preview("echo hello", idempotency_key="host:impl:1203") == "#1203 \u00b7 impl"
 
-    def test_cmd_preview_issuesmith_merge_key(self):
+    def test_cmd_preview_host_merge_key(self):
         from ghdag.ui.monitor import cmd_preview
 
-        assert cmd_preview("echo hello", idempotency_key="issuesmith:merge:42") == "#42 \u00b7 merge"
+        assert cmd_preview("echo hello", idempotency_key="host:merge:42") == "#42 \u00b7 merge"
 
     def test_cmd_preview_empty_key_fallback(self):
         from ghdag.ui.monitor import cmd_preview
@@ -263,7 +263,7 @@ class TestServer:
 
 
 class TestStateDir:
-    """Issue sumipan/nexus#6089: ghdag ui respects GHDAG_STATE_DIR."""
+    """Issue Refs #6089: ghdag ui respects GHDAG_STATE_DIR."""
 
     UUID = "aaaa-bbbb-cccc-0002"
 

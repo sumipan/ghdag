@@ -165,7 +165,7 @@ def local_forge_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_unknown_arg_fails_without_forge_call(
     local_forge_cli: Path, argv_prefix: list[str]
 ) -> None:
-    """Refs sumipan/nexus#6698: unknown flags fail before forge is invoked."""
+    """Refs #6698: unknown flags fail before forge is invoked."""
     before = _snapshot_tree(local_forge_cli)
     rc = cli_main([*argv_prefix, "--no-such-flag"])
     after = _snapshot_tree(local_forge_cli)
@@ -176,7 +176,7 @@ def test_unknown_arg_fails_without_forge_call(
 def test_unknown_subcommand_lists_available_subcommands(
     local_forge_cli: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Refs sumipan/nexus#6698: invalid issue subcommands list valid choices."""
+    """Refs #6698: invalid issue subcommands list valid choices."""
     rc = cli_main(["issue", "list"])
     err = capsys.readouterr().err
     assert rc == 2
@@ -201,7 +201,7 @@ def test_cli_issue_close_reason_not_planned(
 def test_pr_create_body_file(
     local_forge_cli: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Refs sumipan/nexus#6698: pr create reads --body-file into the PR body."""
+    """Refs #6698: pr create reads --body-file into the PR body."""
     body_file = tmp_path / "body.md"
     body_file.write_text("Body from file\n", encoding="utf-8")
     rc = cli_main(

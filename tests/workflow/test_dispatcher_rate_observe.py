@@ -1,4 +1,4 @@
-"""Tests for header-based rate limit observation (nexus #3070).
+"""Tests for header-based rate limit observation (#3070).
 
 _observe_rate_limit uses only get_last_rate_limit(); it does not call GET /rate_limit.
 Write remaining / limit / used / reset from response headers into the audit log.

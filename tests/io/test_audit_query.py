@@ -1,4 +1,4 @@
-"""Tests for ghdag.io.audit_query — read API move (nexus Issue #2673)."""
+"""Tests for ghdag.io.audit_query — read API move (host Issue #2673)."""
 
 from __future__ import annotations
 

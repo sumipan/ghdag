@@ -19,8 +19,8 @@ class TestAuditContext:
         assert ctx.orchestration_id is None
 
     def test_custom_values(self):
-        ctx = AuditContext(source="issuesmith", correlation_id="issue:756")
-        assert ctx.source == "issuesmith"
+        ctx = AuditContext(source="host-runner", correlation_id="issue:756")
+        assert ctx.source == "host-runner"
         assert ctx.correlation_id == "issue:756"
 
     def test_ac_a1_extended_fields_no_type_error(self):
@@ -92,7 +92,7 @@ class TestAppendExecRecordsAudit:
         exec_path = tmp_path / "exec.jsonl"
         state = TaskQueue(state_dir=tmp_path / ".state", exec_jsonl_path=exec_path)
         records = [{"uuid": UUID1, "command": "echo hi"}]
-        ctx = AuditContext(source="mltgnt-scheduler", request_id="req-abc")
+        ctx = AuditContext(source="alt-scheduler", request_id="req-abc")
 
         state.enqueue_records(records, audit_context=ctx)
 

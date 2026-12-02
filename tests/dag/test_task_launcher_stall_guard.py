@@ -119,7 +119,7 @@ def test_check_completions_invokes_tracker_and_writes_audit(
 def test_stall_guard_disabled_relaunch_has_no_tracker(
     mock_popen, tmp_path, monkeypatch
 ) -> None:
-    """Refs sumipan/nexus#6874."""
+    """Refs #6874."""
     monkeypatch.setenv("GHDAG_ENGINE_STALL_GUARD", "0")
     proc = MagicMock()
     proc.pid = 6060

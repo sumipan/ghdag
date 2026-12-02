@@ -183,7 +183,7 @@ def _make_tz_metrics() -> TaskMetrics:
 
 
 def test_fake_clock_advances_without_wallclock_wait() -> None:
-    """Refs sumipan/nexus#7833 AC1."""
+    """Refs #7833 AC1."""
     clock = FakeClock(100.0)
     clock.sleep(2.5)
     clock.advance(1.5)
@@ -193,7 +193,7 @@ def test_fake_clock_advances_without_wallclock_wait() -> None:
 
 
 def test_audit_hooks_none_uses_machine_timezone(tmp_path, monkeypatch) -> None:
-    """Refs sumipan/nexus#6872."""
+    """Refs #6872."""
     audit_path = tmp_path / "audit.jsonl"
     monkeypatch.setattr(
         "ghdag.io.audit.now_ts",

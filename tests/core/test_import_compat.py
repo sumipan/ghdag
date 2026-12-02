@@ -1,4 +1,4 @@
-"""Compatibility tests for legacy import paths (nexus Issue #2655)."""
+"""Compatibility tests for legacy import paths (host Issue #2655)."""
 
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def test_github_client_import_compat() -> None:
     ],
 )
 def test_github_issue_port_removed(kind: str, target: str) -> None:
-    """nexus #7546 AC2: GitHubIssuePort module and re-export are gone."""
+    """#7546 AC2: GitHubIssuePort module and re-export are gone."""
     if kind == "module":
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(target)

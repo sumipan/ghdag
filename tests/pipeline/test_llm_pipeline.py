@@ -110,7 +110,7 @@ class TestUnknownEngine:
 
 
 class TestSubmitFileTimestampTimezone:
-    """Refs sumipan/nexus#6872."""
+    """Refs #6872."""
 
     def test_submit_file_ts_uses_given_timezone(self, tmp_path):
         from datetime import datetime

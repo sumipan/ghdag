@@ -1,4 +1,4 @@
-"""tests/llm/test_managed.py — route-based call() (Issue sumipan/nexus#6679)."""
+"""tests/llm/test_managed.py — route-based call() (Issue Refs #6679)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _prepend_bin_dir(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 def test_call_empty_route_raises_value_error() -> None:
-    """Issue sumipan/nexus#6679 — AC1 empty route."""
+    """Issue Refs #6679 — AC1 empty route."""
     with pytest.raises(ValueError, match="route must not be empty"):
         call("p", route=[])
 
@@ -46,7 +46,7 @@ def test_call_empty_route_raises_value_error() -> None:
 def test_call_walks_route_past_two_quota_failures(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Issue sumipan/nexus#6679 — AC3 two QUOTA_EXHAUSTED then success."""
+    """Issue Refs #6679 — AC3 two QUOTA_EXHAUSTED then success."""
     stamps = _prepend_bin_dir(monkeypatch, tmp_path)
     quota_body = """#!/bin/sh
 echo "session limit" >&2
@@ -77,7 +77,7 @@ exit 0
 def test_call_engine_environment_error_moves_to_next(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Issue sumipan/nexus#6679 — AC4 ENGINE_ENVIRONMENT_ERROR advances route."""
+    """Issue Refs #6679 — AC4 ENGINE_ENVIRONMENT_ERROR advances route."""
     stamps = _prepend_bin_dir(monkeypatch, tmp_path)
     _install_script(
         tmp_path,
@@ -111,7 +111,7 @@ exit 0
 
 
 def test_call_all_paused_launches_nothing(tmp_path: Path) -> None:
-    """Issue sumipan/nexus#6679 — AC6 all candidates paused."""
+    """Issue Refs #6679 — AC6 all candidates paused."""
     gate = QuotaGate(tmp_path / "quota.json", pause_ttl_seconds=None)
     observed = _quota_now()
     gate.report(
@@ -144,7 +144,7 @@ def test_call_all_paused_launches_nothing(tmp_path: Path) -> None:
 def test_call_resume_session_only_for_first_candidate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Issue sumipan/nexus#6679 — AC7 resume only on route head launch."""
+    """Issue Refs #6679 — AC7 resume only on route head launch."""
     stamps = _prepend_bin_dir(monkeypatch, tmp_path)
     claude_args = stamps / "claude-args"
     codex_args = stamps / "codex-args"

@@ -1,4 +1,4 @@
-"""Tests for WorkflowDispatcher rate-limit poll skipping (nexus #3752)."""
+"""Tests for WorkflowDispatcher rate-limit poll skipping (#3752)."""
 
 from __future__ import annotations
 

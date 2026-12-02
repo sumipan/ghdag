@@ -1,4 +1,4 @@
-"""Tests for build_llm_cmd / render_exec_command isolation opt-in (nexus #3174)."""
+"""Tests for build_llm_cmd / render_exec_command isolation opt-in (#3174)."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ class TestPreSubcommandArgs:
         assert cmd[:5] == ["codex", "--search", "exec", "resume", "sid"]
 
 class TestBuildLlmCmdPromptViaStdin:
-    """nexus #3805: STDIN engines keep the prompt body out of argv."""
+    """#3805: STDIN engines keep the prompt body out of argv."""
 
     def test_cursor_argv(self) -> None:
         cmd = build_llm_cmd("cursor", "composer-2", "hello")
@@ -155,7 +155,7 @@ class TestRenderExecCommandContainer:
 
 
 class TestInjectResume:
-    """Resume injection into render_exec_command strings (sumipan/nexus#6084)."""
+    """Resume injection into render_exec_command strings (Refs #6084)."""
 
     @pytest.mark.parametrize("engine", ["agy", "claude", "cursor", "codex"])
     def test_inject_resume_already_resumed_is_unchanged(self, engine: str) -> None:

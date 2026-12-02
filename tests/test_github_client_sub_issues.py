@@ -1,7 +1,7 @@
 """Contract tests for GitHubClient sub-issue REST methods (#3125 / #3076).
 
 Fixtures mirror real API probes (2026-09-10, CLAUDE.md §10) against
-sumipan/nexus parent #3017 / child #3033 (id=5407000506):
+sumipan/host parent #3017 / child #3033 (id=5407000506):
 
 | operation | result |
 |---|---|
@@ -78,7 +78,7 @@ def _ok_response(payload: Any) -> mock.MagicMock:
 
 @pytest.fixture
 def client() -> GitHubClient:
-    return GitHubClient(token="tok", repo="sumipan/nexus")
+    return GitHubClient(token="tok", repo="sumipan/host")
 
 
 def test_add_sub_issue_created_returns_parent_with_summary(

@@ -53,7 +53,7 @@ def test_gemini_spawn_logs_unverified_warning_once(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Refs sumipan/nexus#6937 — TaskLauncher warns once per process for gemini."""
+    """Refs #6937 — TaskLauncher warns once per process for gemini."""
     proc = MagicMock()
     proc.pid = 1
     proc.stderr = None
@@ -169,7 +169,7 @@ def _run_engine_to_completion(
 def test_task_completion_records_claude_quota_usage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/nexus#6717 — task stdout rate_limit_event is stored on quota gate."""
+    """Refs #6717 — task stdout rate_limit_event is stored on quota gate."""
     import os
     import stat
 

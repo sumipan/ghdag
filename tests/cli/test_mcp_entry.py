@@ -12,7 +12,7 @@ from ghdag.mcp.server import SUPPORTED_PROTOCOL_VERSION
 
 
 def test_mcp_status_reads_done_from_ghdag_state_dir(capsys, tmp_path, monkeypatch):
-    """Refs sumipan/nexus#6801."""
+    """Refs #6801."""
     import json
 
     from ghdag.cli import main
@@ -65,7 +65,7 @@ def test_mcp_status_reads_done_from_ghdag_state_dir(capsys, tmp_path, monkeypatc
 
 
 def test_mcp_main_read_path_reaches_ghdag_read(capsys, tmp_path):
-    """Refs sumipan/nexus#6837 — CLI --read-path wires ghdag_read allowlist."""
+    """Refs #6837 — CLI --read-path wires ghdag_read allowlist."""
     from ghdag.cli import main
 
     repo = tmp_path / "repo"
@@ -115,7 +115,7 @@ def test_mcp_main_read_path_reaches_ghdag_read(capsys, tmp_path):
 
 
 def test_mcp_main_rejects_dotdot_read_path(capsys, tmp_path):
-    """Refs sumipan/nexus#6837 — invalid --read-path stops before serving."""
+    """Refs #6837 — invalid --read-path stops before serving."""
     from ghdag.cli import main
 
     repo = tmp_path / "repo"

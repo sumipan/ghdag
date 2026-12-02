@@ -1,6 +1,6 @@
 {
   "meta": {
-    "command": "python -m ghdag.github_cli issue view 3100 --json number,title,state,labels --repo sumipan/nexus",
+    "command": "python -m ghdag.github_cli issue view 3100 --json number,title,state,labels --repo sumipan/host",
     "exit_code": 0,
     "stderr": "",
     "captured_at": "2026-09-10"
@@ -11,10 +11,10 @@
     "state": "OPEN",
     "labels": [
       {
-        "name": "issuesmith:draft-done"
+        "name": "host:draft-done"
       },
       {
-        "name": "issuesmith:develop-running"
+        "name": "host:develop-running"
       }
     ]
   }

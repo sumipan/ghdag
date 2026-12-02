@@ -159,7 +159,7 @@ def test_resume_fallback_relaunches_async_without_blocking(tmp_path: Path, fake_
 def test_resume_fallback_attaches_stall_tracker_for_cursor(
     tmp_path: Path, monkeypatch
 ) -> None:
-    """Refs sumipan/nexus#6874."""
+    """Refs #6874."""
     monkeypatch.delenv("GHDAG_ENGINE_STALL_GUARD", raising=False)
     config = DagConfig(
         exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
@@ -276,7 +276,7 @@ def test_resume_fallback_command_forms_unchanged_across_engines(
 
 
 def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:
-    """Paused engines do not block append_task; admission fails only at launch (sumipan/nexus#7888)."""
+    """Paused engines do not block append_task; admission fails only at launch (Refs #7888)."""
     exec_path = tmp_path / "jobs" / "exec.jsonl"
     done_dir = tmp_path / "jobs" / "done"
     done_dir.mkdir(parents=True, exist_ok=True)
@@ -303,7 +303,7 @@ def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:
 
 @patch("ghdag.dag.task_launcher.state_mark_done")
 def test_runtime_quota_error_pauses_engine_without_task_ledger(mock_mark_done, tmp_path: Path) -> None:
-    """Engine JSON quota errors pause the engine with no done marker or task ledger (sumipan/nexus#7888)."""
+    """Engine JSON quota errors pause the engine with no done marker or task ledger (Refs #7888)."""
     config = DagConfig(exec_jsonl_path=tmp_path / "exec.jsonl", exec_done_dir=tmp_path / "done")
     hooks = MagicMock()
     hooks.check_rejected.return_value = False

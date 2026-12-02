@@ -1,4 +1,4 @@
-"""Tests for ghdag.io.done — done-marker I/O consolidation (nexus Issue #2675)."""
+"""Tests for ghdag.io.done — done-marker I/O consolidation (host Issue #2675)."""
 
 from __future__ import annotations
 

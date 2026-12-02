@@ -13,7 +13,7 @@ from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.dispatcher import WorkflowDispatcher
 
 
-def _make_workflow(name: str = "issuesmith") -> WorkflowConfig:
+def _make_workflow(name: str = "host") -> WorkflowConfig:
     return WorkflowConfig(
         name=name,
         triggers=[TriggerConfig(label="develop-ready", handler="impl")],
@@ -52,13 +52,13 @@ def _make_dispatcher(tmp_path: Path) -> tuple[WorkflowDispatcher, TaskQueue, Mag
 
 class TestBuildIdempotencyKey:
     def test_generation_zero_uses_legacy_format(self):
-        assert build_idempotency_key("issuesmith", "impl", 2876, 0) == "issuesmith:impl:2876"
+        assert build_idempotency_key("host", "impl", 2876, 0) == "host:impl:2876"
 
     def test_generation_one_appends_suffix(self):
-        assert build_idempotency_key("issuesmith", "impl", 2876, 1) == "issuesmith:impl:2876:1"
+        assert build_idempotency_key("host", "impl", 2876, 1) == "host:impl:2876:1"
 
     def test_generation_two_appends_suffix(self):
-        assert build_idempotency_key("issuesmith", "impl", 2876, 2) == "issuesmith:impl:2876:2"
+        assert build_idempotency_key("host", "impl", 2876, 2) == "host:impl:2876:2"
 
 
 class TestDispatchGeneration:

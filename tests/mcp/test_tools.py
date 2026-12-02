@@ -272,7 +272,7 @@ class TestStatus:
         ],
     )
     def test_uuid_status_per_done_marker(self, tmp_path, marker, expected):
-        """Refs sumipan/nexus#6807 — uuid ghdag_status maps done markers to four values."""
+        """Refs #6807 — uuid ghdag_status maps done markers to four values."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         enq = _call(
@@ -297,7 +297,7 @@ class TestStatus:
     def test_uuid_status_pending_regardless_of_depends(
         self, tmp_path, dep_setup: str
     ):
-        """Refs sumipan/nexus#6807 — undoned uuid stays pending regardless of deps."""
+        """Refs #6807 — undoned uuid stays pending regardless of deps."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         enq = _call(
@@ -341,7 +341,7 @@ class TestStatus:
 
 class TestStatusIncludeResult:
     def test_status_include_result_returns_body(self, tmp_path):
-        """Refs sumipan/nexus#6837 — finished task returns result file body."""
+        """Refs #6837 — finished task returns result file body."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         uid = "00000000-0000-0000-0000-0000000000aa"
@@ -367,7 +367,7 @@ class TestStatusIncludeResult:
         assert task["result_reason"] is None
 
     def test_status_include_result_truncates(self, tmp_path):
-        """Refs sumipan/nexus#6837 — oversized result files are capped."""
+        """Refs #6837 — oversized result files are capped."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         uid = "00000000-0000-0000-0000-0000000000ab"
@@ -392,7 +392,7 @@ class TestStatusIncludeResult:
         assert task["result_reason"] is None
 
     def test_status_include_result_missing_file(self, tmp_path):
-        """Refs sumipan/nexus#6837 — missing result_path target is soft failure."""
+        """Refs #6837 — missing result_path target is soft failure."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         uid = "00000000-0000-0000-0000-0000000000ac"
@@ -413,7 +413,7 @@ class TestStatusIncludeResult:
         assert task["result_reason"] == "not_found"
 
     def test_status_without_include_result_keys_unchanged(self, tmp_path):
-        """Refs sumipan/nexus#6837 — default status shape stays seven keys."""
+        """Refs #6837 — default status shape stays seven keys."""
         runtime = _runtime(tmp_path)
         server = _server(runtime)
         uid = "00000000-0000-0000-0000-0000000000ad"
@@ -431,7 +431,7 @@ class TestStatusIncludeResult:
         }
 
     def test_status_include_result_with_issue_rejected(self, tmp_path):
-        """Refs sumipan/nexus#6837 — include_result is uuid-only."""
+        """Refs #6837 — include_result is uuid-only."""
         runtime = _runtime(tmp_path)
         result = _call(
             _server(runtime),
@@ -511,7 +511,7 @@ class TestStatusIncludeResult:
 
 class TestGhdagRead:
     def test_read_listed_path_returns_body(self, tmp_path):
-        """Refs sumipan/nexus#6837 — ghdag_read returns listed file content."""
+        """Refs #6837 — ghdag_read returns listed file content."""
         rel = "state/x.json"
         body = '{"ok": true}'
         (tmp_path / "state").mkdir()
@@ -535,7 +535,7 @@ class TestGhdagRead:
     def test_read_rejects_unlisted_dotdot_absolute(
         self, tmp_path, arguments, secret_rel
     ):
-        """Refs sumipan/nexus#6837 — invalid paths never return file bodies."""
+        """Refs #6837 — invalid paths never return file bodies."""
         (tmp_path / "state").mkdir()
         secret = "TOP SECRET"
         (tmp_path / secret_rel).write_text(secret, encoding="utf-8")
@@ -547,7 +547,7 @@ class TestGhdagRead:
         assert secret not in json.dumps(result)
 
     def test_read_without_read_paths_rejects_all(self, tmp_path):
-        """Refs sumipan/nexus#6837 — empty allowlist rejects every path."""
+        """Refs #6837 — empty allowlist rejects every path."""
         (tmp_path / "state").mkdir()
         (tmp_path / "state" / "x.json").write_text("{}", encoding="utf-8")
         runtime = _runtime(tmp_path)
@@ -556,7 +556,7 @@ class TestGhdagRead:
         assert result["structuredContent"]["code"] == "MCP_ARGUMENT_INVALID"
 
     def test_read_listed_missing_file_returns_null(self, tmp_path):
-        """Refs sumipan/nexus#6837 — listed but missing file is not an error."""
+        """Refs #6837 — listed but missing file is not an error."""
         rel = "state/y.json"
         runtime = _runtime(tmp_path, read_paths=frozenset({rel}))
         result = _call(_server(runtime), "ghdag_read", {"path": rel})

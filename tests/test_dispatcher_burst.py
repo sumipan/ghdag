@@ -84,7 +84,7 @@ def _write_burst_events(audit_path: Path, cid: str, count: int) -> None:
 class TestObserveCorrelationBurst:
     def test_warning_on_burst(self, tmp_path, caplog):
         dispatcher, _ = _make_dispatcher(tmp_path)
-        cid = "issuesmith:B1:burst"
+        cid = "host:B1:burst"
         _write_burst_events(tmp_path / "audit.jsonl", cid, _BURST_THRESHOLD + 2)
 
         with caplog.at_level(logging.WARNING, logger="ghdag.workflow.dispatcher"):
@@ -96,7 +96,7 @@ class TestObserveCorrelationBurst:
 
     def test_cooldown_suppresses_repeated_warning(self, tmp_path, caplog):
         dispatcher, _ = _make_dispatcher(tmp_path)
-        cid = "issuesmith:B1:cooldown"
+        cid = "host:B1:cooldown"
         _write_burst_events(tmp_path / "audit.jsonl", cid, _BURST_THRESHOLD + 1)
 
         dispatcher._burst_warned[cid] = FIXED_NOW - 100  # within cooldown
