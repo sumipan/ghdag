@@ -98,7 +98,7 @@ class TestIssueStatusUnit:
 
 
 class TestIssueStatusFixtures:
-    def test_fixture_3059_cancelled_and_dep_failed(self) -> None:
+    def test_fixture_done_steps_cancelled_and_dep_failed(self) -> None:
         root = FIXTURES / "status_done_steps"
         result = issue_status(
             3059,
@@ -118,7 +118,7 @@ class TestIssueStatusFixtures:
         assert result.orphan_uuids == []
         assert result.generation == 0
 
-    def test_fixture_3039_running(self) -> None:
+    def test_fixture_running_step(self) -> None:
         root = FIXTURES / "status_running_step"
         running_dir = root / "running"
         running = {p.stem for p in running_dir.glob("*.json")}
