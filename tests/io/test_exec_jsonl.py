@@ -1,4 +1,4 @@
-"""Tests for ghdag.io.exec_jsonl — exec.jsonl I/O consolidation (nexus Issue #2674)."""
+"""Tests for ghdag.io.exec_jsonl — exec.jsonl I/O consolidation (host Issue #2674)."""
 
 from __future__ import annotations
 

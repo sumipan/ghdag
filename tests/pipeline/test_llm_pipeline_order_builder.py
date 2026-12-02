@@ -15,7 +15,7 @@ from ghdag.pipeline.llm_pipeline import build_order_builders
 
 
 def test_build_order_builders_rejects_missing_template_dir() -> None:
-    """Refs sumipan/nexus#6803 — unloaded WorkflowConfig without template_dir is rejected."""
+    """Refs #6803 — unloaded WorkflowConfig without template_dir is rejected."""
     wf = WorkflowConfig(
         name="orphan",
         triggers=[TriggerConfig(label="l", handler="h")],

@@ -1,4 +1,4 @@
-"""Tests for the ENABLE_GIT gate and get_sink lookup order (nexus Issue #3831, AC-1)."""
+"""Tests for the ENABLE_GIT gate and get_sink lookup order (host Issue #3831, AC-1)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _count(repo: Path) -> int:
 @pytest.fixture
 def configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Local repo + GHDAG_VCS_CONFIG pointing a ``notes`` sink at it. Returns the work tree."""
-    LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["diary/"])
+    LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["journal/"])
     work = tmp_path / "work"
     config = tmp_path / "vcs.yaml"
     config.write_text(
@@ -35,7 +35,7 @@ def configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
                         "repo_root": str(work),
                         "branch": "main",
                         "owner": "host",
-                        "allow_prefixes": ["diary/"],
+                        "allow_prefixes": ["journal/"],
                         "push": "immediate",
                     }
                 },
@@ -45,8 +45,8 @@ def configured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     monkeypatch.setenv("GHDAG_VCS_CONFIG", str(config))
     monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
-    (work / "diary").mkdir()
-    (work / "diary" / "2026-09-25.md").write_text("entry\n", encoding="utf-8")
+    (work / "journal").mkdir()
+    (work / "journal" / "2026-09-25.md").write_text("entry\n", encoding="utf-8")
     return work
 
 
@@ -54,7 +54,7 @@ def test_enable_git_unset_returns_null_sink(configured: Path, monkeypatch: pytes
     monkeypatch.delenv("ENABLE_GIT", raising=False)
     before = _count(configured)
 
-    result = get_sink("notes").commit(["diary/2026-09-25.md"], "host(diary): 2026-09-25")
+    result = get_sink("notes").commit(["journal/2026-09-25.md"], "host(journal): 2026-09-25")
 
     assert result.skipped is True
     assert result.reason == "ENABLE_GIT unset"
@@ -66,7 +66,7 @@ def test_enable_git_on_commits(configured: Path, monkeypatch: pytest.MonkeyPatch
     before = _count(configured)
 
     sink = get_sink("notes")
-    result = sink.commit(["diary/2026-09-25.md"], "host(diary): 2026-09-25")
+    result = sink.commit(["journal/2026-09-25.md"], "host(journal): 2026-09-25")
 
     assert isinstance(sink, GitSink)
     assert result.committed is True and result.pushed is True
@@ -111,5 +111,5 @@ def test_unknown_sink_name_raises(configured: Path, monkeypatch: pytest.MonkeyPa
 def test_null_sink_audit_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENABLE_GIT", raising=False)
     monkeypatch.setenv("GHDAG_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
-    get_sink("notes").commit(["diary/a.md"], "host(diary): a")
+    get_sink("notes").commit(["journal/a.md"], "host(journal): a")
     assert '"vcs_skipped"' in (tmp_path / "audit.jsonl").read_text(encoding="utf-8")

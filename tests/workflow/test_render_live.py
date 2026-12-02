@@ -161,7 +161,7 @@ handlers:
 
 
 def test_live_render_raises_when_template_dir_none_on_config(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#6803 — live render requires template_dir on WorkflowConfig."""
+    """Refs #6803 — live render requires template_dir on WorkflowConfig."""
     workflow = WorkflowConfig(
         name="live-wf",
         triggers=[TriggerConfig(label="pipe:ready", handler="run")],

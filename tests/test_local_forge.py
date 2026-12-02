@@ -1,4 +1,4 @@
-"""Unit tests for LocalForge (nexus #3100)."""
+"""Unit tests for LocalForge (#3100)."""
 
 from __future__ import annotations
 

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-# Issue sumipan/nexus#6587 — runtime modules and their public ``__all__`` contracts.
+# Issue Refs #6587 — runtime modules and their public ``__all__`` contracts.
 CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
     "ghdag.cleanup": frozenset(),
     "ghdag.config": frozenset(),
@@ -140,7 +140,7 @@ def _import_from(module: str, name: str) -> Any:
 
 
 def test_runtime_public_exports_match_curated_contract() -> None:
-    """Issue sumipan/nexus#6587 — runtime packages expose only the curated ``__all__`` set."""
+    """Issue Refs #6587 — runtime packages expose only the curated ``__all__`` set."""
     for module_name, expected in CURATED_RUNTIME_EXPORTS.items():
         mod = importlib.import_module(module_name)
         assert frozenset(mod.__all__) == expected, module_name
@@ -159,7 +159,7 @@ def test_dag_reply_block_exports_are_core_objects() -> None:
 
 
 def test_removed_reexports_require_definition_module() -> None:
-    """Issue sumipan/nexus#6587 — former re-exports are not package attributes."""
+    """Issue Refs #6587 — former re-exports are not package attributes."""
     for package, name, definition_module in REMOVED_REEXPORTS:
         pkg = importlib.import_module(package)
         assert name not in pkg.__all__, f"{package}.{name} still listed in __all__"
@@ -172,7 +172,7 @@ def test_removed_reexports_require_definition_module() -> None:
 
 
 def test_retained_explicit_imports_remain_available() -> None:
-    """Issue sumipan/nexus#6587 — module-defined and submodule symbols stay importable."""
+    """Issue Refs #6587 — module-defined and submodule symbols stay importable."""
     from ghdag.cleanup import CleanupResult, file_timestamp
     from ghdag.cli.main import main as cli_main
     from ghdag.config import env

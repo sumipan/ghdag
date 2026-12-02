@@ -251,7 +251,7 @@ def test_api_request_expands_owner_repo_placeholder(
     assert seen == ["/repos/o/r/pulls/1"]
 
 
-# --- limited retry on transient faults + label idempotent convergence (nexus#2563) ---
+# --- limited retry on transient faults + label idempotent convergence (host#2563) ---
 
 
 def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -365,7 +365,7 @@ def test_issue_update_reraises_when_not_converged(monkeypatch: pytest.MonkeyPatc
         client.issue_update(1, labels_remove=["old"], labels_add=["new"])
 
 
-# --- rate_limit_max_wait_sec / GHDAG_RATE_LIMIT_MAX_WAIT_SEC (nexus #3752) ---
+# --- rate_limit_max_wait_sec / GHDAG_RATE_LIMIT_MAX_WAIT_SEC (#3752) ---
 
 
 def _rate_limited_error(reset_at: int) -> urllib.error.HTTPError:

@@ -1,4 +1,4 @@
-"""Tests for ghdag.vcs.sink.GitSink (nexus Issue #3831, AC-2..AC-4, AC-6)."""
+"""Tests for ghdag.vcs.sink.GitSink (host Issue #3831, AC-2..AC-4, AC-6)."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def _count(repo: Path) -> int:
 @pytest.fixture
 def sink(tmp_path: Path) -> GitSink:
     return LocalGitSink.create(
-        tmp_path, owner="host", allow_prefixes=["diary/", "weekly/"], audit_path=tmp_path / "audit.jsonl"
+        tmp_path, owner="host", allow_prefixes=["journal/", "weekly/"], audit_path=tmp_path / "audit.jsonl"
     )
 
 
@@ -63,13 +63,13 @@ def sink(tmp_path: Path) -> GitSink:
 @pytest.mark.parametrize(
     ("paths", "message"),
     [
-        (["notes/2026-09-25.md"], "host(diary): add"),
-        (["diary/2026-09-25.md"], "mltgnt(diary): add"),
-        (["diary/../notes/x.md"], "host(diary): add"),
+        (["notes/2026-09-25.md"], "host(journal): add"),
+        (["journal/2026-09-25.md"], "other(journal): add"),
+        (["journal/../notes/x.md"], "host(journal): add"),
     ],
 )
 def test_ownership_error_leaves_repo_untouched(sink: GitSink, paths: list[str], message: str) -> None:
-    _write(sink, "diary/2026-09-25.md", "a\n")
+    _write(sink, "journal/2026-09-25.md", "a\n")
     _write(sink, "notes/2026-09-25.md", "b\n")
     before_status = _git(sink.repo_root, "status", "--porcelain")
     before_head = _git(sink.repo_root, "rev-parse", "HEAD")
@@ -87,11 +87,11 @@ def test_ownership_error_leaves_repo_untouched(sink: GitSink, paths: list[str], 
 
 
 def test_no_changes_is_skipped(sink: GitSink) -> None:
-    _write(sink, "diary/2026-09-25.md", "entry\n")
-    sink.commit(["diary/2026-09-25.md"], "host(diary): first")
+    _write(sink, "journal/2026-09-25.md", "entry\n")
+    sink.commit(["journal/2026-09-25.md"], "host(journal): first")
     before = _count(sink.repo_root)
 
-    result = sink.commit(["diary/2026-09-25.md"], "host(diary): again")
+    result = sink.commit(["journal/2026-09-25.md"], "host(journal): again")
 
     assert result.skipped and not result.committed and result.reason == "no changes"
     assert _count(sink.repo_root) == before
@@ -101,23 +101,23 @@ def test_no_changes_is_skipped(sink: GitSink) -> None:
 
 
 def test_conflict_saves_local_version_to_inbox(sink: GitSink, tmp_path: Path) -> None:
-    rel = "diary/2026-09-25.md"
+    rel = "journal/2026-09-25.md"
     _write(sink, rel, "base\n")
-    sink.commit([rel], "host(diary): base")
+    sink.commit([rel], "host(journal): base")
 
     other = _other_clone(tmp_path)
     _remote_push(other, rel, "remote version\n")
 
     _write(sink, rel, "local version\n")
     with pytest.raises(ConflictError) as excinfo:
-        sink.commit([rel], "host(diary): local edit")
+        sink.commit([rel], "host(journal): local edit")
 
     work = sink.repo_root
     assert _git(work, "status", "--porcelain", "--untracked-files=no") == ""
     assert _git(work, "rev-parse", "HEAD").strip() == _remote_head(tmp_path)
     inbox = sorted((work / "inbox").iterdir())
     assert len(inbox) == 1
-    assert inbox[0].name.endswith("-diary__2026-09-25.md")
+    assert inbox[0].name.endswith("-journal__2026-09-25.md")
     assert inbox[0].read_text(encoding="utf-8") == "local version\n"
     err = excinfo.value
     assert isinstance(err, GhdagError) and isinstance(err, RuntimeError)
@@ -130,8 +130,8 @@ def test_conflict_saves_local_version_to_inbox(sink: GitSink, tmp_path: Path) ->
 
 
 def test_trailers_in_commit_message(sink: GitSink) -> None:
-    _write(sink, "diary/2026-09-25.md", "entry\n")
-    sink.commit(["diary/2026-09-25.md"], "host(diary): t", trailers={"Execution-Id": "exec-123"})
+    _write(sink, "journal/2026-09-25.md", "entry\n")
+    sink.commit(["journal/2026-09-25.md"], "host(journal): t", trailers={"Execution-Id": "exec-123"})
     body = _git(sink.repo_root, "log", "-1", "--format=%B")
     assert "Layer: host" in body
     assert "Host: " in body
@@ -142,11 +142,11 @@ def test_trailers_in_commit_message(sink: GitSink) -> None:
 
 
 def test_manual_push_waits_for_flush(tmp_path: Path) -> None:
-    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["diary/"], push="manual")
+    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["journal/"], push="manual")
     before = _remote_head(tmp_path)
-    _write(sink, "diary/2026-09-25.md", "entry\n")
+    _write(sink, "journal/2026-09-25.md", "entry\n")
 
-    result = sink.commit(["diary/2026-09-25.md"], "host(diary): manual")
+    result = sink.commit(["journal/2026-09-25.md"], "host(journal): manual")
 
     assert result.committed and result.pushed is False
     assert _remote_head(tmp_path) == before
@@ -156,11 +156,11 @@ def test_manual_push_waits_for_flush(tmp_path: Path) -> None:
 
 
 def test_debounce_defers_second_push(tmp_path: Path) -> None:
-    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["diary/"], push="debounce:3600")
-    _write(sink, "diary/a.md", "a\n")
-    first = sink.commit(["diary/a.md"], "host(diary): a")
-    _write(sink, "diary/b.md", "b\n")
-    second = sink.commit(["diary/b.md"], "host(diary): b")
+    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["journal/"], push="debounce:3600")
+    _write(sink, "journal/a.md", "a\n")
+    first = sink.commit(["journal/a.md"], "host(journal): a")
+    _write(sink, "journal/b.md", "b\n")
+    second = sink.commit(["journal/b.md"], "host(journal): b")
 
     assert first.pushed is True
     assert second.committed and second.pushed is False
@@ -170,7 +170,7 @@ def test_debounce_defers_second_push(tmp_path: Path) -> None:
 
 def test_bogus_push_policy_raises(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes=["diary/"], push="bogus")
+        GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes=["journal/"], push="bogus")
 
 
 

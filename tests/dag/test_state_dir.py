@@ -1,4 +1,4 @@
-"""GHDAG_STATE_DIR resolution for DAG / pipeline / CLI state paths (nexus Issue #3831, AC-5)."""
+"""GHDAG_STATE_DIR resolution for DAG / pipeline / CLI state paths (host Issue #3831, AC-5)."""
 
 from __future__ import annotations
 

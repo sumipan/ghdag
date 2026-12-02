@@ -29,7 +29,7 @@ def _config(
 
 SKILL_IO_OK = {
     "system-plan-draft": SkillIOSpec(produces_content_type="text/markdown"),
-    "system-operate-issuesmith": SkillIOSpec(
+    "system-operate-queue": SkillIOSpec(
         produces_content_type="text/markdown",
         consumes=[
             ConsumeEntry(producer="system-plan-draft", content_type="text/markdown"),
@@ -40,7 +40,7 @@ SKILL_IO_OK = {
 
 class TestTypecheckDag:
     def test_tc1_happy_path_two_step_dag(self):
-        """TC-1: system-plan-draft → system-operate-issuesmith passes."""
+        """TC-1: system-plan-draft → system-operate-queue passes."""
         config = _config({
             "canary": [
                 StepConfig(
@@ -53,7 +53,7 @@ class TestTypecheckDag:
                     id="operate",
                     template="operate",
                     model="m",
-                    skill_name="system-operate-issuesmith",
+                    skill_name="system-operate-queue",
                     depends=["plan"],
                 ),
             ],
@@ -64,7 +64,7 @@ class TestTypecheckDag:
         """TC-2: produces/consumes content_type mismatch returns type error."""
         skill_io = {
             "system-plan-draft": SkillIOSpec(produces_content_type="text/plain"),
-            "system-operate-issuesmith": SkillIOSpec(
+            "system-operate-queue": SkillIOSpec(
                 consumes=[
                     ConsumeEntry(producer="system-plan-draft", content_type="text/markdown"),
                 ],
@@ -82,7 +82,7 @@ class TestTypecheckDag:
                     id="operate",
                     template="operate",
                     model="m",
-                    skill_name="system-operate-issuesmith",
+                    skill_name="system-operate-queue",
                     depends=["plan"],
                 ),
             ],

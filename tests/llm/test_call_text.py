@@ -1,4 +1,4 @@
-"""tests/llm/test_call_text.py — unified ghdag.llm.call / LLMResult (Issue sumipan/nexus#6529)."""
+"""tests/llm/test_call_text.py — unified ghdag.llm.call / LLMResult (Issue Refs #6529)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from ghdag.llm.engines import build_llm_cmd
 
 
 def test_public_signatures_use_permission() -> None:
-    """Issue sumipan/nexus#6501 — public LLM entrypoints take permission, not capabilities."""
+    """Issue Refs #6501 — public LLM entrypoints take permission, not capabilities."""
     targets = (
         call,
         build_llm_cmd,
@@ -27,7 +27,7 @@ def test_public_signatures_use_permission() -> None:
 
 
 def test_public_api_exports_only_call_and_llm_result() -> None:
-    """Issue sumipan/nexus#6529 — one-shot API surface is call + LLMResult only."""
+    """Issue Refs #6529 — one-shot API surface is call + LLMResult only."""
     import ghdag.llm as llm_pkg
 
     assert "call" in llm_pkg.__all__

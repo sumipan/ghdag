@@ -251,7 +251,7 @@ children:
 
 
 def _spawn_command_children(engine: DagEngine, exec_file: Path, parent_uuid: str) -> set[str]:
-    """Refs sumipan/nexus#6936 AC1."""
+    """Refs #6936 AC1."""
     appended: list[str] = []
 
     def capture(line: str, _parent: str) -> None:
@@ -276,7 +276,7 @@ def _spawn_command_children(engine: DagEngine, exec_file: Path, parent_uuid: str
 
 class TestPersistedFanoutPending:
     def test_restore_after_spawn_marks_parent_pending(self, tmp_path):
-        """Refs sumipan/nexus#6936 AC1."""
+        """Refs #6936 AC1."""
         engine1, _, exec_file = _make_engine(tmp_path)
         parent_uuid = "parent-restore"
         _spawn_command_children(engine1, exec_file, parent_uuid)
@@ -289,7 +289,7 @@ class TestPersistedFanoutPending:
         assert engine2._fanout_manager.is_pending(parent_uuid)
 
     def test_restored_parent_completes_when_children_done(self, tmp_path):
-        """Refs sumipan/nexus#6936 AC2."""
+        """Refs #6936 AC2."""
         engine1, hooks, exec_file = _make_engine(tmp_path)
         parent_uuid = "parent-join-restore"
         child_uuids = _spawn_command_children(engine1, exec_file, parent_uuid)
@@ -311,7 +311,7 @@ class TestPersistedFanoutPending:
         assert not pending_path.exists()
 
     def test_restore_drops_file_when_parent_already_done(self, tmp_path):
-        """Refs sumipan/nexus#6936 AC6."""
+        """Refs #6936 AC6."""
         engine1, _, _ = _make_engine(tmp_path)
         parent_uuid = "parent-stale"
         task = Task(uuid=parent_uuid, command="true")

@@ -19,9 +19,9 @@ class TestTriggerRedispatch:
         templates = workflows_dir / "templates"
         templates.mkdir()
         (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-        (workflows_dir / "issuesmith.yml").write_text(
+        (workflows_dir / "host.yml").write_text(
             """
-name: issuesmith
+name: host
 template_dir: templates
 polling_interval: 30
 triggers:

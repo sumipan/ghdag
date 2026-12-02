@@ -43,12 +43,12 @@ class TestShellAdapterViaGetCommandAdapter:
 
 
 # ---------------------------------------------------------------------------
-# get_command_adapter / register_command_adapter — sumipan/nexus#6535
+# get_command_adapter / register_command_adapter — Refs #6535
 # ---------------------------------------------------------------------------
 
 
 def test_get_command_adapter_resolves_known_and_unknown_engines() -> None:
-    """Issue sumipan/nexus#6535 — built-in engines resolve; unknown names raise AdapterNotFoundError."""
+    """Issue Refs #6535 — built-in engines resolve; unknown names raise AdapterNotFoundError."""
     for name in ("claude", "gemini", "cursor", "shell"):
         adapter = get_command_adapter(name)
         assert isinstance(adapter, _GenericAdapter)

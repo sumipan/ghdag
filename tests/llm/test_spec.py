@@ -73,7 +73,7 @@ class TestEngineSpec:
 
 
 class TestWarnIfUnverified:
-    """Refs sumipan/nexus#6937 — unverified engine warning helper."""
+    """Refs #6937 — unverified engine warning helper."""
 
     def test_unverified_spec_logs_once(
         self,

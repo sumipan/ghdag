@@ -1,6 +1,6 @@
 """Tests for ETag on every GET and the batched, merging disk flush.
 
-issuesmith's tick reads issues, comments, PRs and sub-issues every minute; only
+A scheduler tick reads issues, comments, PRs and sub-issues every minute; only
 ``list_all_issues`` used conditional requests, so each tick spent hundreds of
 calls of the 5000/hour PAT budget re-reading unchanged resources. A 304 does
 not count against the rate limit.

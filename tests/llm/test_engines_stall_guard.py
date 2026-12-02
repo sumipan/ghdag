@@ -1,4 +1,4 @@
-"""call(route=[("claude", None)]) guards cursor's stuck shell-state ``cat`` readers (sumipan/nexus#5141)."""
+"""call(route=[("claude", None)]) guards cursor's stuck shell-state ``cat`` readers (Refs #5141)."""
 
 from __future__ import annotations
 

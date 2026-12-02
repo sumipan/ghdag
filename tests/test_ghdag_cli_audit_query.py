@@ -118,7 +118,7 @@ class TestAuditQueryBurstDetect:
         from ghdag.cli import main
 
         audit = tmp_path / "audit.jsonl"
-        cid = "issuesmith:B1:burst"
+        cid = "host:B1:burst"
         _write_events(audit, [
             {"event_type": "task_complete", "uuid": f"u{i}", "status": "success",
              "correlation_id": cid, "timestamp": _ts(30)}
@@ -191,7 +191,7 @@ class TestAuditQueryErrors:
         assert payload["error"]["exit_code"] == 2
 
     def test_no_mode_json_includes_hint(self, tmp_path, capsys):
-        """Refs sumipan/nexus#8425 AC6."""
+        """Refs #8425 AC6."""
         import json
 
         from ghdag.cli import main

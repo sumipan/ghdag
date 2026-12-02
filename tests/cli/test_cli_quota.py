@@ -254,7 +254,7 @@ class TestQuotaCli:
         assert payload["error"]["hint"]
 
     def test_quota_report_unparsable_timestamp_has_hint(self, tmp_path, capsys):
-        """Refs sumipan/nexus#8425 AC7."""
+        """Refs #8425 AC7."""
         import json
 
         from ghdag.cli import main
@@ -278,7 +278,7 @@ class TestQuotaCli:
         assert payload["error"]["hint"]
 
     def test_quota_status_corrupt_state_file_hint_includes_path(self, tmp_path, capsys):
-        """Refs sumipan/nexus#8425 AC8."""
+        """Refs #8425 AC8."""
         import json
 
         from ghdag.cli import main
@@ -302,7 +302,7 @@ class TestQuotaCli:
         assert exc.value.code == 1
 
     def test_quota_status_includes_engine_usage(self, tmp_path, capsys):
-        """Refs sumipan/nexus#6717 — status JSON exposes latest usage windows."""
+        """Refs #6717 — status JSON exposes latest usage windows."""
         from datetime import datetime, timezone
 
         from ghdag.cli import main
@@ -348,7 +348,7 @@ class TestQuotaCli:
     def test_quota_status_resolves_done_dir_from_ghdag_state_dir(
         self, tmp_path, capsys, monkeypatch
     ):
-        """Refs sumipan/nexus#6801."""
+        """Refs #6801."""
         from ghdag.cli import main
 
         monkeypatch.setenv("GHDAG_STATE_DIR", str(tmp_path / "state"))

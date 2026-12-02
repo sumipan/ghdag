@@ -1,4 +1,4 @@
-"""Rebuild assistant turns from cursor stream-json with blank-line separators (nexus #3260).
+"""Rebuild assistant turns from cursor stream-json with blank-line separators (#3260).
 
 Confirm each turn at tool_call boundaries, that the deduplicated full text
 matches across result / call(route=[("claude", None)]) / DAG result, and that events remain raw JSONL.
@@ -22,9 +22,9 @@ from ghdag.llm.engines import call
 _FIXTURES = Path(__file__).parent / "fixtures"
 _FINAL_MESSAGE = (_FIXTURES / "cursor_stream_final_message.jsonl").read_text(encoding="utf-8")
 
-# Synthetic English fixture text (host persona names scrubbed; see nexus #3338).
+# Synthetic English fixture text (host agent names scrubbed; see #3338).
 _A = (
-    "Acting as persona-1, I will start the morning assistant flow. "
+    "Acting as agent-1, I will start the morning assistant flow. "
     "First I will fetch tasks and calendar."
 )
 _B = (
@@ -33,9 +33,9 @@ _B = (
     "Carry-overs are bulk trash and Olive sync. I will leave a quiet gap too."
 )
 _JOINED = f"{_A}\n\n{_B}"
-# Contiguous host persona literals must not appear in this repo (#3338 / #3333 AC-4).
+# Contiguous host agent literals must not appear in this repo (#3338 / #3333 AC-4).
 # Encoded as \u escapes so denylist scanners do not match this test source itself.
-_HOST_PERSONA_LEAKS = (
+_HOST_AGENT_LEAKS = (
     "\u3042\u3093\u3069\u3045\u30fc",  # nickname
     "\u5b89\u85e4\u745e\u7a42",  # full name
     "\u30cf\u30cb",  # other host nickname
@@ -154,8 +154,8 @@ class TestReconstructAssistantTurns:
         ]
         assert reconstruct_assistant_turns(_jsonl(*events).encode()) == "ok"
 
-    def test_scrubbed_fixture_has_no_host_persona_literals(self):
-        for token in _HOST_PERSONA_LEAKS:
+    def test_scrubbed_fixture_has_no_host_agent_literals(self):
+        for token in _HOST_AGENT_LEAKS:
             assert token not in _FINAL_MESSAGE
             assert token not in _A
             assert token not in _B

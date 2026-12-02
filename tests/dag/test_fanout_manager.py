@@ -105,7 +105,7 @@ class TestFanOutManagerUnit:
 
 
     def test_fanout_child_order_ts_uses_config_timezone(self, tmp_path):
-        """Refs sumipan/nexus#6872."""
+        """Refs #6872."""
         from ghdag.dag.fanout import FanOutItem, FanOutSpec
         from ghdag.dag.fanout_manager import FanOutManager
         from ghdag.dag.hooks import DagHooks

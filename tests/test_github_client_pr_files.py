@@ -1,4 +1,4 @@
-"""Tests for pr_get paginated files fetch (sumipan/nexus#3401)."""
+"""Tests for pr_get paginated files fetch (Refs #3401)."""
 from __future__ import annotations
 
 import pytest
