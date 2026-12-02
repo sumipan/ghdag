@@ -1,4 +1,4 @@
-"""Convention test: ghdag sources must not contain downstream vocabulary."""
+"""Convention test: src/ghdag and tests/ must not contain downstream vocabulary."""
 
 from __future__ import annotations
 
@@ -7,10 +7,7 @@ from pathlib import Path
 
 import pytest
 
-_VOCAB = re.compile(
-    r"\b(issuesmith|mltgnt|nexus|diary|persona)\b",
-    re.IGNORECASE,
-)
+_VOCAB = re.compile(r"issuesmith|mltgnt|nexus|diary|persona", re.IGNORECASE)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SRC = _REPO_ROOT / "src" / "ghdag"
@@ -27,31 +24,25 @@ def downstream_vocabulary(source: str) -> list[int]:
     return lines
 
 
-def _python_files(root: Path) -> list[Path]:
-    return sorted(p for p in root.rglob("*.py") if p.resolve() != _SELF)
-
-
-@pytest.mark.parametrize(
-    "path",
-    _python_files(_SRC),
-    ids=lambda p: f"src/{p.relative_to(_SRC)}",
-)
-def test_no_downstream_vocabulary_in_src(path: Path) -> None:
-    violations = downstream_vocabulary(path.read_text(encoding="utf-8"))
-    assert violations == [], (
-        f"{path.relative_to(_SRC)}: downstream vocabulary on lines {violations}"
+def _source_files() -> list[Path]:
+    src = _SRC.rglob("*.py")
+    tests = (
+        p
+        for p in _TESTS.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.resolve() != _SELF
     )
+    return sorted([*src, *tests])
 
 
 @pytest.mark.parametrize(
     "path",
-    _python_files(_TESTS),
-    ids=lambda p: f"tests/{p.relative_to(_TESTS)}",
+    _source_files(),
+    ids=lambda p: str(p.relative_to(_REPO_ROOT)),
 )
-def test_no_downstream_vocabulary_in_tests(path: Path) -> None:
+def test_no_downstream_vocabulary(path: Path) -> None:
     violations = downstream_vocabulary(path.read_text(encoding="utf-8"))
     assert violations == [], (
-        f"{path.relative_to(_TESTS)}: downstream vocabulary on lines {violations}"
+        f"{path.relative_to(_REPO_ROOT)}: downstream vocabulary on lines {violations}"
     )
 
 

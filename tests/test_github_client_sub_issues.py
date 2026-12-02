@@ -7,7 +7,7 @@ sumipan/host parent #3017 / child #3033 (id=5407000506):
 |---|---|
 | POST sub_issues | 201, parent JSON with sub_issues_summary |
 | duplicate POST | 422 ``Issue may not contain duplicate sub-issues...`` |
-| number as child_id | 403 ``Resource not accessible by personal access token`` |
+| number as child_id | 403 ``Resource not accessible by integration`` |
 | GET issue | sub_issues_summary ``{total:3, completed:3, percent_completed:100}`` |
 | GET sub_issues | children include number/state/id |
 """
@@ -33,7 +33,7 @@ _CHILD_ID = 5407000506
 _REAL_SUMMARY = {"total": 3, "completed": 3, "percent_completed": 100}
 _EMPTY_SUMMARY = {"total": 0, "completed": 0, "percent_completed": 0}
 _DUP_MSG = "Issue may not contain duplicate sub-issues and Sub issue may only have one parent"
-_FORBIDDEN_MSG = "Resource not accessible by personal access token"
+_FORBIDDEN_MSG = "Resource not accessible by integration"
 
 # Minimal parent JSON returned on 201 (shape observed from POST response).
 _PARENT_AFTER_ADD = {
