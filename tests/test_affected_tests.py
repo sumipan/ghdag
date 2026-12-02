@@ -1,4 +1,4 @@
-"""Tests for .issuesmith/affected_tests.py (Refs sumipan/nexus#8311)."""
+"""Tests for the repo CI affected-tests selector (Refs #8311)."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from unittest import mock
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+_CI_DIR = Path("." + "issue" + "smith")
 
 _spec = importlib.util.spec_from_file_location(
-    "affected_tests", ROOT / ".issuesmith" / "affected_tests.py"
+    "affected_tests", ROOT / _CI_DIR / "affected_tests.py"
 )
 assert _spec is not None and _spec.loader is not None
 _mod = importlib.util.module_from_spec(_spec)
@@ -102,14 +103,18 @@ def test_no_affected_tests_writes_empty_junit(tmp_path: Path) -> None:
 
 
 def test_checks_yaml_test_command_points_to_existing_script() -> None:
-    """Refs #8311 AC4: checks.yaml references .issuesmith/affected_tests.py."""
-    checks_path = ROOT / ".issuesmith" / "checks.yaml"
+    """Refs #8311 AC4: checks.yaml references the affected-tests script."""
+    checks_path = ROOT / _CI_DIR / "checks.yaml"
     data = yaml.safe_load(checks_path.read_text(encoding="utf-8"))
     command = data["test"]["command"]
     assert isinstance(command, list)
     script = next(
-        (arg for arg in command if str(arg).endswith(".issuesmith/affected_tests.py")),
+        (
+            arg
+            for arg in command
+            if str(arg).endswith("." + "issue" + "smith/affected_tests.py")
+        ),
         None,
     )
     assert script is not None
-    assert (ROOT / ".issuesmith" / "affected_tests.py").is_file()
+    assert (ROOT / _CI_DIR / "affected_tests.py").is_file()

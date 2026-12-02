@@ -128,7 +128,7 @@ def test_workflow_config_key_sets_match_loader() -> None:
 
 
 def test_permission_registry_matches_workflow_and_mcp_schema(tmp_path: Path) -> None:
-    """Issue sumipan/nexus#6501 — workflow step and MCP enum track PERMISSIONS keys."""
+    """Issue Refs #6501 — workflow step and MCP enum track PERMISSIONS keys."""
     from ghdag.mcp.tools import McpRuntime, McpToolRegistry
     from ghdag.pipeline.order import InlineOrderBuilder
     from ghdag.pipeline.task_queue import TaskQueue

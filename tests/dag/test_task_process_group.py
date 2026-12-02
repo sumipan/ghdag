@@ -1,4 +1,4 @@
-"""Process-group isolation for DAG timeout / cancel (nexus #3257)."""
+"""Process-group isolation for DAG timeout / cancel (#3257)."""
 
 from __future__ import annotations
 

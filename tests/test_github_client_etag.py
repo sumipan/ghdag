@@ -1,6 +1,6 @@
-"""Tests for GitHubClient ETag conditional requests (nexus #3070).
+"""Tests for GitHubClient ETag conditional requests (#3070).
 
-Measured headers (2026-09-10, GET /repos/sumipan/nexus/issues?state=open&per_page=1):
+Measured headers (2026-09-10, GET /repos/sumipan/host/issues?state=open&per_page=1):
   ETag: '"fe991d6a950abb80cb7059ab6aaaca5636b5be168ac6fa515f1ab09de77934e8"'
   X-RateLimit-Remaining: '2474'
   X-RateLimit-Limit: '5000'

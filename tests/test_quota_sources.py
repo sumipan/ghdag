@@ -74,7 +74,7 @@ def test_report_and_clear_drain_keep_compatibility_view_in_sync(tmp_path: Path) 
 
 
 def test_engine_row_without_sources_has_no_pause_source(tmp_path: Path) -> None:
-    """Issue sumipan/nexus#7416 — rows without ``sources`` are not treated as paused."""
+    """Issue Refs #7416 — rows without ``sources`` are not treated as paused."""
     state_path = tmp_path / "quota-gate.json"
     observed = _dt(12).astimezone(timezone.utc).isoformat()
     state_path.write_text(

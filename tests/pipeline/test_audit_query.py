@@ -100,7 +100,7 @@ class TestGetLatestStatus:
     def test_returns_none_for_unknown_id(self, audit_path):
         _write_events(audit_path, [
             {"event_type": "task_complete", "uuid": "u1", "status": "success",
-             "correlation_id": "issuesmith:B1:123", "timestamp": "2026-01-01T00:00:00+09:00"},
+             "correlation_id": "host:B1:123", "timestamp": "2026-01-01T00:00:00+09:00"},
         ])
 
         result = get_latest_status(audit_path, "nonexistent-id")

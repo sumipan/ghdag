@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 _WORKFLOW_YAML = """
-name: issuesmith
+name: host
 template_dir: templates
 polling_interval: 30
 triggers:
@@ -29,7 +29,7 @@ def _setup_workflow_dir(root: Path) -> Path:
     templates = workflows_dir / "templates"
     templates.mkdir(exist_ok=True)
     (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-    (workflows_dir / "issuesmith.yml").write_text(_WORKFLOW_YAML, encoding="utf-8")
+    (workflows_dir / "host.yml").write_text(_WORKFLOW_YAML, encoding="utf-8")
     return workflows_dir
 
 

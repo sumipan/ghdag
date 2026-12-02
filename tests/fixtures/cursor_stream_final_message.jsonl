@@ -12,7 +12,7 @@
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": " tasks a"}]}, "session_id": "sess-fixture"}
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "nd calen"}]}, "session_id": "sess-fixture"}
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "dar."}]}, "session_id": "sess-fixture"}
-{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Acting as persona-1, I will start the morning assistant flow. First I will fetch tasks and calendar."}]}, "session_id": "sess-fixture", "model_call_id": "call-A"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Acting as agent-1, I will start the morning assistant flow. First I will fetch tasks and calendar."}]}, "session_id": "sess-fixture", "model_call_id": "call-A"}
 {"type": "tool_call", "subtype": "started", "call_id": "t1", "tool_call": {"readToolCall": {"args": {"path": "/tmp/x"}}}}
 {"type": "tool_call", "subtype": "completed", "call_id": "t1", "tool_call": {"readToolCall": {"result": {"success": {}}}}}
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "<@USER> "}]}, "session_id": "sess-fixture"}
@@ -39,4 +39,4 @@
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "uiet gap"}]}, "session_id": "sess-fixture"}
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": " too."}]}, "session_id": "sess-fixture"}
 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "<@USER> Evening update. It is past 19:00 on Sunday. Calendar items are mostly done. All-day is marked rest.\n\nCarry-overs are bulk trash and Olive sync. I will leave a quiet gap too."}]}, "session_id": "sess-fixture"}
-{"type": "result", "subtype": "success", "is_error": false, "result": "Acting as persona-1, I will start the morning assistant flow. First I will fetch tasks and calendar.<@USER> Evening update. It is past 19:00 on Sunday. Calendar items are mostly done. All-day is marked rest.\n\nCarry-overs are bulk trash and Olive sync. I will leave a quiet gap too.", "session_id": "sess-fixture", "usage": {"inputTokens": 100, "outputTokens": 50, "cacheReadTokens": 0, "cacheWriteTokens": 0}}
+{"type": "result", "subtype": "success", "is_error": false, "result": "Acting as agent-1, I will start the morning assistant flow. First I will fetch tasks and calendar.<@USER> Evening update. It is past 19:00 on Sunday. Calendar items are mostly done. All-day is marked rest.\n\nCarry-overs are bulk trash and Olive sync. I will leave a quiet gap too.", "session_id": "sess-fixture", "usage": {"inputTokens": 100, "outputTokens": 50, "cacheReadTokens": 0, "cacheWriteTokens": 0}}

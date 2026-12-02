@@ -175,7 +175,7 @@ polling_interval: 0
 
 
 class TestHotReloadOrderBuilders:
-    """Issue sumipan/nexus#6092 — yaml mtime and order builder refresh on reload."""
+    """Issue Refs #6092 — yaml mtime and order builder refresh on reload."""
 
     def test_reload_switches_template_dir(self, tmp_path):
         """template_dir change on reload switches builder templates (AC 6092-3)."""

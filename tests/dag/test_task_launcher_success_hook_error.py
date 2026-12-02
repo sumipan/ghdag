@@ -1,4 +1,4 @@
-"""Regression tests for success postprocess isolation (nexus #5326)."""
+"""Regression tests for success postprocess isolation (#5326)."""
 
 from __future__ import annotations
 

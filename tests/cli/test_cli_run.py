@@ -146,13 +146,13 @@ class TestRunError:
 
 
 # ---------------------------------------------------------------------------
-# Issue sumipan/nexus#7095: run CLI task timeout, quota path, multi-hooks
+# Issue Refs #7095: run CLI task timeout, quota path, multi-hooks
 # ---------------------------------------------------------------------------
 
 
 class TestRunCliOptions:
     def test_run_task_timeout_passed_to_config(self, tmp_path):
-        """Refs sumipan/nexus#7095 AC1."""
+        """Refs #7095 AC1."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
 
@@ -164,7 +164,7 @@ class TestRunCliOptions:
         assert _capture_config.last_kwargs["task_timeout"] == 30.0
 
     def test_run_quota_state_path_passed_to_config(self, tmp_path):
-        """Refs sumipan/nexus#7095 AC2."""
+        """Refs #7095 AC2."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
         quota = tmp_path / "q.json"
@@ -185,7 +185,7 @@ class TestRunCliOptions:
         return mod
 
     def test_run_two_hooks_called_in_order(self, tmp_path):
-        """Refs sumipan/nexus#7095 AC3."""
+        """Refs #7095 AC3."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
         calls: list[str] = []
@@ -299,7 +299,7 @@ class TestRunCliOptions:
         assert not isinstance(_RecordingEngine.last_hooks, _HookChain)
 
     def test_run_two_hooks_check_rejected_any_true(self, tmp_path):
-        """Refs sumipan/nexus#7095 AC5."""
+        """Refs #7095 AC5."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
 
@@ -330,7 +330,7 @@ class TestRunCliOptions:
         assert _RecordingEngine.last_hooks.check_rejected("/any/result.md") is True
 
     def test_run_two_hooks_check_pipeline_status_first_non_none(self, tmp_path):
-        """Refs sumipan/nexus#7095 AC6."""
+        """Refs #7095 AC6."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
 
@@ -361,7 +361,7 @@ class TestRunCliOptions:
         assert _RecordingEngine.last_hooks.check_pipeline_status("/any/result.md") == "X_FAILED"
 
     def test_run_hooks_missing_second_module_exits_with_name(self, tmp_path, capsys):
-        """Refs sumipan/nexus#7095 AC7."""
+        """Refs #7095 AC7."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
         _RecordingEngine.ran = False

@@ -110,7 +110,7 @@ class TestTaskLauncherCircuitBreakerIntegration:
     def test_single_circuit_breaker_trip_audit_per_completion_pass(
         self, mock_tee, mock_mark_done, tmp_path
     ):
-        """Refs sumipan/nexus#6936 AC5."""
+        """Refs #6936 AC5."""
         config = DagConfig(
             exec_jsonl_path=str(tmp_path / "exec.jsonl"),
             exec_done_dir=str(tmp_path / "done"),

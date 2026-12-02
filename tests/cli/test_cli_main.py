@@ -131,7 +131,7 @@ class TestStatusJson:
 
 
 class TestCliUsageErrors:
-    """Refs sumipan/nexus#8425 AC1, AC2, AC11."""
+    """Refs #8425 AC1, AC2, AC11."""
 
     def test_missing_required_arg_reports_cli_usage(self, capsys):
         from ghdag.cli import main

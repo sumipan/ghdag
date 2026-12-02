@@ -48,7 +48,7 @@ _CODEX_USAGE_LIMIT_STDOUT = (
 
 
 def test_codex_usage_limit_is_quota_exhausted_with_local_resume_at() -> None:
-    """2026-09-09 measured: usage limit returned by ChatGPT-account-auth codex (nexus #2961 cp2)."""
+    """2026-09-09 measured: usage limit returned by ChatGPT-account-auth codex (#2961 cp2)."""
     adapter = CodexAdapter()
     err = adapter.extract_error(_CODEX_USAGE_LIMIT_STDOUT, b"")
     assert err is not None

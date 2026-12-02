@@ -109,7 +109,7 @@ class TestCallOutputNormalization:
 
 
 class TestSupportsCapability:
-    """supports_capability(engine, capability) — nexus #3034 AC-1 / CLAUDE.md §11."""
+    """supports_capability(engine, capability) — #3034 AC-1 / CLAUDE.md §11."""
 
     def test_unknown_engine_and_capability_are_conservative_true(self) -> None:
         from ghdag.llm.engines import supports_capability
@@ -118,7 +118,7 @@ class TestSupportsCapability:
         assert supports_capability("claude", "unknown_capability") is True
 
     def test_cursor_unsupported_includes_isolation_with_reason(self) -> None:
-        """_UNSUPPORTED_PERMISSION_ATTRS['cursor'] includes isolation (nexus #3044)."""
+        """_UNSUPPORTED_PERMISSION_ATTRS['cursor'] includes isolation (#3044)."""
         from ghdag.llm.engines import _UNSUPPORTED_PERMISSION_ATTRS
 
         assert "isolation" in _UNSUPPORTED_PERMISSION_ATTRS["cursor"]

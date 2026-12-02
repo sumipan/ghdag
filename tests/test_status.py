@@ -1,4 +1,4 @@
-"""Tests for ghdag.status public API (nexus #3084)."""
+"""Tests for ghdag.status public API (#3084)."""
 
 from __future__ import annotations
 
@@ -98,12 +98,12 @@ class TestIssueStatusUnit:
 
 
 class TestIssueStatusFixtures:
-    def test_fixture_3059_cancelled_and_dep_failed(self) -> None:
-        root = FIXTURES / "issue_3059"
+    def test_fixture_done_steps_cancelled_and_dep_failed(self) -> None:
+        root = FIXTURES / "status_done_steps"
         result = issue_status(
             3059,
             handler="impl",
-            workflow="issuesmith",
+            workflow="host",
             exec_jsonl_path=root / "exec.jsonl",
             state_dir=root / "state",
             done_dir=root / "done",
@@ -118,8 +118,8 @@ class TestIssueStatusFixtures:
         assert result.orphan_uuids == []
         assert result.generation == 0
 
-    def test_fixture_3039_running(self) -> None:
-        root = FIXTURES / "issue_3039"
+    def test_fixture_running_step(self) -> None:
+        root = FIXTURES / "status_running_step"
         running_dir = root / "running"
         running = {p.stem for p in running_dir.glob("*.json")}
         assert running  # fixture must include a running marker
@@ -127,7 +127,7 @@ class TestIssueStatusFixtures:
         result = issue_status(
             3039,
             handler="impl",
-            workflow="issuesmith",
+            workflow="host",
             exec_jsonl_path=root / "exec.jsonl",
             state_dir=root / "state",
             done_dir=root / "done",

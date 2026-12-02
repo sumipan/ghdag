@@ -180,14 +180,14 @@ def test_unresolvable_modules_none() -> None:
 
 
 def test_extract_cli_references_finds_backtick_and_prompt_refs() -> None:
-    """Issue sumipan/nexus#7794 — extract_cli_references handles backtick and prompt lines."""
+    """Issue Refs #7794 — extract_cli_references handles backtick and prompt lines."""
     lines = ["`ghdag quota status`", "$ ghdag run --help"]
     refs = extract_cli_references(lines)
     assert refs == {("quota", "status"), ("run",)}
 
 
 def test_unregistered_detects_missing_quota() -> None:
-    """Issue sumipan/nexus#7794 — unregistered flags refs absent from a truncated registry."""
+    """Issue Refs #7794 — unregistered flags refs absent from a truncated registry."""
     from ghdag.cli.main import _build_parser
     parser = _build_parser()
     full_registered = registered_commands(parser)
@@ -223,7 +223,7 @@ def _iter_leaf_parsers(parser: argparse.ArgumentParser):
 
 
 def test_readme_cli_inventory_matches_registered_commands() -> None:
-    """Issue sumipan/nexus#7854 — README CLI Commands table matches argparse registration."""
+    """Issue Refs #7854 — README CLI Commands table matches argparse registration."""
     from ghdag.cli.main import _build_parser, main
 
     readme = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")

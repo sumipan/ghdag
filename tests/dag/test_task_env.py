@@ -1,4 +1,4 @@
-"""Launched tasks receive their identity via GHDAG_TASK_UUID / GHDAG_RESULT_PATH (sumipan/nexus#3515)."""
+"""Launched tasks receive their identity via GHDAG_TASK_UUID / GHDAG_RESULT_PATH (Refs #3515)."""
 from __future__ import annotations
 
 import io

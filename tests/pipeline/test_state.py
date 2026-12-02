@@ -78,7 +78,7 @@ class TestCheckIdempotencyJsonlMode:
 
     def test_invalid_json_line_skipped(self, pipeline_jsonl):
         """JSON parse failures are skipped; only valid lines are evaluated (A1-2)."""
-        key = "scheduler:diary_review:2026-05-08T23:00:00+09:00"
+        key = "scheduler:journal_review:2026-05-08T23:00:00+09:00"
         valid_record = json.dumps({"uuid": UUID1, "command": "cmd", "idempotency_key": key})
         pipeline_jsonl.exec_jsonl_path.write_text(
             "this-is-broken-json\n"

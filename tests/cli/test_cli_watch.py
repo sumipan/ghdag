@@ -110,7 +110,7 @@ class TestWatchForgeBackend:
     def test_watch_local_forge_dispatches_without_github_credentials(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Refs sumipan/nexus#6606 — watch uses LocalForge when GHDAG_FORGE=local."""
+        """Refs #6606 — watch uses LocalForge when GHDAG_FORGE=local."""
         forge_root = tmp_path / "forge"
         forge_root.mkdir()
         _init_git_repo(forge_root)

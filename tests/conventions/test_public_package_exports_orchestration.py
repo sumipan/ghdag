@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 
-# Issue sumipan/nexus#6587 — orchestration packages.
+# Issue Refs #6587 — orchestration packages.
 CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
     "ghdag.pipeline": frozenset(
         {
@@ -37,7 +37,7 @@ CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
 
 
 def test_orchestration_public_exports_match_curated_contract() -> None:
-    """Issue sumipan/nexus#6587 — pipeline and workflow ``__all__`` match the curated set."""
+    """Issue Refs #6587 — pipeline and workflow ``__all__`` match the curated set."""
     for module_name, expected in CURATED_ORCHESTRATION_EXPORTS.items():
         mod = importlib.import_module(module_name)
         assert frozenset(mod.__all__) == expected, module_name
