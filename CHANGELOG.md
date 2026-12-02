@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.160.6 - 2026-12-01
+
+### Fixed
+
+- pipeline: satisfy mypy for route enqueue record building
+- cli: align ArgumentParser.error override with NoReturn
+
 ## 0.160.5 - 2026-12-01
 
 ### Changed
