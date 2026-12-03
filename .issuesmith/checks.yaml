@@ -9,3 +9,5 @@ test:
     [python3, .issuesmith/affected_tests.py, -q, --junitxml=.issuesmith/junit.xml]
   report: junit
   report_path: .issuesmith/junit.xml
+version:
+  policy: none
