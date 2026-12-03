@@ -7,12 +7,8 @@ ledger may only shrink when wall-clock usage is removed, never grow.
 from __future__ import annotations
 
 import ast
+import tomllib
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
-    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _LEDGER_FILE = Path(__file__).resolve().parent / "known_wallclock_tests.txt"
