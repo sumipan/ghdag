@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.160.11 - 2026-12-04
+
+### Changed
+
+- py311: align ruff target and drop tomli fallback in convention test
+- readme: align stated Python minimum with pyproject.toml
+
 ## 0.160.10 - 2026-12-03
 
 ### Fixed
