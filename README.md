@@ -12,14 +12,14 @@ Intake and execution are separate processes that share nothing but files on disk
 
 ![stability](https://img.shields.io/badge/stability-pre--1.0-orange)
 ![version](https://img.shields.io/badge/version-v0.154.1-blue)
-![python](https://img.shields.io/badge/python-%3E%3D3.10-blue)
+![python](https://img.shields.io/badge/python-%3E%3D3.11-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 
 | Item | Value |
 |---|---|
 | Current release | **v0.154.1** (`pyproject.toml` `version = "0.154.1"`) |
 | Stability | pre-1.0 (`0.Y.Z`): public symbols, CLI options and file formats may change in any minor release |
-| Python | `>=3.10` (classifiers: 3.10, 3.11, 3.12, 3.13) |
+| Python | `>=3.11` (classifiers: 3.11, 3.12, 3.13) |
 | Platform | POSIX (`fcntl` locks, process groups) |
 | License | MIT (SPDX: `MIT`) |
 
@@ -29,7 +29,7 @@ Intake and execution are separate processes that share nothing but files on disk
 
 Prerequisites:
 
-- Python 3.10 or newer on a POSIX system.
+- Python 3.11 or newer on a POSIX system.
 - For LLM steps, the engine CLI on `PATH`: `claude`, `cursor-agent`, `codex` or `gemini`. Shell steps need only `bash`.
 - `git` for `ghdag.vcs` sinks and for `LocalForge`. `docker` only when a permission uses `sandbox="container"`.
 
