@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.160.10 - 2026-12-03
+
+### Fixed
+
+- issuesmith: declare merge version policy none in checks.yaml
+- add trailing newline to checks config
+
+## 0.160.9 - 2026-12-03
+
+### Fixed
+
+- issuesmith: declare merge version policy none in checks.yaml
+- add trailing newline to checks config
+
 ## 0.160.8 - 2026-12-02
 
 ### Fixed
