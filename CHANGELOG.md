@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.161.0 - 2026-12-05
+
+### Added
+
+- **Breaking:** ghdag: require Python 3.14+ and test on 3.14/3.15
+
+### Changed
+
+- readme: align documented Python floor with pyproject.toml
+
 ## 0.160.11 - 2026-12-04
 
 ### Changed
