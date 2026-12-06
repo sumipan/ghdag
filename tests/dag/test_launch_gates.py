@@ -1,0 +1,269 @@
+"""Launch gates — sumipan/ghdag#8745."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
+from ghdag.dag._nodes import NodeSpec
+from ghdag.dag.engine_quarantine import EngineQuarantine
+from ghdag.dag.launch_gates import (
+    EngineQuarantineGate,
+    GateVerdict,
+    LaunchPlan,
+    NodeGate,
+    QuotaWaitingGate,
+    StdinInputGate,
+    apply_resume,
+    build_launch_gates,
+    route_head_engine,
+    run_gates,
+)
+from ghdag.dag.models import Task
+from ghdag.llm.session import SessionStore
+from ghdag.quota import QuotaGate
+
+
+def test_build_launch_gates_order(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8745 AC1."""
+    quarantine = EngineQuarantine()
+    holder = [QuotaGate(tmp_path / "quota.json")]
+    waiting = QuotaWaitingGate(tmp_path, holder)
+    gates = build_launch_gates(
+        quarantine=quarantine,
+        waiting=waiting,
+        nodes=[],
+        quota_gate_holder=holder,
+        quota_probe_fn=MagicMock(),
+        monotonic_fn=lambda: 0.0,
+        audit_path=tmp_path / "audit.jsonl",
+        timezone="UTC",
+    )
+    assert [type(g).__name__ for g in gates] == [
+        "EngineQuarantineGate",
+        "StdinInputGate",
+        "QuotaWaitingGate",
+        "NodeGate",
+        "RouteAdmissionGate",
+    ]
+
+
+def test_engine_quarantine_gate_waits_while_head_engine_quarantined(
+    tmp_path: Path,
+) -> None:
+    """Refs sumipan/ghdag#8745 AC2."""
+    quarantine = EngineQuarantine()
+    gate = EngineQuarantineGate(quarantine, audit_path=tmp_path / "audit.jsonl")
+    task = Task(
+        uuid="u1",
+        command="codex exec - < order.md",
+        engine="codex",
+        annotations={
+            "route": [
+                {"engine": "claude", "command": "claude -p hi"},
+                {"engine": "codex", "command": "codex exec - < order.md"},
+            ],
+        },
+    )
+    plan = LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+    quarantine.enter("claude", cooldown=3600)
+
+    verdict = gate.check("u1", task, plan)
+    assert verdict.outcome == "wait"
+
+    quarantine._quarantined["claude"] = 0.0
+
+    verdict2 = gate.check("u1", task, plan)
+    assert verdict2.outcome == "pass"
+    audit_lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").strip().splitlines()
+    assert len(audit_lines) == 1
+    assert json.loads(audit_lines[0])["action"] == "expire"
+
+
+def test_stdin_input_gate_fails_with_missing_input_done_code(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8745 AC3."""
+    gate = StdinInputGate()
+    missing = "no-such-order.md"
+    task = Task(
+        uuid="u2",
+        command=f"codex exec - < {missing}",
+        engine="codex",
+    )
+    plan = LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+    verdict = gate.check("u2", task, plan)
+    assert verdict.outcome == "fail"
+    assert verdict.done_code == DONE_SKIPPED_MISSING_INPUT
+    assert verdict.report_failure is False
+
+    order = tmp_path / "order.md"
+    order.write_text("ok", encoding="utf-8")
+    task_ok = Task(
+        uuid="u2b",
+        command="codex exec - < order.md",
+        engine="codex",
+    )
+    assert gate.check("u2b", task_ok, plan).outcome == "pass"
+
+
+def test_quota_waiting_gate_waits_then_passes_and_removes_file(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8745 AC4."""
+    holder = [QuotaGate(tmp_path / "quota.json")]
+    gate = QuotaWaitingGate(tmp_path, holder)
+    uuid = "wait-uuid"
+    gate.enter(uuid, ("claude",))
+    waiting_path = tmp_path / "quota-waiting" / f"{uuid}.json"
+    assert json.loads(waiting_path.read_text(encoding="utf-8")) == {
+        "engines": ["claude"],
+    }
+
+    task = Task(uuid=uuid, command="claude -p hi", engine="claude")
+    plan = LaunchPlan(cwd=str(tmp_path), engine="claude", busy_counts={})
+    observed = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    gate._quota_gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=observed,
+        resume_at=observed,
+    )
+
+    verdict = gate.check(uuid, task, plan)
+    assert verdict.outcome == "wait"
+
+    gate._quota_gate.clear(engine="claude", observed_at=observed)
+    verdict2 = gate.check(uuid, task, plan)
+    assert verdict2.outcome == "pass"
+    assert not waiting_path.exists()
+
+
+def test_quota_waiting_gate_restore_drops_done_and_unknown(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#8745 AC5."""
+    holder = [QuotaGate(tmp_path / "quota.json")]
+    gate = QuotaWaitingGate(tmp_path, holder)
+    keep_uuid = "keep-me"
+    done_uuid = "known-done"
+    orphan_uuid = "orphan"
+    for uid, engines in (
+        (keep_uuid, ("claude",)),
+        (done_uuid, ("codex",)),
+        (orphan_uuid, ("cursor",)),
+    ):
+        gate.enter(uid, engines)
+
+    tasks = {keep_uuid: Task(uuid=keep_uuid, command="echo", engine="claude")}
+    restored = gate.restore(tasks, {done_uuid})
+    assert restored == [keep_uuid]
+    assert (tmp_path / "quota-waiting" / f"{keep_uuid}.json").exists()
+    assert not (tmp_path / "quota-waiting" / f"{done_uuid}.json").exists()
+    assert not (tmp_path / "quota-waiting" / f"{orphan_uuid}.json").exists()
+    assert gate._waiting_engines == {keep_uuid: ("claude",)}
+
+
+def test_node_gate_waits_fails_or_picks_node() -> None:
+    """Refs sumipan/ghdag#8745 AC6."""
+    nodes = [
+        NodeSpec(
+            name="n1",
+            labels=("gpu",),
+            ssh="h",
+            workdir="/w",
+            max_parallel=1,
+        ),
+    ]
+    gate = NodeGate(nodes)
+    plan = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={"n1": 1})
+    task_wait = Task(
+        uuid="nw",
+        command="echo",
+        engine="claude",
+        annotations={"node_label": "gpu"},
+    )
+    assert gate.check("nw", task_wait, plan).outcome == "wait"
+
+    plan_busy = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={})
+    verdict_pass = gate.check("np", task_wait, plan_busy)
+    assert verdict_pass.outcome == "pass"
+    assert plan_busy.node == "n1"
+
+    task_missing = Task(
+        uuid="nm",
+        command="echo",
+        engine="claude",
+        annotations={"node_label": "missing-label"},
+    )
+    verdict_fail = gate.check("nm", task_missing, LaunchPlan(cwd="/tmp", engine="claude", busy_counts={}))
+    assert verdict_fail.outcome == "fail"
+    assert verdict_fail.done_code == DONE_UNKNOWN_FAILURE
+    assert verdict_fail.report_failure is True
+
+
+def test_run_gates_stops_at_first_wait() -> None:
+    """Refs sumipan/ghdag#8745 AC7."""
+
+    class AlwaysWait:
+        def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+            return GateVerdict("wait", reason="blocked")
+
+    seen: list[str] = []
+
+    class Recorder:
+        def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+            seen.append(uuid)
+            return GateVerdict("pass")
+
+    task = Task(uuid="x", command="echo", engine="claude")
+    plan = LaunchPlan(cwd=None, engine="claude", busy_counts={})
+    verdict = run_gates([AlwaysWait(), Recorder()], "x", task, plan)
+    assert verdict.outcome == "wait"
+    assert seen == []
+
+
+def test_route_head_engine_parses_json_route() -> None:
+    task = Task(
+        uuid="r",
+        command="echo",
+        annotations={"route": json.dumps([{"engine": "agy", "command": "agy run"}])},
+    )
+    assert route_head_engine(task) == "agy"
+
+
+def test_apply_resume_respects_workspace_binding(tmp_path: Path) -> None:
+    from ghdag.core.command import render_exec_command
+    from ghdag.core.engine_spec import ENGINE_SPECS
+
+    parent = tmp_path / "p"
+    child = tmp_path / "c"
+    parent.mkdir()
+    child.mkdir()
+    store = SessionStore(tmp_path / ".sessions")
+    store.record("parent", "agy", "sess-1", cwd=str(parent))
+    command = render_exec_command(ENGINE_SPECS["agy"], order_path="order.md", model="m")
+    task = Task(
+        uuid="child",
+        command=command,
+        engine="agy",
+        annotations={"resume_from_uuid": "parent"},
+    )
+    apply_resume(
+        "child",
+        task,
+        session_store=store,
+        effective_cwd=str(parent),
+    )
+    assert task.annotations.get("resumed_session_id") == "sess-1"
+
+    task2 = Task(
+        uuid="child-2",
+        command=command,
+        engine="agy",
+        annotations={"resume_from_uuid": "parent"},
+    )
+    apply_resume(
+        "child-2",
+        task2,
+        session_store=store,
+        effective_cwd=str(child),
+    )
+    assert "resumed_session_id" not in task2.annotations

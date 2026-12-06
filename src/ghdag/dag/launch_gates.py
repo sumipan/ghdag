@@ -1,0 +1,540 @@
+"""Pre-launch gate chain for TaskLauncher."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal, Protocol
+
+from ghdag.core.command import inject_resume
+from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.exceptions import GhdagError
+from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
+from ghdag.dag._nodes import NodeSpec, pick_node
+from ghdag.dag._process_host import _STDIN_REDIR_RE
+from ghdag.dag.engine_quarantine import EngineQuarantine
+from ghdag.dag.models import Task
+from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit
+from ghdag.llm.quota_probe import QuotaProbeResult, exhausted_resume_at
+from ghdag.llm.session import SessionStore
+from ghdag.metrics.parsers import parse_engine_model
+from ghdag.quota import AdmissionDecision, QuotaGate
+
+logger = logging.getLogger(__name__)
+
+_PRELAUNCH_PROBE_TTL_SEC = 300
+_PRELAUNCH_PROBE_TIMEOUT_SEC = 30
+
+Outcome = Literal["pass", "wait", "fail"]
+
+
+@dataclass(frozen=True)
+class GateVerdict:
+    outcome: Outcome
+    reason: str | None = None
+    done_code: str | None = None
+    report_failure: bool = False
+
+
+@dataclass
+class LaunchPlan:
+    cwd: str | None
+    engine: str | None
+    busy_counts: dict[str, int]
+    node: str | None = None
+
+
+class LaunchGate(Protocol):
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict: ...
+
+
+def route_head_engine(task: Task) -> str | None:
+    """Return the first route candidate's engine, or None without a route."""
+    route_raw = task.annotations.get("route")
+    if isinstance(route_raw, str):
+        try:
+            route_raw = json.loads(route_raw)
+        except ValueError:
+            return None
+    if not isinstance(route_raw, list) or not route_raw:
+        return None
+    head = route_raw[0]
+    if not isinstance(head, dict):
+        return None
+    engine = head.get("engine")
+    return engine if isinstance(engine, str) and engine else None
+
+
+def _effective_cwd(cwd: str | None) -> str:
+    return os.path.realpath(cwd or os.getcwd())
+
+
+def run_gates(
+    gates: Sequence[LaunchGate],
+    uuid: str,
+    task: Task,
+    plan: LaunchPlan,
+) -> GateVerdict:
+    for gate in gates:
+        verdict = gate.check(uuid, task, plan)
+        if verdict.outcome != "pass":
+            return verdict
+    return GateVerdict("pass")
+
+
+def build_launch_gates(
+    *,
+    quarantine: EngineQuarantine,
+    waiting: QuotaWaitingGate,
+    nodes: list[NodeSpec],
+    quota_gate_holder: list[QuotaGate],
+    quota_probe_fn: Callable[..., QuotaProbeResult],
+    monotonic_fn: Callable[[], float],
+    audit_path: Path,
+    timezone: str,
+) -> list[LaunchGate]:
+    return [
+        EngineQuarantineGate(quarantine, audit_path=audit_path),
+        StdinInputGate(),
+        waiting,
+        NodeGate(nodes),
+        RouteAdmissionGate(
+            quarantine=quarantine,
+            quota_gate_holder=quota_gate_holder,
+            quota_probe_fn=quota_probe_fn,
+            monotonic_fn=monotonic_fn,
+            audit_path=audit_path,
+            timezone=timezone,
+        ),
+    ]
+
+
+@dataclass
+class EngineQuarantineGate:
+    _quarantine: EngineQuarantine
+    audit_path: Path
+
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        head_engine = route_head_engine(task) or plan.engine
+        if not isinstance(head_engine, str):
+            return GateVerdict("pass")
+        had_entry = self._quarantine.has_entry(head_engine)
+        if self._quarantine.is_quarantined(head_engine):
+            reason = "Task [%s] launch skipped: engine %s is quarantined" % (
+                uuid,
+                head_engine,
+            )
+            return GateVerdict("wait", reason=reason)
+        if had_entry:
+            write_quarantine_audit(
+                self.audit_path,
+                engine=head_engine,
+                action="expire",
+                cooldown_sec=None,
+            )
+        return GateVerdict("pass")
+
+
+@dataclass
+class StdinInputGate:
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        match = _STDIN_REDIR_RE.search(task.command)
+        if not match:
+            return GateVerdict("pass")
+        input_file = match.group(1)
+        base = Path(plan.cwd) if plan.cwd else Path()
+        check_path = (
+            Path(input_file) if Path(input_file).is_absolute() else base / input_file
+        )
+        if check_path.exists():
+            return GateVerdict("pass")
+        reason = (
+            "Task [%s] skipped — stdin input file missing: %s (command: %s)"
+            % (uuid, input_file, task.command)
+        )
+        return GateVerdict(
+            "fail",
+            reason=reason,
+            done_code=DONE_SKIPPED_MISSING_INPUT,
+            report_failure=False,
+        )
+
+
+@dataclass
+class QuotaWaitingGate:
+    _state_dir: Path
+    _quota_gate_holder: list[QuotaGate]
+    _waiting_engines: dict[str, tuple[str, ...]]
+
+    def __init__(self, state_dir: Path, quota_gate_holder: list[QuotaGate]) -> None:
+        self._state_dir = state_dir
+        self._quota_gate_holder = quota_gate_holder
+        self._waiting_engines = {}
+
+    @property
+    def _quota_gate(self) -> QuotaGate:
+        return self._quota_gate_holder[0]
+
+    def enter(self, uuid: str, engines: tuple[str, ...]) -> None:
+        self._waiting_engines[uuid] = engines
+        self._write_waiting_file(uuid, engines)
+
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        waiting = self._waiting_engines.get(uuid)
+        if not waiting:
+            return GateVerdict("pass")
+        defer_reason: str | None = None
+        for eng in waiting:
+            decision = self._quota_gate.admit(
+                task_uuid=uuid,
+                engine=eng,
+                phase="launch",
+            )
+            if decision.allowed:
+                self._waiting_engines.pop(uuid, None)
+                self._remove_waiting_file(uuid)
+                return GateVerdict("pass")
+            defer_reason = decision.reason
+        reason = "Task [%s] launch deferred by quota gate: engine=%s reason=%s" % (
+            uuid,
+            ",".join(waiting),
+            defer_reason,
+        )
+        return GateVerdict("wait", reason=reason)
+
+    def restore(self, tasks: dict[str, Task], known_done: set[str]) -> list[str]:
+        waiting_dir = self._state_dir / "quota-waiting"
+        if not waiting_dir.is_dir():
+            return []
+        restored: list[str] = []
+        for path in sorted(waiting_dir.glob("*.json")):
+            uuid = path.stem
+            if uuid not in tasks or uuid in known_done:
+                self._waiting_engines.pop(uuid, None)
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning(
+                        "Failed to remove stale quota-waiting file %s",
+                        path,
+                        exc_info=True,
+                    )
+                continue
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                continue
+            if not isinstance(payload, dict):
+                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                continue
+            engines = payload.get("engines")
+            if not isinstance(engines, list) or not all(
+                isinstance(e, str) for e in engines
+            ):
+                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                continue
+            self._waiting_engines[uuid] = tuple(engines)
+            restored.append(uuid)
+        return restored
+
+    def _waiting_path(self, uuid: str) -> Path:
+        return self._state_dir / "quota-waiting" / f"{uuid}.json"
+
+    def _write_waiting_file(self, uuid: str, engines: tuple[str, ...]) -> None:
+        path = self._waiting_path(uuid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"engines": list(engines)}
+        fd, tmp = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+    def _remove_waiting_file(self, uuid: str) -> None:
+        path = self._waiting_path(uuid)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning(
+                "Failed to remove quota-waiting file for [%s]", uuid, exc_info=True
+            )
+
+
+@dataclass
+class NodeGate:
+    _nodes: list[NodeSpec]
+
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        node_label = task.annotations.get("node_label")
+        if not node_label:
+            return GateVerdict("pass")
+        pick = pick_node(self._nodes, node_label, plan.busy_counts)
+        if pick == "wait":
+            reason = "Task [%s] launch deferred: no free node for label %s" % (
+                uuid,
+                node_label,
+            )
+            return GateVerdict("wait", reason=reason)
+        if pick == "missing":
+            return GateVerdict(
+                "fail",
+                done_code=DONE_UNKNOWN_FAILURE,
+                report_failure=True,
+            )
+        plan.node = pick.name
+        return GateVerdict("pass")
+
+
+@dataclass
+class RouteAdmissionGate:
+    _quarantine: EngineQuarantine
+    _quota_gate_holder: list[QuotaGate]
+    _quota_probe_fn: Callable[..., QuotaProbeResult]
+    _monotonic_fn: Callable[[], float]
+    audit_path: Path
+    timezone: str
+    _last_prelaunch_probe: dict[tuple[str, str | None], float]
+
+    def __init__(
+        self,
+        *,
+        quarantine: EngineQuarantine,
+        quota_gate_holder: list[QuotaGate],
+        quota_probe_fn: Callable[..., QuotaProbeResult],
+        monotonic_fn: Callable[[], float],
+        audit_path: Path,
+        timezone: str,
+    ) -> None:
+        self._quarantine = quarantine
+        self._quota_gate_holder = quota_gate_holder
+        self._quota_probe_fn = quota_probe_fn
+        self._monotonic_fn = monotonic_fn
+        self.audit_path = audit_path
+        self.timezone = timezone
+        self._last_prelaunch_probe = {}
+
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        decision, resolved_engine = self._begin_run(uuid, task, plan.engine)
+        if decision.allowed:
+            if resolved_engine is not None:
+                plan.engine = resolved_engine
+            return GateVerdict("pass")
+        logged_engine = resolved_engine if resolved_engine is not None else plan.engine
+        reason = "Task [%s] launch deferred by quota gate: engine=%s reason=%s" % (
+            uuid,
+            logged_engine,
+            decision.reason,
+        )
+        return GateVerdict("wait", reason=reason)
+
+    def _prelaunch_probe(self, engine: str, model: str | None) -> None:
+        spec = ENGINE_SPECS.get(engine)
+        if spec is None or not spec.prelaunch_quota_probe:
+            return
+        cache_key = (engine, model)
+        now_mono = self._monotonic_fn()
+        last = self._last_prelaunch_probe.get(cache_key)
+        if last is not None and now_mono - last < _PRELAUNCH_PROBE_TTL_SEC:
+            return
+        self._last_prelaunch_probe[cache_key] = now_mono
+        try:
+            result = self._quota_probe_fn(
+                engine,
+                model=model,
+                timeout=_PRELAUNCH_PROBE_TIMEOUT_SEC,
+            )
+        except GhdagError as exc:
+            logger.warning(
+                "prelaunch quota probe for %s failed: %s",
+                engine,
+                exc,
+            )
+            return
+        if result.returncode != 0 or not result.windows:
+            logger.warning(
+                "prelaunch quota probe for %s returned no windows (rc=%s)",
+                engine,
+                result.returncode,
+            )
+            return
+        observed_at = datetime.now(timezone.utc)
+        self._quota_gate_holder[0].observe(
+            engine=engine,
+            windows=result.windows,
+            observed_at=observed_at,
+        )
+        resume_at = exhausted_resume_at(result.windows)
+        if resume_at is not None:
+            self._quota_gate_holder[0].report(
+                engine=engine,
+                status="paused",
+                observed_at=observed_at,
+                resume_at=resume_at,
+                reason="prelaunch probe: quota window exhausted",
+                kind="failure",
+            )
+
+    def _begin_run(
+        self,
+        uuid: str,
+        task: Task,
+        launch_engine: str | None,
+    ) -> tuple[AdmissionDecision, str | None]:
+        route_raw = task.annotations.get("route")
+        if not route_raw:
+            return self._begin_run_single(uuid, task, launch_engine)
+
+        if isinstance(route_raw, str):
+            route_raw = json.loads(route_raw)
+        if not isinstance(route_raw, list) or not route_raw:
+            return self._begin_run_single(uuid, task, launch_engine)
+
+        last_decision: AdmissionDecision | None = None
+        skip_reason: str | None = None
+        from_engine = task.engine or launch_engine or ""
+
+        for index, entry in enumerate(route_raw):
+            if not isinstance(entry, dict):
+                continue
+            cand_engine = entry.get("engine")
+            if not isinstance(cand_engine, str) or not cand_engine:
+                continue
+            if index > 0 and self._quarantine.is_quarantined(cand_engine):
+                continue
+            cand_model = entry.get("model")
+            model = cand_model if isinstance(cand_model, str) else None
+            self._prelaunch_probe(cand_engine, model)
+            decision = self._quota_gate_holder[0].begin_run(
+                task_uuid=uuid, engine=cand_engine,
+            )
+            if decision.allowed:
+                cand_command = entry.get("command")
+                switched = cand_engine != task.engine or (
+                    isinstance(cand_command, str) and cand_command != task.command
+                )
+                if switched:
+                    append_audit_record(
+                        self.audit_path,
+                        {
+                            "schema_version": 3,
+                            "event_type": "route_switched",
+                            "timestamp": now_ts(self.timezone),
+                            "uuid": uuid,
+                            "from_engine": from_engine,
+                            "to_engine": cand_engine,
+                            "reason": skip_reason,
+                        },
+                    )
+                    logger.info(
+                        "Task [%s] route switched: %s -> %s",
+                        uuid,
+                        from_engine,
+                        cand_engine,
+                    )
+                    if isinstance(cand_command, str):
+                        task.command = cand_command
+                    task.engine = cand_engine
+                    if "model" in entry:
+                        task.model = (
+                            cand_model if isinstance(cand_model, str) else None
+                        )
+                    launch_engine = cand_engine
+                return decision, launch_engine
+
+            last_decision = decision
+            if decision.cause == "engine_limit":
+                return decision, launch_engine
+            if decision.cause in ("paused", "draining"):
+                skip_reason = decision.reason
+                continue
+            return decision, launch_engine
+
+        if last_decision is not None:
+            return last_decision, launch_engine
+        return (
+            AdmissionDecision(False, "DEFERRED", "no route candidate", None),
+            launch_engine,
+        )
+
+    def _begin_run_single(
+        self,
+        uuid: str,
+        task: Task,
+        launch_engine: str | None,
+    ) -> tuple[AdmissionDecision, str | None]:
+        engine_name = launch_engine or task.engine
+        if engine_name is None:
+            parsed, _ = parse_engine_model(task.command)
+            engine_name = parsed
+        if engine_name is None:
+            return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+        self._prelaunch_probe(engine_name, task.model)
+        decision = self._quota_gate_holder[0].begin_run(
+            task_uuid=uuid, engine=engine_name,
+        )
+        return decision, launch_engine
+
+
+def apply_resume(
+    uuid: str,
+    task: Task,
+    *,
+    session_store: SessionStore,
+    effective_cwd: str | None,
+) -> None:
+    resume_from_uuid = task.annotations.get("resume_from_uuid")
+    if not resume_from_uuid:
+        return
+    resolved = session_store.lookup(resume_from_uuid)
+    if not resolved:
+        return
+    parent_engine = resolved.engine
+    session_id = resolved.session_id
+    engine = task.engine or parent_engine
+    if task.engine and parent_engine != task.engine:
+        logger.warning(
+            "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s",
+            uuid,
+            parent_engine,
+            task.engine,
+        )
+        return
+
+    spec = ENGINE_SPECS.get(engine) if engine else None
+    cwd_path = _effective_cwd(effective_cwd)
+    if (
+        spec is not None
+        and spec.resume_binds_workspace
+        and (resolved.cwd is None or resolved.cwd != cwd_path)
+    ):
+        logger.warning(
+            "Task [%s] resume skipped due to cwd mismatch: parent=%s task=%s",
+            uuid,
+            resolved.cwd,
+            cwd_path,
+        )
+        return
+
+    if not engine:
+        return
+    spec = ENGINE_SPECS.get(engine)
+    if spec is None:
+        return
+    command = inject_resume(spec, task.command, session_id)
+    if command == task.command:
+        return
+    task.annotations["_command_without_resume"] = task.command
+    task.annotations["resumed_session_id"] = session_id
+    task.command = command
