@@ -116,15 +116,15 @@ def _claude_allowed_tools(permission: Permission) -> tuple[str, ...]:
 
 
 def _capability_pre_subcommand_args(
-    engine: str,
     spec: EngineSpec,
     permission: Permission | None,
 ) -> tuple[str, ...]:
     """Static spec.pre_subcommand_args plus capability-derived pre-subcommand args."""
     parts = list(spec.pre_subcommand_args)
-    if permission is not None and engine == "codex" and permission.web_search:
-        if "--search" not in parts:
-            parts.append("--search")
+    if permission is not None and permission.web_search:
+        for arg in spec.web_search_args:
+            if arg not in parts:
+                parts.append(arg)
     return tuple(parts)
 
 
@@ -267,21 +267,19 @@ def render_exec_command(
             perm_flags = builder(permission, False)
 
     effective_extra_args = _dedupe_extra_args(spec.extra_args, perm_flags)
-    if isolation and spec.name == "claude":
-        effective_extra_args = [*effective_extra_args, "--disable-slash-commands"]
-    elif isolation and spec.name == "codex":
-        effective_extra_args = [
-            *effective_extra_args,
-            "-c",
-            "skills.include_instructions=false",
-        ]
+    if isolation:
+        effective_extra_args = [*effective_extra_args, *spec.isolation_args]
     resume_flags: list[str] = []
     subcommand = list(spec.subcommand)
     if resume_session_id:
-        if spec.name in {"claude", "cursor", "agy"}:
+        if spec.resume_style == "flag":
             resume_flags = ["--resume", f"'{resume_session_id}'"]
-        elif spec.name == "codex":
-            subcommand = ["exec", "resume", f"'{resume_session_id}'"]
+        elif spec.resume_style == "subcommand" and spec.subcommand:
+            subcommand = [
+                spec.subcommand[0],
+                "resume",
+                f"'{resume_session_id}'",
+            ]
 
     in_container = permission is not None and permission.sandbox == "container"
 
@@ -290,9 +288,7 @@ def render_exec_command(
             raise ValueError(
                 f"sandbox='container' is not supported for ARGV engine {spec.name!r}"
             )
-        pre_args = _capability_pre_subcommand_args(
-            spec.name, spec, permission
-        )
+        pre_args = _capability_pre_subcommand_args(spec, permission)
         parts = [spec.cli, *pre_args, *spec.subcommand]
         if spec.extra_args:
             parts.extend(spec.extra_args)
@@ -302,7 +298,7 @@ def render_exec_command(
     if spec.input_mode not in {InputMode.STDIN, InputMode.STDIN_NDJSON}:
         raise ValueError(f"Unknown input_mode: {spec.input_mode!r}")
 
-    pre_args = _capability_pre_subcommand_args(spec.name, spec, permission)
+    pre_args = _capability_pre_subcommand_args(spec, permission)
     if in_container:
         if spec.input_mode is InputMode.STDIN_NDJSON:
             raise ValueError(
@@ -362,10 +358,40 @@ def render_exec_command(
 
 def inject_resume(spec: EngineSpec, command: str, session_id: str) -> str:
     """Insert resume flags into a render_exec_command-produced shell command string."""
+    if spec.resume_style is None:
+        return command
+
     quoted = f"'{session_id}'"
     resume_snippet = f" --resume {quoted}"
 
-    if spec.name in {"claude", "cursor"}:
+    if spec.resume_style == "subcommand":
+        if _RESUME_ALREADY_CODEX.search(command):
+            return command
+        if len(spec.subcommand) >= 2:
+            sub0, sub1 = spec.subcommand[0], spec.subcommand[1]
+            pattern = re.compile(
+                rf"(?<!\S){re.escape(sub0)}\s+{re.escape(sub1)}(?=\s)"
+            )
+            match = pattern.search(command)
+            if match:
+                replacement = f"{sub0} resume {quoted}"
+                return command[: match.start()] + replacement + command[match.end() :]
+        return command
+
+    if spec.resume_style == "flag" and spec.input_mode is InputMode.STDIN_NDJSON:
+        if _RESUME_ALREADY_CLAUDE_CURSOR.search(command):
+            return command
+        pipe_idx = command.rfind(" | ")
+        if pipe_idx < 0:
+            return command
+        right = command[pipe_idx + 3 :]
+        model_match = _MODEL_WITH_VALUE.search(right)
+        if not model_match:
+            return command
+        insert_at = pipe_idx + 3 + model_match.end()
+        return command[:insert_at] + resume_snippet + command[insert_at:]
+
+    if spec.resume_style == "flag":
         if _RESUME_ALREADY_CLAUDE_CURSOR.search(command):
             return command
         positions: list[int] = []
@@ -386,33 +412,6 @@ def inject_resume(spec: EngineSpec, command: str, session_id: str) -> str:
             idx = command.rfind(" < ")
             return command[:idx] + resume_snippet + command[idx:]
         return command + resume_snippet
-
-    if spec.name == "codex":
-        if _RESUME_ALREADY_CODEX.search(command):
-            return command
-        if len(spec.subcommand) >= 2:
-            sub0, sub1 = spec.subcommand[0], spec.subcommand[1]
-            pattern = re.compile(
-                rf"(?<!\S){re.escape(sub0)}\s+{re.escape(sub1)}(?=\s)"
-            )
-            match = pattern.search(command)
-            if match:
-                replacement = f"{sub0} resume {quoted}"
-                return command[: match.start()] + replacement + command[match.end() :]
-        return command
-
-    if spec.name == "agy":
-        if _RESUME_ALREADY_CLAUDE_CURSOR.search(command):
-            return command
-        pipe_idx = command.rfind(" | ")
-        if pipe_idx < 0:
-            return command
-        right = command[pipe_idx + 3 :]
-        model_match = _MODEL_WITH_VALUE.search(right)
-        if not model_match:
-            return command
-        insert_at = pipe_idx + 3 + model_match.end()
-        return command[:insert_at] + resume_snippet + command[insert_at:]
 
     return command
 
@@ -453,10 +452,10 @@ def build_llm_cmd(
     spec = ENGINE_SPECS.get(engine)
     cli = spec.cli if spec else engine
     if spec:
-        pre_args = _capability_pre_subcommand_args(engine, spec, permission)
+        pre_args = _capability_pre_subcommand_args(spec, permission)
         subcommand = list(spec.subcommand)
-        if resume_session_id and spec.name == "codex":
-            subcommand = ["exec", "resume", resume_session_id]
+        if resume_session_id and spec.resume_style == "subcommand" and spec.subcommand:
+            subcommand = [spec.subcommand[0], "resume", resume_session_id]
         cmd = [cli, *pre_args, *subcommand]
     else:
         cmd = [cli]
@@ -476,7 +475,7 @@ def build_llm_cmd(
             cmd += [spec.prompt_flag_token]
         elif spec.prompt_flag_token:
             cmd += [spec.prompt_flag_token, prompt]
-        if resume_session_id and spec.name in {"claude", "cursor", "agy"}:
+        if resume_session_id and spec.resume_style == "flag":
             cmd += ["--resume", resume_session_id]
 
     builder = _PERMISSION_FLAG_BUILDERS.get(engine)
@@ -485,10 +484,8 @@ def build_llm_cmd(
     elif dangerously_skip_permissions and spec and spec.danger_flag:
         cmd.append(spec.danger_flag)
 
-    if isolation and engine == "claude":
-        cmd.append("--disable-slash-commands")
-    elif isolation and engine == "codex":
-        cmd += ["-c", "skills.include_instructions=false"]
+    if isolation and spec:
+        cmd += list(spec.isolation_args)
 
     return cmd
 

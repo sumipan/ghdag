@@ -146,25 +146,39 @@ class TestEngineIsolation:
         self, mock_run: MagicMock, tmp_path, monkeypatch
     ) -> None:
         """Inject CODEX_HOME only when isolation=True and auth.json exists."""
-        import ghdag.llm.engines as engines_mod
+        import dataclasses
 
-        monkeypatch.setattr(engines_mod, "_CODEX_DAG_HOME", str(tmp_path) + "/")
+        from ghdag.core.engine_spec import ENGINE_SPECS
+
+        home = str(tmp_path) + "/"
+        codex = dataclasses.replace(
+            ENGINE_SPECS["codex"],
+            isolation_home=("CODEX_HOME", home),
+        )
+        monkeypatch.setitem(ENGINE_SPECS, "codex", codex)
         (tmp_path / "auth.json").write_text("{}", encoding="utf-8")
         mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
         call("hello", permission=TEXT_ONLY, isolation=True, route=[("codex", None)])
         assert mock_run.called
         kwargs = _last_subprocess_kwargs(mock_run)
         assert "env" in kwargs
-        assert kwargs["env"]["CODEX_HOME"] == str(tmp_path) + "/"
+        assert kwargs["env"]["CODEX_HOME"] == home
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_codex_isolation_skipped_without_auth(
         self, mock_run: MagicMock, tmp_path, monkeypatch, capsys
     ) -> None:
         """With isolation=True but no auth.json, do not inject CODEX_HOME; warn."""
-        import ghdag.llm.engines as engines_mod
+        import dataclasses
 
-        monkeypatch.setattr(engines_mod, "_CODEX_DAG_HOME", str(tmp_path) + "/")
+        from ghdag.core.engine_spec import ENGINE_SPECS
+
+        home = str(tmp_path) + "/"
+        codex = dataclasses.replace(
+            ENGINE_SPECS["codex"],
+            isolation_home=("CODEX_HOME", home),
+        )
+        monkeypatch.setitem(ENGINE_SPECS, "codex", codex)
         mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
         call("hello", permission=TEXT_ONLY, isolation=True, route=[("codex", None)])
         kwargs = _last_subprocess_kwargs(mock_run)
