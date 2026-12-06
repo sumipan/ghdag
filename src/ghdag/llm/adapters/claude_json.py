@@ -192,6 +192,10 @@ class ClaudeJsonAdapter:
                 return FailureClass.ENGINE_ERROR
         return None
 
+    def command_streams(self, command: str) -> bool:
+        del command
+        return True
+
 
 def _extract_error_message(data: dict) -> str:
     err = data.get("error")
