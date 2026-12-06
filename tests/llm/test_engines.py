@@ -83,21 +83,6 @@ class TestBuildLlmCmdCodex:
                     "--skip-git-repo-check",
                 ],
             ),
-            (
-                "agy",
-                "gemini-4-hydrogen-medium",
-                PERMISSIONS["text_only"],
-                [
-                    "agy",
-                    "--model",
-                    "gemini-4-hydrogen-medium",
-                    "--mode=accept-edits",
-                    "--input-format",
-                    "stream-json",
-                    "--output-format",
-                    "stream-json",
-                ],
-            ),
         ]
         for engine, model, permission, expected in cases:
             cmd = build_llm_cmd(engine, model, "test", permission=permission)

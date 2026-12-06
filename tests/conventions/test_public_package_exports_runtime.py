@@ -46,7 +46,9 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "ENGINE_DEFAULTS",
             "ENGINE_SPECS",
             "EngineError",
+            "EngineErrorKind",
             "EngineModelError",
+            "EngineOutputAdapter",
             "EngineSpec",
             "InputMode",
             "PERMISSIONS",
@@ -80,6 +82,15 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "OwnershipError",
             "get_sink",
             "git_enabled",
+        }
+    ),
+    "ghdag.metrics": frozenset(
+        {
+            "FailureClass",
+            "MetricsRecorder",
+            "QuotaWindow",
+            "TaskMetrics",
+            "TokenUsage",
         }
     ),
     "ghdag.quota": frozenset(

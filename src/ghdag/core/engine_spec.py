@@ -17,7 +17,7 @@ _WARNED_ENGINES: set[str] = set()
 
 class InputMode(Enum):
     STDIN = auto()  # feed via `< <order>` (default)
-    STDIN_NDJSON = auto()  # wrap order as NDJSON on stdin (agy stream-json)
+    STDIN_NDJSON = auto()  # wrap order as NDJSON on stdin (stream-json)
     ARGV = auto()   # put the order path at the end of argv (shell)
 
 
@@ -101,41 +101,6 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             "claude-haiku-4-5-20251001",
         ),
         quota_probe_model="claude-haiku-4-5-20251001",
-    ),
-    "agy": EngineSpec(
-        name="agy", cli="agy",
-        input_mode=InputMode.STDIN_NDJSON,
-        prompt_flag=PromptFlag.NONE,
-        prompt_flag_token=None,
-        model_flag="--model",
-        default_model="gemini-4-hydrogen-medium",
-        danger_flag="--dangerously-skip-permissions",
-        danger_flag_position="trailing",
-        extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
-        verified=False,
-        resume_binds_workspace=True,
-        prelaunch_quota_probe=True,
-        resume_style="flag",
-        output_adapter="ghdag.llm.adapters.agy_stream:AgyStreamAdapter",
-        permission_flag_builder="ghdag.core.command:_build_agy_flags",
-        unsupported_permission_attrs=frozenset(
-            {
-                "allowed_tools",
-                "disallowed_tools",
-                "web_search",
-                "isolation",
-                "permission_mode",
-            }
-        ),
-        ignored_permission_attrs=frozenset({"disallowed_tools"}),
-        bypass_permission_mode=True,
-        allowed_models=(
-            "gemini-4-hydrogen-low",
-            "gemini-4-hydrogen-medium",
-            "gemini-4-hydrogen-high",
-            "gemini-4-hydrogen-xhigh",
-        ),
-        quota_probe_model="gemini-4-hydrogen-medium",
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",

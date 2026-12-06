@@ -2,13 +2,97 @@
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 from ghdag.core.capabilities import WEB_RESEARCH, Permission
-from ghdag.core.command import _build_agy_flags
-from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.llm.engines import _engine_stdin, build_llm_cmd
 from ghdag.llm.ndjson_prompt import wrap_prompt
+from ghdag.llm.registry import register_engine
+
+_PERM_MODULE = "ghdag._test_sample_ndjson_perm_build_cmd"
+_ADAPTER_MODULE = "ghdag._test_sample_ndjson_adapter_build_cmd"
+_SAMPLE_NDJSON = "sample-ndjson"
+_SAMPLE_MODEL = "sample-model"
+
+
+def _install_ndjson_helpers(monkeypatch: pytest.MonkeyPatch) -> EngineSpec:
+    def build_flags(
+        permission: Permission, dangerously_skip_permissions: bool
+    ) -> list[str]:
+        bypass = (
+            dangerously_skip_permissions
+            or permission.permission_mode == "bypassPermissions"
+        )
+        flags: list[str] = []
+        if permission.sandbox == "readonly":
+            if bypass:
+                raise ValueError("sandbox='readonly' conflicts with bypass permissions")
+            flags.append("--mode=plan")
+        elif bypass:
+            flags.append("--dangerously-skip-permissions")
+        else:
+            flags.append("--mode=accept-edits")
+        flags += ["--input-format", "stream-json", "--output-format", "stream-json"]
+        return flags
+
+    perm_mod = types.ModuleType(_PERM_MODULE)
+    perm_mod.build_flags = build_flags
+    monkeypatch.setitem(sys.modules, _PERM_MODULE, perm_mod)
+
+    class SampleAdapter:
+        def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
+            return stdout
+
+        def extract_token_usage(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:
+            return ()
+
+        def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
+            return None
+
+        def extract_error(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def classify_failure(self, returncode: int, stdout: bytes, stderr: bytes):
+            return None
+
+    adapter_mod = types.ModuleType(_ADAPTER_MODULE)
+    adapter_mod.SampleAdapter = SampleAdapter
+    monkeypatch.setitem(sys.modules, _ADAPTER_MODULE, adapter_mod)
+
+    spec = EngineSpec(
+        name=_SAMPLE_NDJSON,
+        cli="sample-ndjson-cli",
+        input_mode=InputMode.STDIN_NDJSON,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag="--model",
+        default_model=_SAMPLE_MODEL,
+        allowed_models=(_SAMPLE_MODEL,),
+        resume_style="flag",
+        output_adapter=f"{_ADAPTER_MODULE}:SampleAdapter",
+        permission_flag_builder=f"{_PERM_MODULE}:build_flags",
+        bypass_permission_mode=True,
+    )
+    register_engine(spec)
+    return spec
+
+
+@pytest.fixture
+def sample_ndjson_engine(monkeypatch: pytest.MonkeyPatch):
+    spec = _install_ndjson_helpers(monkeypatch)
+    yield spec
+    ENGINE_SPECS.pop(_SAMPLE_NDJSON, None)
+    from ghdag.llm import engines as engines_mod
+
+    engines_mod.ENGINE_DEFAULTS.pop(_SAMPLE_NDJSON, None)
+    engines_mod._ENGINE_MODELS = None
 
 
 class TestBuildLLMCmd:
@@ -57,33 +141,38 @@ _STREAM_JSON_PAIR = ["--input-format", "stream-json", "--output-format", "stream
         (Permission(sandbox="readonly"), False, "--mode=plan"),
     ],
 )
-def test_agy_permission_flags(
+def test_ndjson_permission_flags(
+    sample_ndjson_engine: EngineSpec,
     permission: Permission,
     danger: bool,
     expected_head: str,
 ) -> None:
-    """Refs sumipan/ghdag#8298 AC3."""
-    flags = _build_agy_flags(permission, danger)
+    """Refs sumipan/ghdag#8298 AC3 — registered STDIN_NDJSON engine."""
+    from ghdag.core.command import _resolve_permission_flag_builder
+
+    builder = _resolve_permission_flag_builder(sample_ndjson_engine)
+    assert builder is not None
+    flags = builder(permission, danger)
     assert flags[0] == expected_head
     assert flags[-4:] == _STREAM_JSON_PAIR
 
 
-def test_agy_readonly_with_bypass_raises() -> None:
-    """Refs sumipan/ghdag#8298 AC3."""
+def test_ndjson_readonly_with_bypass_raises(sample_ndjson_engine: EngineSpec) -> None:
+    from ghdag.core.command import _resolve_permission_flag_builder
+
+    builder = _resolve_permission_flag_builder(sample_ndjson_engine)
+    assert builder is not None
     with pytest.raises(ValueError):
-        _build_agy_flags(
-            Permission(sandbox="readonly"),
-            dangerously_skip_permissions=True,
-        )
+        builder(Permission(sandbox="readonly"), dangerously_skip_permissions=True)
 
 
-def test_agy_prompt_not_in_argv() -> None:
+def test_ndjson_prompt_not_in_argv(sample_ndjson_engine: EngineSpec) -> None:
     """Refs sumipan/ghdag#8298 AC4."""
-    cmd = build_llm_cmd("agy", "gemini-4-hydrogen-medium", "HELLO-PROMPT")
+    cmd = build_llm_cmd(_SAMPLE_NDJSON, _SAMPLE_MODEL, "HELLO-PROMPT")
     assert cmd == [
-        "agy",
+        "sample-ndjson-cli",
         "--model",
-        "gemini-4-hydrogen-medium",
+        _SAMPLE_MODEL,
         "--mode=accept-edits",
         "--input-format",
         "stream-json",
@@ -92,11 +181,11 @@ def test_agy_prompt_not_in_argv() -> None:
     ]
 
 
-def test_agy_resume_argv() -> None:
+def test_ndjson_resume_argv(sample_ndjson_engine: EngineSpec) -> None:
     """Refs sumipan/ghdag#8339 AC4."""
     cmd = build_llm_cmd(
-        "agy",
-        "gemini-4-hydrogen-medium",
+        _SAMPLE_NDJSON,
+        _SAMPLE_MODEL,
         "ignored",
         resume_session_id="abc",
     )
@@ -107,9 +196,9 @@ def test_agy_resume_argv() -> None:
     assert "ignored" not in cmd
 
 
-def test_agy_stdin_is_ndjson() -> None:
+def test_ndjson_stdin_is_wrapped(sample_ndjson_engine: EngineSpec) -> None:
     """Refs sumipan/ghdag#8298 AC12."""
-    agy_stdin = _engine_stdin(ENGINE_SPECS["agy"], "P", "S")
-    assert agy_stdin == wrap_prompt("P\n\nS")
+    ndjson_stdin = _engine_stdin(sample_ndjson_engine, "P", "S")
+    assert ndjson_stdin == wrap_prompt("P\n\nS")
     claude_stdin = _engine_stdin(ENGINE_SPECS["claude"], "P", "S")
     assert claude_stdin == "P\n\nS"

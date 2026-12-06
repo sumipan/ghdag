@@ -329,18 +329,18 @@ handlers:
         template: search
         permission: web_research
         route:
-          - {engine: agy, model: gemini-4-hydrogen-medium}
+          - {engine: claude, model: claude-sonnet-4-6}
           - {engine: cursor, model: gemini-3.8-flash-high}
 """
     (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
     _make_templates(tmp_path, "search")
     step = load_workflows(tmp_path)[0].handlers["h"].steps[0]
     assert step.route == [
-        ("agy", "gemini-4-hydrogen-medium"),
+        ("claude", "claude-sonnet-4-6"),
         ("cursor", "gemini-3.8-flash-high"),
     ]
-    assert step.engine == "agy"
-    assert step.model == "gemini-4-hydrogen-medium"
+    assert step.engine == "claude"
+    assert step.model == "claude-sonnet-4-6"
 
 
 def test_step_route_and_engine_conflict(tmp_path):
@@ -437,7 +437,7 @@ handlers:
 @pytest.mark.parametrize(
     ("child_engine", "expect_valid"),
     [
-        ("agy", True),
+        ("cursor", True),
         ("claude", False),
     ],
     ids=["matching_parent_engine", "mismatched_parent_engine"],
@@ -457,12 +457,12 @@ handlers:
       - id: parent
         template: parent
         route:
-          - {{engine: agy, model: gemini-4-hydrogen-medium}}
           - {{engine: cursor, model: gemini-3.8-flash-high}}
+          - {{engine: claude, model: claude-sonnet-4-6}}
       - id: child
         template: child
         engine: {child_engine}
-        model: gemini-4-hydrogen-medium
+        model: gemini-3.8-flash-high
         resume_from: parent
         depends: [parent]
 """
