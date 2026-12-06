@@ -5,11 +5,9 @@ from __future__ import annotations
 import pytest
 
 from ghdag.core.command import (
-    _CUSTOM_ADAPTERS,
     AdapterNotFoundError,
     _GenericAdapter,
     get_command_adapter,
-    register_command_adapter,
 )
 from ghdag.core.engine_spec import ENGINE_SPECS
 
@@ -43,13 +41,13 @@ class TestShellAdapterViaGetCommandAdapter:
 
 
 # ---------------------------------------------------------------------------
-# get_command_adapter / register_command_adapter — Refs #6535
+# get_command_adapter — Refs #6535, #8975
 # ---------------------------------------------------------------------------
 
 
 def test_get_command_adapter_resolves_known_and_unknown_engines() -> None:
-    """Issue Refs #6535 — built-in engines resolve; unknown names raise AdapterNotFoundError."""
-    for name in ("claude", "gemini", "cursor", "shell"):
+    """Refs #6535, #8975 — ENGINE_SPECS keys resolve; unknown names raise AdapterNotFoundError."""
+    for name in ENGINE_SPECS:
         adapter = get_command_adapter(name)
         assert isinstance(adapter, _GenericAdapter)
         assert adapter.name == name
@@ -58,31 +56,9 @@ def test_get_command_adapter_resolves_known_and_unknown_engines() -> None:
         get_command_adapter("unknown")
     with pytest.raises(AdapterNotFoundError) as exc_info:
         get_command_adapter("unknown")
+    assert exc_info.value.code == "ADAPTER_NOT_FOUND"
     msg = str(exc_info.value)
     assert "claude" in msg or "gemini" in msg
-
-
-# ---------------------------------------------------------------------------
-# AC4: virtual engine registration tests
-# ---------------------------------------------------------------------------
-
-class TestVirtualEngineRegistration:
-    def test_custom_adapter_takes_precedence_for_unregistered_engine(self):
-        """Custom Adapter can be retrieved from _CUSTOM_ADAPTERS"""
-        class MyAdapter:
-            name = "_my_custom_"
-            def build_exec_record(self, **kwargs):
-                return {"custom": True}
-
-        original_custom = dict(_CUSTOM_ADAPTERS)
-        try:
-            register_command_adapter(MyAdapter())
-            adapter = get_command_adapter("_my_custom_")
-            assert isinstance(adapter, MyAdapter)
-            assert adapter.build_exec_record() == {"custom": True}
-        finally:
-            _CUSTOM_ADAPTERS.clear()
-            _CUSTOM_ADAPTERS.update(original_custom)
 
 
 class TestBuildExecRecord:
