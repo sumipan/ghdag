@@ -7,6 +7,7 @@ and TokenUsage from an engine-specific stdout format.
 from __future__ import annotations
 
 import importlib
+from typing import cast
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass, TokenUsage
@@ -49,7 +50,7 @@ def _load_output_adapter(ref: str) -> EngineOutputAdapter:
         raise ValueError(f"invalid output_adapter ref: {ref!r}")
     module = importlib.import_module(module_path)
     adapter_cls = getattr(module, class_name)
-    return adapter_cls()
+    return cast(EngineOutputAdapter, adapter_cls())
 
 
 def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
