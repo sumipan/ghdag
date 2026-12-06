@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from ghdag.core.command import render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
+from ghdag.dag.launch_gates import apply_resume
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher
 
@@ -37,6 +38,9 @@ def _agy_command() -> str:
     )
 
 
+def _resume(launcher: TaskLauncher, uuid: str, task: Task, *, cwd: str | None = None) -> None:
+    apply_resume(uuid, task, session_store=launcher._session_store, effective_cwd=cwd)
+
 def test_same_cwd_resumes(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8339 AC7."""
     ws = tmp_path / "workspace"
@@ -56,11 +60,10 @@ def test_same_cwd_resumes(tmp_path: Path) -> None:
         engine="agy",
         annotations={"resume_from_uuid": "parent-uuid"},
     )
-    launcher._apply_resume_if_available("child-uuid", task, cwd=str(ws))
+    _resume(launcher, "child-uuid", task, cwd=str(ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
     assert task.command.count("--resume 'sess-parent'") == 1
-
 
 def test_missing_session_skips_resume(tmp_path: Path) -> None:
     """No stored session leaves the task unchanged."""
@@ -72,11 +75,10 @@ def test_missing_session_skips_resume(tmp_path: Path) -> None:
         annotations={"resume_from_uuid": "missing-parent"},
     )
     original_command = task.command
-    launcher._apply_resume_if_available("child-uuid", task)
+    _resume(launcher, "child-uuid", task)
 
     assert task.command == original_command
     assert "resumed_session_id" not in task.annotations
-
 
 def test_engine_mismatch_skips_resume(tmp_path: Path) -> None:
     """A session from another engine is not resumed."""
@@ -89,11 +91,10 @@ def test_engine_mismatch_skips_resume(tmp_path: Path) -> None:
         annotations={"resume_from_uuid": "parent-uuid"},
     )
     original_command = task.command
-    launcher._apply_resume_if_available("child-uuid", task)
+    _resume(launcher, "child-uuid", task)
 
     assert task.command == original_command
     assert "resumed_session_id" not in task.annotations
-
 
 def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8339 AC8."""
@@ -115,7 +116,7 @@ def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
         annotations={"resume_from_uuid": "parent-uuid"},
     )
     original_command = task.command
-    launcher._apply_resume_if_available("child-uuid", task, cwd=str(child_ws))
+    _resume(launcher, "child-uuid", task, cwd=str(child_ws))
 
     assert task.command == original_command
     assert "resumed_session_id" not in task.annotations
@@ -128,9 +129,8 @@ def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
         engine="agy",
         annotations={"resume_from_uuid": "legacy-parent"},
     )
-    launcher._apply_resume_if_available("child-2", task2, cwd=str(child_ws))
+    _resume(launcher, "child-2", task2, cwd=str(child_ws))
     assert "resumed_session_id" not in task2.annotations
-
 
 def test_claude_ignores_cwd(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8339 AC9."""
@@ -151,7 +151,7 @@ def test_claude_ignores_cwd(tmp_path: Path) -> None:
         engine="claude",
         annotations={"resume_from_uuid": "parent-uuid"},
     )
-    launcher._apply_resume_if_available("child-uuid", task, cwd=str(child_ws))
+    _resume(launcher, "child-uuid", task, cwd=str(child_ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
     assert task.command.count("--resume 'sess-parent'") == 1
