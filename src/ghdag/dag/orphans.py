@@ -1,0 +1,276 @@
+"""Adopt or close tasks left in running/ after a runner restart."""
+
+from __future__ import annotations
+
+import json
+import logging
+import signal
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.core.vocabulary import DONE_ORPHANED_ON_RESTART
+from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
+from ghdag.dag.models import DagConfig, Task
+from ghdag.io.done import mark_done as state_mark_done
+from ghdag.quota import QuotaGate
+
+logger = logging.getLogger(__name__)
+
+_MAX_INTERRUPTED_RERUNS = 1
+
+
+def _task_request_id(task: Task) -> str | None:
+    return task.annotations.get("_request_id")
+
+
+@dataclass
+class AdoptedTask:
+    uuid: str
+    task: Task
+    pgid: int
+    started_at: float
+    interrupted_reruns: int = 0
+    node: str | None = None
+
+
+class OrphanAdopter:
+    def __init__(
+        self,
+        *,
+        config: DagConfig,
+        process_host: LocalProcessHost,
+        node_hosts: Mapping[str, SshProcessHost],
+        adopted: dict[str, AdoptedTask],
+        pending_reruns: dict[str, int],
+        quota_gate_holder: list[QuotaGate],
+        report_failure: Callable[[str, Task, int, str, TaskMetrics], None],
+        cleanup_control_files: Callable[[str], None],
+    ) -> None:
+        self._config = config
+        self._process_host = process_host
+        self._node_hosts = node_hosts
+        self._adopted = adopted
+        self._pending_reruns = pending_reruns
+        self._quota_gate_holder = quota_gate_holder
+        self._report_failure = report_failure
+        self._cleanup_control_files = cleanup_control_files
+
+    def _state_dir(self) -> Path:
+        return Path(self._config.exec_done_dir).parent
+
+    def _running_path(self, uuid: str) -> Path:
+        return self._state_dir() / "running" / f"{uuid}.json"
+
+    @property
+    def _quota_gate(self) -> QuotaGate:
+        return self._quota_gate_holder[0]
+
+    def reap(self) -> None:
+        for uuid in list(self._adopted):
+            at = self._adopted[uuid]
+            if not self._process_host.group_exists(at.pgid):
+                del self._adopted[uuid]
+                if at.task.annotations.get("_exclusive") == "true":
+                    self._finish_orphan(uuid, at.task, at.started_at)
+                else:
+                    self._rerun_or_orphan(
+                        uuid,
+                        at.task,
+                        at.started_at,
+                        at.interrupted_reruns,
+                        self._running_path(uuid),
+                    )
+
+    def adopt(self, tasks: Mapping[str, Task]) -> list[str]:
+        running_dir = self._state_dir() / "running"
+        if not running_dir.is_dir():
+            return []
+        adopted_uuids: list[str] = []
+        for path in running_dir.glob("*.json"):
+            uuid = path.stem
+            if uuid not in tasks:
+                logger.warning(
+                    "adopt_orphans: unknown uuid %s in running file — skipping", uuid
+                )
+                continue
+            task = tasks[uuid]
+            pgid: int | None = None
+            started_at: float = time.time()
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                raw_pgid = data.get("pgid")
+                if not isinstance(raw_pgid, int):
+                    raise ValueError(f"pgid is not int: {raw_pgid!r}")
+                pgid = raw_pgid
+                raw_started = data.get("started_at")
+                if raw_started:
+                    try:
+                        started_at = datetime.fromisoformat(raw_started).timestamp()
+                    except (ValueError, TypeError):
+                        pass
+            except Exception:
+                logger.warning(
+                    "adopt_orphans: corrupt running file for %s — treating as dead", uuid
+                )
+                self._finish_orphan(uuid, task, started_at)
+                continue
+            interrupted_at = data.get("interrupted_at") if isinstance(data, dict) else None
+            interrupted_reruns_val = (
+                data.get("interrupted_reruns", 0) if isinstance(data, dict) else 0
+            )
+            raw_node = data.get("node") if isinstance(data, dict) else None
+            node_name = raw_node if isinstance(raw_node, str) else None
+            if interrupted_at is not None and task.annotations.get("_exclusive") == "true":
+                if self._process_host.group_exists(pgid):
+                    self._adopted[uuid] = AdoptedTask(
+                        uuid=uuid,
+                        task=task,
+                        pgid=pgid,
+                        started_at=started_at,
+                        node=node_name,
+                    )
+                    adopted_uuids.append(uuid)
+                    logger.info(
+                        "adopt_orphans: adopted live exclusive task %s (pgid=%s)",
+                        uuid,
+                        pgid,
+                    )
+                else:
+                    self._finish_orphan(
+                        uuid,
+                        task,
+                        started_at,
+                        detail="exclusive task is not rerun after interruption",
+                    )
+                continue
+            if interrupted_at is not None:
+                if self._process_host.group_exists(pgid):
+                    logger.info(
+                        "adopt_orphans: interrupted task %s still alive (pgid=%s) — killing",
+                        uuid,
+                        pgid,
+                    )
+                    if node_name is not None:
+                        remote_host = self._node_hosts.get(node_name)
+                        if remote_host is not None:
+                            remote_host.signal_remote(uuid, signal.SIGTERM)
+                        else:
+                            logger.warning(
+                                "adopt_orphans: task %s ran on unknown node %s — "
+                                "stopping local ssh only",
+                                uuid,
+                                node_name,
+                            )
+                    self._process_host.terminate_group(pgid)
+                    deadline = time.monotonic() + self._config.kill_grace
+                    while (
+                        time.monotonic() < deadline
+                        and self._process_host.group_exists(pgid)
+                    ):
+                        time.sleep(0.05)
+                    if self._process_host.group_exists(pgid):
+                        self._process_host.kill_group(pgid)
+
+                self._rerun_or_orphan(
+                    uuid, task, started_at, interrupted_reruns_val, path,
+                )
+            elif self._process_host.group_exists(pgid):
+                self._adopted[uuid] = AdoptedTask(
+                    uuid=uuid,
+                    task=task,
+                    pgid=pgid,
+                    started_at=started_at,
+                    interrupted_reruns=interrupted_reruns_val,
+                    node=node_name,
+                )
+                adopted_uuids.append(uuid)
+                logger.info("adopt_orphans: adopted live task %s (pgid=%s)", uuid, pgid)
+            elif task.annotations.get("_exclusive") == "true":
+                logger.info(
+                    "adopt_orphans: task %s already dead (pgid=%s) — closing as orphan",
+                    uuid,
+                    pgid,
+                )
+                self._finish_orphan(uuid, task, started_at)
+            else:
+                self._rerun_or_orphan(
+                    uuid, task, started_at, interrupted_reruns_val, path,
+                )
+        return adopted_uuids
+
+    def _rerun_or_orphan(
+        self,
+        uuid: str,
+        task: Task,
+        started_at: float,
+        reruns: int,
+        running_path: Path,
+    ) -> bool:
+        if reruns < _MAX_INTERRUPTED_RERUNS:
+            self._pending_reruns[uuid] = reruns + 1
+            running_path.unlink(missing_ok=True)
+            try:
+                self._quota_gate.finish_run(task_uuid=uuid)
+            except ValueError:
+                pass
+            logger.info(
+                "adopt_orphans: interrupted task %s queued for rerun "
+                "(interrupted_reruns=%d)",
+                uuid,
+                reruns,
+            )
+            return True
+        logger.warning(
+            "adopt_orphans: interrupted task %s reached rerun limit — orphaning",
+            uuid,
+        )
+        self._finish_orphan(
+            uuid,
+            task,
+            started_at,
+            detail="interrupted rerun limit reached",
+        )
+        return False
+
+    def _finish_orphan(
+        self, uuid: str, task: Task, started_at: float, detail: str | None = None,
+    ) -> None:
+        finished_at = time.time()
+        if task.result_path is not None:
+            message = (
+                f"ORPHANED_ON_RESTART: {detail}"
+                if detail is not None
+                else "ORPHANED_ON_RESTART: runner restarted while task was running; "
+                "exit code and stdout are unavailable"
+            )
+            try:
+                Path(task.result_path).write_text(message, encoding="utf-8")
+            except OSError:
+                logger.warning("Failed to write orphan result for [%s]", uuid, exc_info=True)
+        state_mark_done(self._config.exec_done_dir, uuid, DONE_ORPHANED_ON_RESTART)
+        metrics = TaskMetrics(
+            uuid=uuid,
+            engine=task.engine,
+            model=task.model,
+            wall_time_sec=round(finished_at - started_at, 3),
+            token_count=None,
+            status="failure",
+            started_at=started_at,
+            finished_at=finished_at,
+            correlation_id=task.idempotency_key,
+            failure_class=FailureClass.UNKNOWN_FAILURE,
+            request_id=_task_request_id(task),
+            cost_usd=None,
+            cache_read_tokens=None,
+            cache_creation_tokens=None,
+        )
+        self._report_failure(uuid, task, -1, "orphaned_on_restart", metrics)
+        self._cleanup_control_files(uuid)
+        try:
+            self._quota_gate.finish_run(task_uuid=uuid)
+        except ValueError:
+            logger.exception("Failed to update running registry for orphan [%s]", uuid)
