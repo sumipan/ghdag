@@ -59,7 +59,40 @@ def test_same_cwd_resumes(tmp_path: Path) -> None:
     launcher._apply_resume_if_available("child-uuid", task, cwd=str(ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
-    assert "--resume 'sess-parent'" in task.command
+    assert task.command.count("--resume 'sess-parent'") == 1
+
+
+def test_missing_session_skips_resume(tmp_path: Path) -> None:
+    """No stored session leaves the task unchanged."""
+    launcher = _make_launcher(tmp_path)
+    task = Task(
+        uuid="child-uuid",
+        command="claude -p 'continue'",
+        engine="claude",
+        annotations={"resume_from_uuid": "missing-parent"},
+    )
+    original_command = task.command
+    launcher._apply_resume_if_available("child-uuid", task)
+
+    assert task.command == original_command
+    assert "resumed_session_id" not in task.annotations
+
+
+def test_engine_mismatch_skips_resume(tmp_path: Path) -> None:
+    """A session from another engine is not resumed."""
+    launcher = _make_launcher(tmp_path)
+    launcher._session_store.record("parent-uuid", "codex", "sess-parent")
+    task = Task(
+        uuid="child-uuid",
+        command="claude -p 'continue'",
+        engine="claude",
+        annotations={"resume_from_uuid": "parent-uuid"},
+    )
+    original_command = task.command
+    launcher._apply_resume_if_available("child-uuid", task)
+
+    assert task.command == original_command
+    assert "resumed_session_id" not in task.annotations
 
 
 def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
@@ -121,4 +154,4 @@ def test_claude_ignores_cwd(tmp_path: Path) -> None:
     launcher._apply_resume_if_available("child-uuid", task, cwd=str(child_ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
-    assert "--resume 'sess-parent'" in task.command
+    assert task.command.count("--resume 'sess-parent'") == 1
