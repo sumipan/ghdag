@@ -192,7 +192,7 @@ class TestCodexUnsupportedCapabilities:
 
 
 class TestExtraArgsDedupe:
-    """Deduplicate flags between EngineSpec.extra_args and _PERMISSION_FLAG_BUILDERS.
+    """Deduplicate flags between EngineSpec.extra_args and permission_flag_builder.
 
     codex CLI rejects duplicate `--json` with `error: the argument '--json' cannot be used
     multiple times` (exit 2), so duplicates are an immediate failure before the model call.
@@ -221,6 +221,29 @@ class TestExtraArgsDedupe:
         assert "--output-format json" in cmd
         assert "--output-format stream-json" not in cmd
         assert "--stream-partial-output" not in cmd
+
+
+class TestPermissionFlagBuilderResolution:
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "missing_module:_builder",
+            "ghdag.core.command:_missing_builder",
+            "ghdag.core.command:importlib",
+        ],
+    )
+    def test_invalid_builder_reference_raises_value_error(self, ref):
+        """A broken built-in spec fails loudly through the documented exception type."""
+        from dataclasses import replace
+
+        spec = replace(ENGINE_SPECS["claude"], permission_flag_builder=ref)
+        with pytest.raises(ValueError, match="permission_flag_builder"):
+            render_exec_command(
+                spec,
+                order_path="jobs/order.md",
+                model="claude-sonnet-4-6",
+                permission=Permission(),
+            )
 
 
 class TestSandboxCapability:
