@@ -97,7 +97,7 @@ def build_launch_gates(
     quota_probe_fn: Callable[..., QuotaProbeResult],
     monotonic_fn: Callable[[], float],
     audit_path: Path,
-    timezone: str,
+    timezone: str | None,
 ) -> list[LaunchGate]:
     return [
         EngineQuarantineGate(quarantine, audit_path=audit_path),
@@ -304,7 +304,7 @@ class RouteAdmissionGate:
     _quota_probe_fn: Callable[..., QuotaProbeResult]
     _monotonic_fn: Callable[[], float]
     audit_path: Path
-    timezone: str
+    timezone: str | None
     _last_prelaunch_probe: dict[tuple[str, str | None], float]
 
     def __init__(
@@ -315,7 +315,7 @@ class RouteAdmissionGate:
         quota_probe_fn: Callable[..., QuotaProbeResult],
         monotonic_fn: Callable[[], float],
         audit_path: Path,
-        timezone: str,
+        timezone: str | None,
     ) -> None:
         self._quarantine = quarantine
         self._quota_gate_holder = quota_gate_holder
