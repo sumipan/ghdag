@@ -1,5 +1,6 @@
 """ghdag.llm — one-shot LLM invocation interface"""
 
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.llm.registry import load_engine_modules, register_engine
 
 load_engine_modules()
@@ -12,7 +13,6 @@ from ghdag.core.capabilities import (
     Permission,
 )
 from ghdag.core.container import container_prefix
-from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.ports.output import EngineError
 from ghdag.llm.adapters.failure_classification import classify_common_failure
 from ghdag.llm.engines import (
