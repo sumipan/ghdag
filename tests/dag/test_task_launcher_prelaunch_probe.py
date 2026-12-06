@@ -53,6 +53,15 @@ def sample_probe_engine(monkeypatch: pytest.MonkeyPatch):
         def classify_failure(self, returncode: int, stdout: bytes, stderr: bytes):
             return None
 
+        def usage_probe_argv(self) -> list[str]:
+            return [sys.executable, "-c", "print('100')"]
+
+        def quota_windows_from_usage(
+            self, stdout: str, model: str
+        ) -> tuple[QuotaWindow, ...]:
+            assert model == _PROBE_MODEL
+            return (QuotaWindow(10080, float(stdout), _FAR_FUTURE),)
+
     adapter_mod = types.ModuleType(_ADAPTER_MODULE)
     adapter_mod.ProbeAdapter = ProbeAdapter
     monkeypatch.setitem(sys.modules, _ADAPTER_MODULE, adapter_mod)
@@ -187,6 +196,18 @@ def test_exhausted_pauses_before_launch(tmp_path: Path) -> None:
     assert probe.status == "paused"
     assert probe.resume_at == _FAR_FUTURE
     assert calls == [("sample-probe", _PROBE_MODEL, 30)]
+
+
+def test_registered_probe_engine_uses_adapter_hooks(tmp_path: Path) -> None:
+    """Adapter quota hooks block launch when the engine is exhausted."""
+    marker = tmp_path / "must-not-run.txt"
+    launcher = _make_launcher(tmp_path)
+    task = _probe_task(tmp_path, f"sh -c 'echo started > {marker}'")
+
+    assert launcher.launch(UUID, task) is False
+    assert not marker.exists()
+    snapshot = launcher.quota_gate.snapshot(now=_BEFORE_PAUSE_END)
+    assert snapshot.engines[_PROBE_ENGINE].status == "paused"
 
 
 def test_available_launches_and_observes(tmp_path: Path) -> None:

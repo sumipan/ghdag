@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import shlex
+import sys
 
 import pytest
 
@@ -11,6 +12,7 @@ from ghdag.core.capabilities import TEXT_ONLY, WEB_RESEARCH, Permission
 from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.llm.engines import _validate_permission_for_engine
+from ghdag.llm.registry import register_engine
 
 
 class TestIsolationOptIn:
@@ -174,3 +176,41 @@ class TestInjectResume:
         assert inject_resume(spec, cmd, "S") == cmd
 
 
+def test_registered_ndjson_engine_wraps_and_resumes() -> None:
+    """A registered NDJSON engine wraps input and injects resume once."""
+    name = "sample-command-ndjson"
+    spec = EngineSpec(
+        name=name,
+        cli="sample-ndjson-cli",
+        input_mode=InputMode.STDIN_NDJSON,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag="--model",
+        default_model="sample-model",
+        extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
+        resume_style="flag",
+    )
+    register_engine(spec)
+    try:
+        registered = ENGINE_SPECS[name]
+        command = render_exec_command(
+            registered,
+            order_path="order.md",
+            model="sample-model",
+        )
+        assert command.startswith(
+            f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt < order.md | "
+        )
+        assert "--input-format stream-json --output-format stream-json" in command
+
+        resumed = inject_resume(registered, command, "session-1")
+        left, _, right = resumed.partition(" | ")
+        assert "--resume" not in left
+        assert right.count("--resume 'session-1'") == 1
+        assert inject_resume(registered, resumed, "session-2") == resumed
+    finally:
+        ENGINE_SPECS.pop(name, None)
+        from ghdag.llm import engines as engines_mod
+
+        engines_mod.ENGINE_DEFAULTS.pop(name, None)
+        engines_mod._ENGINE_MODELS = None

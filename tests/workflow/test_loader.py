@@ -21,6 +21,28 @@ from ghdag.core.models.workflow import (
 from ghdag.workflow.loader import ValidationError, load_workflows
 
 
+def test_removed_agy_engine_is_unknown(tmp_path) -> None:
+    """A removed built-in engine is rejected as unknown."""
+    yaml_content = """\
+name: test
+triggers:
+  - label: pipeline:test
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        engine: agy
+        model: sample-model
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step")
+
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "STEP_ENGINE_UNKNOWN"
+
+
 class TestTC1YamlParseOk:
     def test_load_returns_config_list(self, tmp_path):
         _setup_extended_yaml(tmp_path)
