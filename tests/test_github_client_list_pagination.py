@@ -172,3 +172,53 @@ def test_pr_list_limit_100_returns_100(
     assert len(result) == 100
 
 
+
+
+def test_pr_checks_falls_back_to_actions_runs_on_403(
+    monkeypatch: pytest.MonkeyPatch, client: GitHubClient
+) -> None:
+    from ghdag.github_client import PermissionDeniedError
+
+    pr_data = {"number": 1, "head": {"sha": "abc123"}}
+    run = {
+        "name": "CI",
+        "status": "completed",
+        "conclusion": "success",
+        "html_url": "https://github.com/o/r/actions/runs/1",
+        "id": 1,
+    }
+
+    def fake_request(method: str, path: str, **kwargs: object) -> object:
+        if "/check-runs" in path:
+            raise PermissionDeniedError("Resource not accessible", status_code=403)
+        if "/actions/runs" in path:
+            assert "head_sha=abc123" in path
+            return {"workflow_runs": [run]}, None
+        return pr_data
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    assert client.pr_checks(1) == [
+        {
+            "name": "CI",
+            "status": "completed",
+            "conclusion": "success",
+            "html_url": "https://github.com/o/r/actions/runs/1",
+        }
+    ]
+
+
+def test_pr_checks_raises_other_errors(
+    monkeypatch: pytest.MonkeyPatch, client: GitHubClient
+) -> None:
+    from ghdag.github_client import GitHubApiError
+
+    pr_data = {"number": 1, "head": {"sha": "abc123"}}
+
+    def fake_request(method: str, path: str, **kwargs: object) -> object:
+        if "/check-runs" in path:
+            raise GitHubApiError("server error", status_code=500)
+        return pr_data
+
+    monkeypatch.setattr(client, "_request", fake_request)
+    with pytest.raises(GitHubApiError):
+        client.pr_checks(1)
