@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch
 
 from ghdag.dag.engine import DagEngine
 from ghdag.dag.hooks import DagHooks
+from ghdag.dag.launch_gates import apply_resume
 from ghdag.dag.models import DagConfig, Task, _RunningProcess
 
 
@@ -79,7 +80,12 @@ def test_codex_jsonl_writes_result_text_and_session(mock_mark_done, tmp_path):
         engine="codex",
         annotations={"resume_from_uuid": parent_uuid},
     )
-    engine._launcher._apply_resume_if_available(child.uuid, child)
+    apply_resume(
+        child.uuid,
+        child,
+        session_store=engine._launcher._session_store,
+        effective_cwd=None,
+    )
 
     assert child.annotations["resumed_session_id"] == (
         "01a0842c-88a5-7993-afd5-13562483ca9b"
