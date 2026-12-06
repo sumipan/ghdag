@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag.engine_quarantine import EngineQuarantine
@@ -230,26 +232,99 @@ def test_route_head_engine_parses_json_route() -> None:
     task = Task(
         uuid="r",
         command="echo",
-        annotations={"route": json.dumps([{"engine": "agy", "command": "agy run"}])},
+        annotations={"route": json.dumps([{"engine": "claude", "command": "claude run"}])},
     )
-    assert route_head_engine(task) == "agy"
+    assert route_head_engine(task) == "claude"
 
 
-def test_apply_resume_respects_workspace_binding(tmp_path: Path) -> None:
+def test_apply_resume_respects_workspace_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    import sys
+    import types
+
+    from ghdag.core.capabilities import Permission
     from ghdag.core.command import render_exec_command
-    from ghdag.core.engine_spec import ENGINE_SPECS
+    from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+    from ghdag.llm.registry import register_engine
+
+    resume_engine = "sample-resume-ws"
+    perm_mod_name = "ghdag._test_launch_gates_resume_perm"
+    adapter_mod_name = "ghdag._test_launch_gates_resume_adapter"
+
+    def build_flags(
+        permission: Permission, dangerously_skip_permissions: bool
+    ) -> list[str]:
+        return ["--dangerously-skip-permissions", "--input-format", "stream-json"]
+
+    perm_mod = types.ModuleType(perm_mod_name)
+    perm_mod.build_flags = build_flags
+    monkeypatch.setitem(sys.modules, perm_mod_name, perm_mod)
+
+    class SampleAdapter:
+        def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
+            return stdout
+
+        def extract_token_usage(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:
+            return ()
+
+        def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
+            return None
+
+        def extract_error(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def classify_failure(self, returncode: int, stdout: bytes, stderr: bytes):
+            return None
+
+    adapter_mod = types.ModuleType(adapter_mod_name)
+    adapter_mod.SampleAdapter = SampleAdapter
+    monkeypatch.setitem(sys.modules, adapter_mod_name, adapter_mod)
+
+    register_engine(
+        EngineSpec(
+            name=resume_engine,
+            cli="sample-resume-cli",
+            input_mode=InputMode.STDIN_NDJSON,
+            prompt_flag=PromptFlag.NONE,
+            prompt_flag_token=None,
+            model_flag="--model",
+            default_model="m",
+            resume_style="flag",
+            resume_binds_workspace=True,
+            output_adapter=f"{adapter_mod_name}:SampleAdapter",
+            permission_flag_builder=f"{perm_mod_name}:build_flags",
+            bypass_permission_mode=True,
+        )
+    )
+
+    def unregister_engine() -> None:
+        ENGINE_SPECS.pop(resume_engine, None)
+        from ghdag.llm import engines as engines_mod
+
+        engines_mod.ENGINE_DEFAULTS.pop(resume_engine, None)
+        engines_mod._ENGINE_MODELS = None
+
+    request.addfinalizer(unregister_engine)
 
     parent = tmp_path / "p"
     child = tmp_path / "c"
     parent.mkdir()
     child.mkdir()
     store = SessionStore(tmp_path / ".sessions")
-    store.record("parent", "agy", "sess-1", cwd=str(parent))
-    command = render_exec_command(ENGINE_SPECS["agy"], order_path="order.md", model="m")
+    store.record("parent", resume_engine, "sess-1", cwd=str(parent))
+    command = render_exec_command(
+        ENGINE_SPECS[resume_engine], order_path="order.md", model="m"
+    )
     task = Task(
         uuid="child",
         command=command,
-        engine="agy",
+        engine=resume_engine,
         annotations={"resume_from_uuid": "parent"},
     )
     apply_resume(
@@ -263,7 +338,7 @@ def test_apply_resume_respects_workspace_binding(tmp_path: Path) -> None:
     task2 = Task(
         uuid="child-2",
         command=command,
-        engine="agy",
+        engine=resume_engine,
         annotations={"resume_from_uuid": "parent"},
     )
     apply_resume(

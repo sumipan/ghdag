@@ -134,10 +134,10 @@ def test_route_exec_record_annotations_in_schema(tmp_path: Path) -> None:
             id="search",
             template="search",
             permission="web_research",
-            engine="agy",
-            model="gemini-4-hydrogen-medium",
+            engine="claude",
+            model="claude-sonnet-4-6",
             route=[
-                ("agy", "gemini-4-hydrogen-medium"),
+                ("claude", "claude-sonnet-4-6"),
                 ("cursor", "gemini-3.8-flash-high"),
             ],
         ),
