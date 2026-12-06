@@ -1,4 +1,4 @@
-"""Engine registration — Refs sumipan/ghdag#8882, sumipan/nexus#8983."""
+"""Engine registration — Refs sumipan/ghdag#8882."""
 
 from __future__ import annotations
 
@@ -15,10 +15,7 @@ from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
-from ghdag.llm import (
-    EngineErrorKind,
-    classify_common_failure,
-)
+from ghdag.llm import EngineErrorKind, classify_common_failure
 from ghdag.llm.engines import call
 from ghdag.llm.ndjson_prompt import wrap_prompt
 from ghdag.llm.quota_probe import probe_quota_windows
@@ -141,7 +138,7 @@ def _install_public_surface_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     """Adapter implemented with only ``ghdag.llm`` and ``ghdag.metrics`` imports."""
 
     adapter_source = f'''
-from ghdag.llm import EngineErrorKind, classify_common_failure
+from ghdag.llm import EngineError, EngineErrorKind, EngineOutputAdapter, classify_common_failure
 from ghdag.metrics import FailureClass, QuotaWindow, TokenUsage
 
 class PublicSurfaceAdapter:
@@ -157,7 +154,9 @@ class PublicSurfaceAdapter:
     def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
         return "adapter-session"
 
-    def extract_error(self, stdout: bytes, stderr: bytes):
+    def extract_error(self, stdout: bytes, stderr: bytes) -> EngineError | None:
+        if stderr:
+            return EngineError(EngineErrorKind.UNKNOWN, stderr.decode(), False)
         return None
 
     def classify_failure(
@@ -170,6 +169,8 @@ class PublicSurfaceAdapter:
         return classify_common_failure(
             "{_SAMPLE_ENGINE}", stdout, stderr, returncode=returncode
         ) or FailureClass.ENGINE_ERROR
+
+adapter: EngineOutputAdapter = PublicSurfaceAdapter()
 '''
     module = types.ModuleType(_FULL_ADAPTER_MODULE)
     exec(adapter_source, module.__dict__)  # noqa: S102
@@ -337,10 +338,10 @@ def test_duplicate_engine_reports_code_and_hint(
     assert builtin_exc.value.hint
 
 
-def test_public_adapter_surfaces_call_metrics(
+def test_public_adapter_contract_round_trips_registered_engine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/nexus#8983 AC2."""
+    """A registered adapter can rely on public package exports only."""
     _install_public_surface_adapter(monkeypatch)
     _install_ndjson_permission_builder(monkeypatch)
     adapter_ref = f"{_FULL_ADAPTER_MODULE}:PublicSurfaceAdapter"
@@ -356,7 +357,8 @@ def test_public_adapter_surfaces_call_metrics(
         assert success.session_id == "adapter-session"
         assert success.usage == TokenUsage(42, 7)
         assert failed.failure_class is MetricsFailureClass.ENGINE_ERROR
-        _ = EngineErrorKind.UNKNOWN
+        assert failed.error is not None
+        assert failed.error.kind is EngineErrorKind.UNKNOWN
         _ = classify_common_failure(name, b"", b"err", returncode=1)
     finally:
         _unregister_engine(name)
@@ -365,7 +367,7 @@ def test_public_adapter_surfaces_call_metrics(
 def test_registered_ndjson_engine_wraps_stdin_and_injects_resume(
     sample_ndjson_engine: EngineSpec,
 ) -> None:
-    """Refs sumipan/nexus#8983 AC3."""
+    """A registered NDJSON engine retains wrapping and resume behavior."""
     spec = sample_ndjson_engine
     cmd = render_exec_command(spec, order_path="o.md", model="m")
     assert cmd.startswith(
@@ -394,7 +396,7 @@ def test_registered_ndjson_engine_wraps_stdin_and_injects_resume(
 def test_probe_engine_uses_adapter_usage_hooks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/nexus#8983 AC4."""
+    """A registered probe engine resolves its adapter usage hooks."""
     _install_probe_adapter(monkeypatch)
     _install_ndjson_permission_builder(monkeypatch)
     adapter_ref = f"{_PROBE_ADAPTER_MODULE}:ProbeAdapter"
@@ -413,7 +415,7 @@ def test_probe_engine_uses_adapter_usage_hooks(
 
 
 def test_workflow_agy_engine_is_unknown(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#8983 AC5."""
+    """A removed built-in engine is rejected by workflow validation."""
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(_workflow_dir(tmp_path, engine="agy"))
     assert exc_info.value.code == "STEP_ENGINE_UNKNOWN"

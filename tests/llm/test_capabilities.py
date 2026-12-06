@@ -75,5 +75,3 @@ class TestCapabilities:
         """cursor with dangerously_skip_permissions=False does not attach --force"""
         cmd = build_llm_cmd("cursor", "auto", "hello")
         assert "--force" not in cmd
-
-
