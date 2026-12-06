@@ -205,8 +205,7 @@ class TestEngineModuleLoader:
         module_path = tmp_path / "register_sample_engine.py"
         module_path.write_text(
             """
-from ghdag.core.engine_spec import EngineSpec, InputMode, PromptFlag
-from ghdag.llm.registry import register_engine
+from ghdag.llm import EngineSpec, InputMode, PromptFlag, register_engine
 
 register_engine(
     EngineSpec(
