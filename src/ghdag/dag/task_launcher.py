@@ -434,6 +434,8 @@ class TaskLauncher:
         return self._quota_gate
 
     def __setattr__(self, name: str, value: object) -> None:
+        # Launch gates read the QuotaGate through a shared holder; keep it in
+        # sync when callers replace ``_quota_gate`` on the launcher.
         object.__setattr__(self, name, value)
         if name == "_quota_gate":
             holder = getattr(self, "_quota_gate_holder", None)
