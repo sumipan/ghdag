@@ -79,8 +79,11 @@ from .launch_gates import (
     run_gates,
 )
 from .models import DagConfig, Task, _RunningProcess
-from .orphans import _MAX_INTERRUPTED_RERUNS  # noqa: F401 — tests import from this module
-from .orphans import AdoptedTask, OrphanAdopter
+from .orphans import (
+    _MAX_INTERRUPTED_RERUNS,  # noqa: F401 — tests import from this module
+    AdoptedTask,
+    OrphanAdopter,
+)
 from .repair_turn import fallback_decision, prepare_repair_turn
 
 logger = logging.getLogger(__name__)
