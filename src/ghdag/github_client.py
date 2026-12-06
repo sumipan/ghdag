@@ -933,14 +933,32 @@ class GitHubClient:
         sha = pr.get("head", {}).get("sha")
         if not sha:
             return []
-        return cast(
-            list[dict[str, Any]],
-            self._paginate(
-                f"/repos/{owner}/{repo_name}/commits/{sha}/check-runs?per_page=100",
+        try:
+            return cast(
+                list[dict[str, Any]],
+                self._paginate(
+                    f"/repos/{owner}/{repo_name}/commits/{sha}/check-runs?per_page=100",
+                    repo=repo,
+                    items_key="check_runs",
+                ),
+            )
+        except PermissionDeniedError:
+            # Fine-grained access tokens cannot be granted the Checks
+            # permission. Fall back to the GitHub Actions runs for the head commit.
+            runs = self._paginate(
+                f"/repos/{owner}/{repo_name}/actions/runs?head_sha={sha}&per_page=100",
                 repo=repo,
-                items_key="check_runs",
-            ),
-        )
+                items_key="workflow_runs",
+            )
+            return [
+                {
+                    "name": run.get("name"),
+                    "status": run.get("status"),
+                    "conclusion": run.get("conclusion"),
+                    "html_url": run.get("html_url"),
+                }
+                for run in runs
+            ]
 
     def pr_ready(self, number: int, *, repo: str | None = None) -> None:
         owner, repo_name = _resolve_repo(repo) if repo else (self._owner, self._repo)
