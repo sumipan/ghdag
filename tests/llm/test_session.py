@@ -77,7 +77,7 @@ def test_record_cwd_roundtrip(tmp_path) -> None:
     link = tmp_path / "link"
     link.symlink_to(target)
     store = SessionStore(tmp_path / ".sessions")
-    store.record("k", "agy", "sess-1", cwd=str(link))
+    store.record("k", "claude", "sess-1", cwd=str(link))
     resolved = store.lookup("k")
     assert resolved is not None
     assert resolved.cwd == os.path.realpath(target)

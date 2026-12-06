@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -46,7 +48,9 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "ENGINE_DEFAULTS",
             "ENGINE_SPECS",
             "EngineError",
+            "EngineErrorKind",
             "EngineModelError",
+            "EngineOutputAdapter",
             "EngineSpec",
             "InputMode",
             "PERMISSIONS",
@@ -80,6 +84,15 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "OwnershipError",
             "get_sink",
             "git_enabled",
+        }
+    ),
+    "ghdag.metrics": frozenset(
+        {
+            "FailureClass",
+            "MetricsRecorder",
+            "QuotaWindow",
+            "TaskMetrics",
+            "TokenUsage",
         }
     ),
     "ghdag.quota": frozenset(
@@ -143,6 +156,21 @@ def test_runtime_public_exports_match_curated_contract() -> None:
     for module_name, expected in CURATED_RUNTIME_EXPORTS.items():
         mod = importlib.import_module(module_name)
         assert frozenset(mod.__all__) == expected, module_name
+
+
+def test_removed_agy_has_no_source_reference() -> None:
+    """The removed built-in engine is absent from the public source tree."""
+    source_root = Path(__file__).parents[2] / "src" / "ghdag"
+    references = [
+        path
+        for path in source_root.rglob("*.py")
+        if re.search(r"\bagy\b", path.read_text(encoding="utf-8"), re.IGNORECASE)
+    ]
+    assert references == []
+
+    for module_name in ("ghdag.llm", "ghdag.metrics"):
+        module = importlib.import_module(module_name)
+        assert frozenset(module.__all__) == CURATED_RUNTIME_EXPORTS[module_name]
 
 
 def test_dag_reply_block_exports_are_core_objects() -> None:

@@ -75,9 +75,9 @@ def _seed_running(launcher: TaskLauncher, uuid: str, task: Task) -> None:
     )
 
 
-def test_agy_supports_repair_resume() -> None:
+def test_claude_supports_repair_resume() -> None:
     """Refs sumipan/ghdag#8746 AC6; sumipan/ghdag#8339 AC11."""
-    assert engine_supports_repair_resume("agy") is True
+    assert engine_supports_repair_resume("claude") is True
 
 
 class TestRepairTurn:

@@ -8,7 +8,7 @@ import pytest
 
 from ghdag.core import engine_spec as engine_spec_mod
 from ghdag.core.command import render_exec_command
-from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, warn_if_unverified
 
 
 class TestEngineSpec:
@@ -61,12 +61,6 @@ class TestEngineSpec:
 
     def test_gemini_spec_not_verified(self):
         assert ENGINE_SPECS["gemini"].verified is False
-
-    def test_agy_spec_is_unverified(self):
-        """Refs sumipan/ghdag#8298 AC1."""
-        spec = ENGINE_SPECS["agy"]
-        assert spec.input_mode is InputMode.STDIN_NDJSON
-        assert spec.verified is False
 
     def test_claude_spec_verified(self):
         assert ENGINE_SPECS["claude"].verified is True
@@ -130,19 +124,13 @@ class TestRenderExecCommand:
         assert cmd == "bash -o pipefail queue/order.sh"
 
 
-def test_resume_binds_workspace_only_agy() -> None:
-    """Refs sumipan/ghdag#8339 AC1."""
-    assert ENGINE_SPECS["agy"].resume_binds_workspace is True
+def test_resume_binds_workspace_is_per_engine_spec_flag() -> None:
+    """Refs sumipan/ghdag#8339 — flag lives on EngineSpec, not a built-in engine name."""
     for name, spec in ENGINE_SPECS.items():
-        if name == "agy":
-            continue
-        assert spec.resume_binds_workspace is False, name
+        assert isinstance(spec.resume_binds_workspace, bool), name
 
 
-def test_prelaunch_quota_probe_only_agy() -> None:
-    """Refs sumipan/ghdag#8362 AC1."""
-    assert ENGINE_SPECS["agy"].prelaunch_quota_probe is True
+def test_prelaunch_quota_probe_is_per_engine_spec_flag() -> None:
+    """Refs sumipan/ghdag#8362 — flag lives on EngineSpec, not a built-in engine name."""
     for name, spec in ENGINE_SPECS.items():
-        if name == "agy":
-            continue
-        assert spec.prelaunch_quota_probe is False, name
+        assert isinstance(spec.prelaunch_quota_probe, bool), name

@@ -50,10 +50,10 @@ def test_exec_record_has_route_commands(tmp_path, monkeypatch: pytest.MonkeyPatc
             id="search",
             template="search",
             permission="web_research",
-            engine="agy",
-            model="gemini-4-hydrogen-medium",
+            engine="claude",
+            model="claude-sonnet-4-6",
             route=[
-                ("agy", "gemini-4-hydrogen-medium"),
+                ("claude", "claude-sonnet-4-6"),
                 ("cursor", "gemini-3.8-flash-high"),
             ],
         ),
@@ -64,9 +64,9 @@ def test_exec_record_has_route_commands(tmp_path, monkeypatch: pytest.MonkeyPatc
     assert len(route) == 2
     assert record["engine"] == route[0]["engine"]
     assert record["command"] == route[0]["command"]
-    assert "agy-result" in record["result_path"]
+    assert "claude-result" in record["result_path"]
 
-    order_name = "20260101120000-agy-order-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.md"
+    order_name = "20260101120000-claude-order-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.md"
     order_path = f"{tmp_path / 'queue'}/{order_name}"
     perm = PERMISSIONS["web_research"]
     for entry, (eng, model) in zip(route, steps[0].route or [], strict=True):

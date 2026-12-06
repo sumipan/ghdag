@@ -12,6 +12,7 @@ from ghdag.core.capabilities import TEXT_ONLY, WEB_RESEARCH, Permission
 from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.llm.engines import _validate_permission_for_engine
+from ghdag.llm.registry import register_engine
 
 
 class TestIsolationOptIn:
@@ -157,7 +158,7 @@ class TestRenderExecCommandContainer:
 class TestInjectResume:
     """Resume injection into render_exec_command strings (Refs #6084)."""
 
-    @pytest.mark.parametrize("engine", ["agy", "claude", "cursor", "codex"])
+    @pytest.mark.parametrize("engine", ["claude", "cursor", "codex"])
     def test_inject_resume_already_resumed_is_unchanged(self, engine: str) -> None:
         spec = ENGINE_SPECS[engine]
         cmd = render_exec_command(
@@ -175,36 +176,41 @@ class TestInjectResume:
         assert inject_resume(spec, cmd, "S") == cmd
 
 
-def test_render_agy_resume_on_engine_side() -> None:
-    """Refs sumipan/ghdag#8339 AC2."""
-    spec = ENGINE_SPECS["agy"]
-    cmd = render_exec_command(
-        spec, order_path="o.md", model="m", resume_session_id="abc"
+def test_registered_ndjson_engine_wraps_and_resumes() -> None:
+    """A registered NDJSON engine wraps input and injects resume once."""
+    name = "sample-command-ndjson"
+    spec = EngineSpec(
+        name=name,
+        cli="sample-ndjson-cli",
+        input_mode=InputMode.STDIN_NDJSON,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag="--model",
+        default_model="sample-model",
+        extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
+        resume_style="flag",
     )
-    left, _, right = cmd.partition(" | ")
-    assert "--resume" not in left
-    assert "--resume 'abc'" in right
+    register_engine(spec)
+    try:
+        registered = ENGINE_SPECS[name]
+        command = render_exec_command(
+            registered,
+            order_path="order.md",
+            model="sample-model",
+        )
+        assert command.startswith(
+            f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt < order.md | "
+        )
+        assert "--input-format stream-json --output-format stream-json" in command
 
+        resumed = inject_resume(registered, command, "session-1")
+        left, _, right = resumed.partition(" | ")
+        assert "--resume" not in left
+        assert right.count("--resume 'session-1'") == 1
+        assert inject_resume(registered, resumed, "session-2") == resumed
+    finally:
+        ENGINE_SPECS.pop(name, None)
+        from ghdag.llm import engines as engines_mod
 
-def test_inject_resume_agy() -> None:
-    """Refs sumipan/ghdag#8339 AC3."""
-    spec = ENGINE_SPECS["agy"]
-    base = render_exec_command(spec, order_path="o.md", model="m")
-    once = inject_resume(spec, base, "S1")
-    assert once.count("--resume") == 1
-    assert " --model 'm' --resume 'S1'" in once
-    assert once.rfind(" | ") < once.index(" --resume 'S1'")
-    twice = inject_resume(spec, once, "S2")
-    assert twice == once
-
-
-def test_render_agy_wraps_order_as_ndjson() -> None:
-    """Refs sumipan/ghdag#8298 AC2."""
-    spec = ENGINE_SPECS["agy"]
-    cmd = render_exec_command(spec, order_path="o.md", model="m")
-    expected = (
-        f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt < o.md | "
-        "agy --model 'm' --input-format stream-json --output-format stream-json "
-        "--dangerously-skip-permissions"
-    )
-    assert cmd == expected
+        engines_mod.ENGINE_DEFAULTS.pop(name, None)
+        engines_mod._ENGINE_MODELS = None
