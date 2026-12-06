@@ -18,8 +18,17 @@ class _GhdagArgumentParser(argparse.ArgumentParser):
 
 def main(argv: list[str] | None = None) -> None:
     """CLI main entry point. argv=None → sys.argv[1:]. Arguments can be injected in tests."""
-    parser = _build_parser()
     effective_argv = sys.argv[1:] if argv is None else argv
+    try:
+        from ghdag.llm.registry import load_engine_modules
+
+        load_engine_modules()
+    except GhdagError as exc:
+        output_json = "--json" in effective_argv
+        _print_error(exc, output_json=output_json)
+        raise SystemExit(exc.exit_code) from None
+
+    parser = _build_parser()
     try:
         args = parser.parse_args(argv)
     except GhdagError as exc:

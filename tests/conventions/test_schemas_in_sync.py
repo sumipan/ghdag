@@ -11,7 +11,6 @@ import pytest
 
 from ghdag.core import vocabulary as vocab
 from ghdag.core.capabilities import PERMISSIONS
-from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass
 from ghdag.core.models.workflow import (
     HANDLER_KEYS,
@@ -59,26 +58,62 @@ def _done_enum_from_schema(schema: dict) -> set[str]:
     raise AssertionError("done-marker schema missing string enum branch")
 
 
-def test_engine_enums_match_engine_specs() -> None:
-    """Refs sumipan/ghdag#8298 AC11."""
-    expected = sorted(ENGINE_SPECS)
-    exec_schema = load_schema("exec-record")
-    reply_schema = load_schema("reply-block")
-    exec_enum = exec_schema["properties"]["engine"]["enum"]
-    reply_enum = reply_schema["properties"]["children"]["items"]["properties"][
-        "engine"
-    ]["enum"]
-    assert exec_enum == expected
-    assert reply_enum == expected
+_ENGINE_NAME_PATTERN = "^[a-z][a-z0-9_-]*$"
+_ENGINE_SCHEMA_PATHS: dict[str, list[list[str]]] = {
+    "workflow-config": [
+        ["$defs", "step", "properties", "engine"],
+        ["$defs", "step", "properties", "route", "items", "properties", "engine"],
+    ],
+    "exec-record": [
+        ["properties", "engine"],
+        [
+            "properties",
+            "annotations",
+            "properties",
+            "route",
+            "items",
+            "properties",
+            "engine",
+        ],
+    ],
+    "reply-block": [
+        ["properties", "children", "items", "properties", "engine"],
+    ],
+}
 
 
-def test_step_route_engine_enum_matches_engine_specs() -> None:
-    """Refs sumipan/ghdag#8361 AC15."""
-    schema = load_schema("workflow-config")
-    route_engine = schema["$defs"]["step"]["properties"]["route"]["items"]["properties"][
-        "engine"
-    ]["enum"]
-    assert route_engine == sorted(ENGINE_SPECS)
+def _schema_node(schema: dict, path: list[str]) -> dict:
+    node: object = schema
+    for key in path:
+        assert isinstance(node, dict)
+        node = node[key]
+    assert isinstance(node, dict)
+    return node
+
+
+def test_engine_name_contract_is_shared_by_all_schemas() -> None:
+    """Refs sumipan/ghdag#8882 AC5."""
+    jsonschema = pytest.importorskip("jsonschema")
+    validator = jsonschema.Draft202012Validator(
+        {
+            "type": "string",
+            "minLength": 1,
+            "pattern": _ENGINE_NAME_PATTERN,
+        }
+    )
+
+    for name, paths in _ENGINE_SCHEMA_PATHS.items():
+        schema = load_schema(name)
+        for path in paths:
+            prop = _schema_node(schema, path)
+            assert prop["minLength"] == 1
+            assert prop["pattern"] == _ENGINE_NAME_PATTERN
+
+    validator.validate("sample-engine")
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate("")
+    with pytest.raises(jsonschema.ValidationError):
+        validator.validate("Bad-Engine")
 
 
 def test_route_exec_record_annotations_in_schema(tmp_path: Path) -> None:
@@ -120,8 +155,9 @@ def test_workflow_config_key_sets_match_loader() -> None:
     assert set(schema["$defs"]["step"]["properties"]) == set(STEP_KEYS)
     assert set(schema["$defs"]["nonterminal_closed"]["properties"]) == set(NONTERMINAL_CLOSED_KEYS)
 
-    step_engine = schema["$defs"]["step"]["properties"]["engine"]["enum"]
-    assert step_engine == sorted(ENGINE_SPECS)
+    step_engine = schema["$defs"]["step"]["properties"]["engine"]
+    assert step_engine["pattern"] == _ENGINE_NAME_PATTERN
+    assert step_engine["minLength"] == 1
 
     step_permission = schema["$defs"]["step"]["properties"]["permission"]["enum"]
     assert step_permission == sorted(PERMISSIONS)
