@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ghdag.core.capabilities import PERMISSIONS
-from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.workflow import StepConfig
 from ghdag.io import exec_jsonl
@@ -347,7 +347,8 @@ class McpToolRegistry:
         prompt: str | None,
         command: str | None,
     ) -> str:
-        if engine == "shell":
+        spec = ENGINE_SPECS[engine]
+        if spec.input_mode is InputMode.ARGV:
             if prompt is not None:
                 raise self._mcp_invalid("shell tasks require command, not prompt")
             if not command:
@@ -402,7 +403,7 @@ class McpToolRegistry:
                 prompt=prompt,
                 command=command,
             )
-            if engine != "shell":
+            if ENGINE_SPECS[engine].input_mode is not InputMode.ARGV:
                 body = body.replace("$", "$$")
             depends = raw.get("depends", [])
             if depends is None:

@@ -17,6 +17,39 @@ class TestFanOutManagerUnit:
 
 
 
+    def test_prompt_child_rejects_inherited_argv_engine(self, tmp_path):
+        """Refs sumipan/ghdag#8976 AC7."""
+        import pytest
+
+        from ghdag.dag.fanout import FanoutError, FanOutItem, FanOutSpec
+        from ghdag.dag.fanout_manager import FanOutManager
+        from ghdag.dag.hooks import DagHooks
+        from ghdag.dag.models import Task
+
+        config = _make_config(tmp_path, "")
+        appended: list[str] = []
+        fm = FanOutManager(
+            config,
+            MagicMock(spec=DagHooks),
+            lambda line, _parent: appended.append(line),
+            lambda _: None,
+        )
+        task = Task(uuid="parent", command="bash -c true", engine="shell")
+        spec = FanOutSpec(children=[FanOutItem(id="a", prompt="x")])
+        metrics = TaskMetrics(
+            uuid="parent",
+            engine="shell",
+            model=None,
+            wall_time_sec=1.0,
+            token_count=None,
+            status="success",
+            started_at=1_700_000_000.0,
+            finished_at=1_700_000_000.0,
+        )
+        with pytest.raises(FanoutError, match="prompt children require an LLM engine"):
+            fm.spawn("parent", task, spec, metrics, queue_dir=tmp_path / "jobs")
+        assert appended == []
+
     def test_cursor_child_does_not_inherit_parent_model(self, tmp_path):
         import json
 

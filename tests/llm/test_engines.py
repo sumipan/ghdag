@@ -37,12 +37,71 @@ class TestBuildLlmCmdCodex:
         assert "--dangerously-bypass-approvals-and-sandbox" in cmd
 
     def test_build_llm_cmd_existing_engines_unaffected(self):
-        """Existing engines (claude/gemini/cursor/shell) keep argv unchanged because subcommand=()."""
-        for engine, cli in [("claude", "claude"), ("gemini", "gemini"), ("shell", "bash")]:
-            cmd = build_llm_cmd(engine, ENGINE_SPECS[engine].default_model or "auto", "test")
-            assert cmd[0] == cli
-            # empty subcommand: options/args follow cli directly (no extra elements like exec)
-            assert "exec" not in cmd
+        """Refs sumipan/ghdag#8976 AC1 — argv unchanged for core engines and presets."""
+        from ghdag.core.capabilities import PERMISSIONS
+
+        cases = [
+            (
+                "claude",
+                "claude-sonnet-4-6",
+                PERMISSIONS["text_only"],
+                [
+                    "claude",
+                    "--model",
+                    "claude-sonnet-4-6",
+                    "-p",
+                    "--permission-mode",
+                    "default",
+                    "--disallowed-tools",
+                    "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch",
+                ],
+            ),
+            (
+                "cursor",
+                "auto",
+                PERMISSIONS["json_only"],
+                [
+                    "cursor-agent",
+                    "--model",
+                    "auto",
+                    "-p",
+                    "--output-format",
+                    "json",
+                ],
+            ),
+            (
+                "codex",
+                "gpt-5.6-terra",
+                PERMISSIONS["text_only"],
+                [
+                    "codex",
+                    "exec",
+                    "-",
+                    "--model",
+                    "gpt-5.6-terra",
+                    "--json",
+                    "--skip-git-repo-check",
+                ],
+            ),
+            (
+                "agy",
+                "gemini-4-hydrogen-medium",
+                PERMISSIONS["text_only"],
+                [
+                    "agy",
+                    "--model",
+                    "gemini-4-hydrogen-medium",
+                    "--mode=accept-edits",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                ],
+            ),
+        ]
+        for engine, model, permission, expected in cases:
+            cmd = build_llm_cmd(engine, model, "test", permission=permission)
+            assert cmd == expected
 
 
 _STDIN_ENGINE_MODELS = {
@@ -253,14 +312,17 @@ class TestSandboxCapability:
             )
 
     def test_cursor_disallowed_tools_in_ignored_capabilities(self):
-        """cursor disallowed_tools is declared noop via _IGNORED_PERMISSION_ATTRS."""
-        from ghdag.llm.engines import _IGNORED_PERMISSION_ATTRS, _UNSUPPORTED_PERMISSION_ATTRS
+        """Refs sumipan/ghdag#8976 AC2 — cursor accepts disallowed_tools on argv build."""
+        from ghdag.core.capabilities import Permission
 
-        assert "disallowed_tools" in _IGNORED_PERMISSION_ATTRS["cursor"]
-        # After set difference, excluded from validation (skipped via ignored even if unsupported)
-        unsupported = _UNSUPPORTED_PERMISSION_ATTRS.get("cursor", set())
-        ignored = _IGNORED_PERMISSION_ATTRS.get("cursor", set())
-        assert "disallowed_tools" not in (unsupported - ignored)
+        cmd = build_llm_cmd(
+            "cursor",
+            "auto",
+            "p",
+            permission=Permission(disallowed_tools=["Bash"]),
+        )
+        assert cmd[0] == "cursor-agent"
+        assert "--model" in cmd
 
 
 class TestWebSearchCapability:

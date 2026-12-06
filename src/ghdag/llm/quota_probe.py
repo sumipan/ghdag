@@ -10,17 +10,13 @@ from datetime import datetime
 
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import build_llm_cmd
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.engines import validate_engine_model
 
 PROBE_PROMPT = "Reply with OK only."
-
-PROBE_DEFAULT_MODELS: dict[str, str] = {
-    "agy": "gemini-4-hydrogen-medium",
-    "claude": "claude-haiku-4-5-20251001",
-}
 
 
 class QuotaProbeUnsupportedError(GhdagError):
@@ -39,6 +35,14 @@ class QuotaProbeResult:
     stderr: str
 
 
+def _probe_supported_engines() -> dict[str, str]:
+    return {
+        name: spec.quota_probe_model
+        for name, spec in ENGINE_SPECS.items()
+        if spec.quota_probe_model is not None
+    }
+
+
 def exhausted_resume_at(windows: Sequence[QuotaWindow]) -> datetime | None:
     exhausted = [window for window in windows if window.used_percent >= 100]
     if not exhausted:
@@ -52,13 +56,14 @@ def probe_quota_windows(
     model: str | None = None,
     timeout: int = 120,
 ) -> QuotaProbeResult:
-    if engine not in PROBE_DEFAULT_MODELS:
+    probe_defaults = _probe_supported_engines()
+    if engine not in probe_defaults:
         raise QuotaProbeUnsupportedError(
             f"quota probe does not support engine {engine!r}",
-            hint=f"supported engines: {sorted(PROBE_DEFAULT_MODELS)}",
+            hint=f"supported engines: {sorted(probe_defaults)}",
         )
 
-    resolved_model = model if model is not None else PROBE_DEFAULT_MODELS[engine]
+    resolved_model = model if model is not None else probe_defaults[engine]
     resolved_model = validate_engine_model(engine, resolved_model)
 
     adapter = get_output_adapter(engine)
@@ -127,7 +132,6 @@ def probe_quota_windows(
 
 
 __all__ = [
-    "PROBE_DEFAULT_MODELS",
     "PROBE_PROMPT",
     "QuotaProbeResult",
     "QuotaProbeUnsupportedError",
