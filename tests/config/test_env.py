@@ -155,3 +155,17 @@ def test_ghdag_owned_env_reads_only_in_config_env() -> None:
     assert offenders == []
 
 
+def test_ghdag_engine_modules_reads_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refs sumipan/ghdag#8882 AC4."""
+    monkeypatch.setenv("GHDAG_ENGINE_MODULES", " host.engine ,other ")
+    assert env.ghdag_engine_modules() == "host.engine ,other"
+    assert "ghdag_engine_modules" in env.__all__
+
+
+def test_ghdag_engine_modules_unset_or_blank(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GHDAG_ENGINE_MODULES", raising=False)
+    assert env.ghdag_engine_modules() is None
+    monkeypatch.setenv("GHDAG_ENGINE_MODULES", "   ")
+    assert env.ghdag_engine_modules() is None
+
+
