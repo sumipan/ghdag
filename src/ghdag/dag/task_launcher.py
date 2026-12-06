@@ -23,7 +23,6 @@ from ghdag.config.env import (
     ghdag_redact_patterns_path,
     ghdag_task_env_allow,
     ghdag_task_env_deny,
-    session_compaction_enabled,
     set_pending_env_denied_count,
     stall_guard_enabled,
     stall_guard_interval_sec,
@@ -47,7 +46,6 @@ from ghdag.io.audit import (
     append_audit_record,
     file_ts,
     now_ts,
-    write_compaction_audit,
     write_quarantine_audit,
     write_repair_turn_audit,
     write_task_retry_audit,
@@ -56,11 +54,6 @@ from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import init_redact_patterns, redact_text
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.failure_classification import last_nonempty_line
-from ghdag.llm.compaction import (
-    CompactionPolicy,
-    compact_resume_session,
-    lookup_parent_token_usage,
-)
 from ghdag.llm.engines import list_engines, read_ps
 from ghdag.llm.quota_probe import (
     QuotaProbeResult,
@@ -1978,10 +1971,6 @@ class TaskLauncher:
     def _queue_audit_path(self) -> Path:
         return Path(self._config.audit_path or self._state_dir() / "audit.jsonl")
 
-    def _compaction_policy(self) -> CompactionPolicy:
-        """Opt-in: enable via GHDAG_SESSION_COMPACTION=1 (default off)."""
-        return CompactionPolicy(enabled=session_compaction_enabled())
-
     def _engine_supports_repair_resume(self, engine: str | None) -> bool:
         return isinstance(engine, str) and engine in _REPAIR_RESUME_ENGINES
 
@@ -2107,15 +2096,6 @@ class TaskLauncher:
             return
         resolved = self._session_store.lookup(resume_from_uuid)
         if not resolved:
-            write_compaction_audit(
-                self._queue_audit_path(),
-                task_uuid=uuid,
-                status="fallback",
-                reason="session_miss",
-                parent_session_id=None,
-                compacted_session_id=None,
-                engine=task.engine,
-            )
             return
         parent_engine = resolved.engine
         session_id = resolved.session_id
@@ -2126,15 +2106,6 @@ class TaskLauncher:
                 uuid,
                 parent_engine,
                 task.engine,
-            )
-            write_compaction_audit(
-                self._queue_audit_path(),
-                task_uuid=uuid,
-                status="fallback",
-                reason="engine_mismatch",
-                parent_session_id=session_id,
-                compacted_session_id=None,
-                engine=task.engine,
             )
             return
 
@@ -2153,57 +2124,7 @@ class TaskLauncher:
                 resolved.cwd,
                 self._effective_cwd(cwd),
             )
-            write_compaction_audit(
-                self._queue_audit_path(),
-                task_uuid=uuid,
-                status="fallback",
-                reason="cwd_mismatch",
-                parent_session_id=session_id,
-                compacted_session_id=None,
-                engine=engine,
-            )
             return
-
-        token_usage = lookup_parent_token_usage(
-            self._state_dir() / "metrics.jsonl",
-            resume_from_uuid,
-        )
-        raw_anno = task.annotations.get("_parent_token_usage")
-        if raw_anno and token_usage is None:
-            try:
-                token_usage = int(raw_anno)
-            except ValueError:
-                token_usage = None
-
-        compacted_key = f"{resume_from_uuid}__compacted__{uuid}"
-        compact_result = compact_resume_session(
-            store=self._session_store,
-            parent_key=resume_from_uuid,
-            parent_record=resolved,
-            compacted_key=compacted_key,
-            policy=self._compaction_policy(),
-            token_usage=token_usage,
-            cwd=self._config.cwd,
-            model=task.model,
-        )
-        write_compaction_audit(
-            self._queue_audit_path(),
-            task_uuid=uuid,
-            status=compact_result.status,
-            reason=compact_result.reason,
-            parent_session_id=compact_result.parent_session_id,
-            compacted_session_id=(
-                compact_result.session_id
-                if compact_result.status == "compacted"
-                else None
-            ),
-            summary_tokens=compact_result.summary_tokens,
-            tokens_before=compact_result.tokens_before,
-            tokens_after=compact_result.tokens_after,
-            engine=engine,
-        )
-        if compact_result.session_id:
-            session_id = compact_result.session_id
 
         command = self._inject_resume_command(task.command, engine, session_id)
         if command == task.command:

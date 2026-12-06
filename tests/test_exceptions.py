@@ -20,7 +20,6 @@ from ghdag.dag.fanout import FanoutError
 from ghdag.files.append import AppendRecoverError
 from ghdag.llm._config import ConfigLoadError
 from ghdag.llm.engines import EngineModelError
-from ghdag.pipeline.config import ModelValidationError
 from ghdag.pipeline.llm_pipeline import DependencyError
 from ghdag.workflow.dispatcher import ContextHookError
 from ghdag.workflow.loader import ValidationError
@@ -30,7 +29,6 @@ _CUSTOM_EXCEPTIONS = [
     AdapterNotFoundError,
     ContextHookError,
     DependencyError,
-    ModelValidationError,
     ConfigLoadError,
     LLMParseError,
     EngineModelError,

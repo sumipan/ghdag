@@ -120,7 +120,6 @@ REMOVED_REEXPORTS: tuple[tuple[str, str, str], ...] = (
     ("ghdag.mcp", "McpServer", "ghdag.mcp.server"),
     ("ghdag.mcp", "McpToolRegistry", "ghdag.mcp.tools"),
     ("ghdag.mcp", "TOOL_NAMES", "ghdag.mcp.tools"),
-    ("ghdag.pipeline", "ModelValidationError", "ghdag.pipeline.config"),
     ("ghdag.pipeline", "SubmittedStep", "ghdag.pipeline.llm_pipeline"),
     ("ghdag.pipeline", "get_latest_status", "ghdag.io.audit_query"),
     ("ghdag.pipeline", "parse_frontmatter", "ghdag.pipeline.state"),
