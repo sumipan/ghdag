@@ -10,9 +10,7 @@ from ghdag.llm import (
     TEXT_ONLY as TEXT_ONLY_EXPORT,
 )
 from ghdag.llm.engines import (
-    _validate_permission_for_engine,
     build_llm_cmd,
-    supports_capability,
 )
 
 
@@ -79,16 +77,3 @@ class TestCapabilities:
         assert "--force" not in cmd
 
 
-def test_agy_supports_resume() -> None:
-    """Refs sumipan/ghdag#8339 AC5."""
-    assert supports_capability("agy", "resume") is True
-
-
-def test_agy_accepts_text_only_preset() -> None:
-    """Refs sumipan/ghdag#8298 AC14."""
-    _validate_permission_for_engine("agy", TEXT_ONLY)
-    with pytest.raises(NotImplementedError):
-        _validate_permission_for_engine(
-            "agy",
-            Permission(allowed_tools=("Bash",)),
-        )

@@ -1,4 +1,4 @@
-"""Tests for ghdag.llm.ndjson_prompt — agy stdin NDJSON wrapping."""
+"""Tests for ghdag.llm.ndjson_prompt — stream-json stdin NDJSON wrapping."""
 
 from __future__ import annotations
 

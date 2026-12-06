@@ -1,7 +1,9 @@
-"""Engine registration — Refs sumipan/ghdag#8882."""
+"""Engine registration — Refs sumipan/ghdag#8882, sumipan/nexus#8983."""
 
 from __future__ import annotations
 
+import json
+import shlex
 import sys
 import types
 from pathlib import Path
@@ -9,17 +11,29 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ghdag.core.command import build_llm_cmd
+from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.exceptions import ConfigError
-from ghdag.core.models.metrics import FailureClass
+from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
+from ghdag.llm import (
+    EngineErrorKind,
+    classify_common_failure,
+)
 from ghdag.llm.engines import call
+from ghdag.llm.ndjson_prompt import wrap_prompt
+from ghdag.llm.quota_probe import probe_quota_windows
 from ghdag.llm.registry import register_engine
+from ghdag.metrics import FailureClass as MetricsFailureClass
 from ghdag.workflow.loader import ValidationError, load_workflows
 
 _SAMPLE_ENGINE = "sample-engine"
 _SAMPLE_MODEL = "sample-model"
+_SAMPLE_NDJSON = "sample-ndjson"
+_SAMPLE_PROBE = "sample-probe"
 _ADAPTER_MODULE = "ghdag._test_sample_engine_adapter_8882"
+_PERM_MODULE = "ghdag._test_sample_ndjson_perm_8983"
+_FULL_ADAPTER_MODULE = "ghdag._test_sample_full_adapter_8983"
+_PROBE_ADAPTER_MODULE = "ghdag._test_sample_probe_adapter_8983"
 
 
 def _sample_spec(*, adapter_ref: str) -> EngineSpec:
@@ -66,6 +80,147 @@ def _install_sample_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, _ADAPTER_MODULE, module)
 
 
+def _install_ndjson_permission_builder(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ghdag.core.capabilities import Permission
+
+    def build_flags(
+        permission: Permission, dangerously_skip_permissions: bool
+    ) -> list[str]:
+        bypass = (
+            dangerously_skip_permissions
+            or permission.permission_mode == "bypassPermissions"
+        )
+        flags: list[str] = []
+        if permission.sandbox == "readonly":
+            if bypass:
+                raise ValueError(
+                    "sandbox='readonly' conflicts with bypass permissions"
+                )
+            flags.append("--mode=plan")
+        elif bypass:
+            flags.append("--dangerously-skip-permissions")
+        else:
+            flags.append("--mode=accept-edits")
+        flags += ["--input-format", "stream-json", "--output-format", "stream-json"]
+        return flags
+
+    module = types.ModuleType(_PERM_MODULE)
+    module.build_flags = build_flags
+    monkeypatch.setitem(sys.modules, _PERM_MODULE, module)
+
+
+def _ndjson_spec(
+    *,
+    adapter_ref: str,
+    name: str = _SAMPLE_NDJSON,
+    prelaunch_quota_probe: bool = False,
+    resume_binds_workspace: bool = False,
+) -> EngineSpec:
+    return EngineSpec(
+        name=name,
+        cli="sample-ndjson-cli",
+        input_mode=InputMode.STDIN_NDJSON,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag="--model",
+        default_model=_SAMPLE_MODEL,
+        allowed_models=(_SAMPLE_MODEL,),
+        extra_args=("--input-format", "stream-json", "--output-format", "stream-json"),
+        verified=False,
+        resume_style="flag",
+        resume_binds_workspace=resume_binds_workspace,
+        prelaunch_quota_probe=prelaunch_quota_probe,
+        output_adapter=adapter_ref,
+        permission_flag_builder=f"{_PERM_MODULE}:build_flags",
+        bypass_permission_mode=True,
+        quota_probe_model=_SAMPLE_MODEL if prelaunch_quota_probe else None,
+    )
+
+
+def _install_public_surface_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Adapter implemented with only ``ghdag.llm`` and ``ghdag.metrics`` imports."""
+
+    adapter_source = f'''
+from ghdag.llm import EngineErrorKind, classify_common_failure
+from ghdag.metrics import FailureClass, QuotaWindow, TokenUsage
+
+class PublicSurfaceAdapter:
+    def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
+        return b"adapter-body"
+
+    def extract_token_usage(self, stdout: bytes, stderr: bytes) -> TokenUsage | None:
+        return TokenUsage(42, 7)
+
+    def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple[QuotaWindow, ...]:
+        return (QuotaWindow(60, 50.0, __import__("datetime").datetime(2099, 1, 1)),)
+
+    def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
+        return "adapter-session"
+
+    def extract_error(self, stdout: bytes, stderr: bytes):
+        return None
+
+    def classify_failure(
+        self,
+        returncode: int,
+        stdout: bytes,
+        stderr: bytes,
+    ) -> FailureClass | None:
+        _ = EngineErrorKind.UNKNOWN
+        return classify_common_failure(
+            "{_SAMPLE_ENGINE}", stdout, stderr, returncode=returncode
+        ) or FailureClass.ENGINE_ERROR
+'''
+    module = types.ModuleType(_FULL_ADAPTER_MODULE)
+    exec(adapter_source, module.__dict__)  # noqa: S102
+    monkeypatch.setitem(sys.modules, _FULL_ADAPTER_MODULE, module)
+
+
+def _install_probe_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import datetime, timezone
+
+    class ProbeAdapter:
+        def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
+            return stdout
+
+        def extract_token_usage(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:
+            return ()
+
+        def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
+            return None
+
+        def extract_error(self, stdout: bytes, stderr: bytes):
+            return None
+
+        def classify_failure(self, returncode: int, stdout: bytes, stderr: bytes):
+            return None
+
+        def usage_probe_argv(self) -> list[str]:
+            payload = json.dumps({"windows": [{"used_percent": 99.0}]})
+            return ["sh", "-c", f"echo '{payload}'"]
+
+        def quota_windows_from_usage(
+            self, stdout: str, model: str
+        ) -> tuple[QuotaWindow, ...]:
+            used = float(json.loads(stdout)["windows"][0]["used_percent"])
+            return (QuotaWindow(10080, used, datetime(2099, 1, 1, tzinfo=timezone.utc)),)
+
+    module = types.ModuleType(_PROBE_ADAPTER_MODULE)
+    module.ProbeAdapter = ProbeAdapter
+    monkeypatch.setitem(sys.modules, _PROBE_ADAPTER_MODULE, module)
+
+
+def _unregister_engine(name: str) -> None:
+    ENGINE_SPECS.pop(name, None)
+    from ghdag.llm import engines as engines_mod
+
+    engines_mod.ENGINE_DEFAULTS.pop(name, None)
+    engines_mod._ENGINE_MODELS = None
+
+
 @pytest.fixture
 def sample_engine(monkeypatch: pytest.MonkeyPatch):
     """Register sample-engine and remove it after the test."""
@@ -73,11 +228,17 @@ def sample_engine(monkeypatch: pytest.MonkeyPatch):
     adapter_ref = f"{_ADAPTER_MODULE}:SampleAdapter"
     register_engine(_sample_spec(adapter_ref=adapter_ref))
     yield
-    ENGINE_SPECS.pop(_SAMPLE_ENGINE, None)
-    from ghdag.llm import engines as engines_mod
+    _unregister_engine(_SAMPLE_ENGINE)
 
-    engines_mod.ENGINE_DEFAULTS.pop(_SAMPLE_ENGINE, None)
-    engines_mod._ENGINE_MODELS = None
+
+@pytest.fixture
+def sample_ndjson_engine(monkeypatch: pytest.MonkeyPatch):
+    _install_sample_adapter(monkeypatch)
+    _install_ndjson_permission_builder(monkeypatch)
+    adapter_ref = f"{_ADAPTER_MODULE}:SampleAdapter"
+    register_engine(_ndjson_spec(adapter_ref=adapter_ref))
+    yield ENGINE_SPECS[_SAMPLE_NDJSON]
+    _unregister_engine(_SAMPLE_NDJSON)
 
 
 def _workflow_dir(tmp_path: Path, *, engine: str) -> Path:
@@ -174,3 +335,85 @@ def test_duplicate_engine_reports_code_and_hint(
         )
     assert builtin_exc.value.code == "ENGINE_ALREADY_REGISTERED"
     assert builtin_exc.value.hint
+
+
+def test_public_adapter_surfaces_call_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/nexus#8983 AC2."""
+    _install_public_surface_adapter(monkeypatch)
+    _install_ndjson_permission_builder(monkeypatch)
+    adapter_ref = f"{_FULL_ADAPTER_MODULE}:PublicSurfaceAdapter"
+    name = "sample-public"
+    register_engine(_ndjson_spec(adapter_ref=adapter_ref, name=name))
+    try:
+        with patch("ghdag.llm.engines.subprocess.run") as mock_run:
+            mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
+            success = call("prompt", route=[(name, _SAMPLE_MODEL)])
+            mock_run.return_value = MagicMock(stdout="", stderr="err", returncode=1)
+            failed = call("prompt", route=[(name, _SAMPLE_MODEL)])
+        assert success.body == "adapter-body"
+        assert success.session_id == "adapter-session"
+        assert success.usage == TokenUsage(42, 7)
+        assert failed.failure_class is MetricsFailureClass.ENGINE_ERROR
+        _ = EngineErrorKind.UNKNOWN
+        _ = classify_common_failure(name, b"", b"err", returncode=1)
+    finally:
+        _unregister_engine(name)
+
+
+def test_registered_ndjson_engine_wraps_stdin_and_injects_resume(
+    sample_ndjson_engine: EngineSpec,
+) -> None:
+    """Refs sumipan/nexus#8983 AC3."""
+    spec = sample_ndjson_engine
+    cmd = render_exec_command(spec, order_path="o.md", model="m")
+    assert cmd.startswith(
+        f"{shlex.quote(sys.executable)} -m ghdag.llm.ndjson_prompt < o.md | "
+    )
+    assert "sample-ndjson-cli --model 'm'" in cmd
+    assert "--input-format stream-json" in cmd
+    assert "--output-format stream-json" in cmd
+    from ghdag.llm.engines import _engine_stdin
+
+    assert _engine_stdin(spec, "P", "S") == wrap_prompt("P\n\nS")
+
+    resume_cmd = render_exec_command(
+        spec, order_path="o.md", model="m", resume_session_id="abc"
+    )
+    left, _, right = resume_cmd.partition(" | ")
+    assert "--resume" not in left
+    assert "--resume 'abc'" in right
+
+    base = render_exec_command(spec, order_path="o.md", model="m")
+    once = inject_resume(spec, base, "S1")
+    assert once.count("--resume") == 1
+    assert inject_resume(spec, once, "S2") == once
+
+
+def test_probe_engine_uses_adapter_usage_hooks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/nexus#8983 AC4."""
+    _install_probe_adapter(monkeypatch)
+    _install_ndjson_permission_builder(monkeypatch)
+    adapter_ref = f"{_PROBE_ADAPTER_MODULE}:ProbeAdapter"
+    register_engine(
+        _ndjson_spec(
+            adapter_ref=adapter_ref,
+            name=_SAMPLE_PROBE,
+            prelaunch_quota_probe=True,
+        )
+    )
+    try:
+        result = probe_quota_windows(_SAMPLE_PROBE)
+        assert result.windows[0].used_percent == 99.0
+    finally:
+        _unregister_engine(_SAMPLE_PROBE)
+
+
+def test_workflow_agy_engine_is_unknown(tmp_path: Path) -> None:
+    """Refs sumipan/nexus#8983 AC5."""
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(_workflow_dir(tmp_path, engine="agy"))
+    assert exc_info.value.code == "STEP_ENGINE_UNKNOWN"

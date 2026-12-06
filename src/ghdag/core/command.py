@@ -18,7 +18,6 @@ __all__ = [
     "AdapterNotFoundError",
     "EngineAdapter",
     "_GenericAdapter",
-    "_build_agy_flags",
     "_build_claude_flags",
     "_build_codex_flags",
     "_build_cursor_flags",
@@ -184,28 +183,6 @@ def _build_cursor_flags(
     return flags
 
 
-def _build_agy_flags(
-    permission: Permission, dangerously_skip_permissions: bool
-) -> list[str]:
-    bypass = (
-        dangerously_skip_permissions
-        or permission.permission_mode == "bypassPermissions"
-    )
-    flags: list[str] = []
-    if permission.sandbox == "readonly":
-        if bypass:
-            raise ValueError(
-                "sandbox='readonly' conflicts with --force (bypass permissions)"
-            )
-        flags.append("--mode=plan")
-    elif bypass:
-        flags.append("--dangerously-skip-permissions")
-    else:
-        flags.append("--mode=accept-edits")
-    flags += ["--input-format", "stream-json", "--output-format", "stream-json"]
-    return flags
-
-
 def _build_codex_flags(
     permission: Permission, dangerously_skip_permissions: bool
 ) -> list[str]:
@@ -349,7 +326,7 @@ def render_exec_command(
         if effective_extra_args:
             parts.extend(effective_extra_args)
     else:
-        # claude / gemini / codex / agy: prompt → model → resume → extra_args → danger/perm
+        # claude / gemini / codex: prompt → model → resume → extra_args → danger/perm
         _append_prompt_flag()
         _append_model()
         if resume_flags:

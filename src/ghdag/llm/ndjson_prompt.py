@@ -1,4 +1,4 @@
-"""Wrap prompt text as a single NDJSON user event for agy stream-json stdin."""
+"""Wrap prompt text as a single NDJSON user event for stream-json stdin."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import sys
 
 
 def wrap_prompt(text: str) -> str:
-    """Return one NDJSON line for agy --input-format stream-json."""
+    """Return one NDJSON line for engines using --input-format stream-json."""
     return json.dumps(
         {"event": "user", "message": {"content": text}},
         ensure_ascii=False,
