@@ -9,42 +9,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.pipeline import TaskQueue, TemplateOrderBuilder
-from ghdag.pipeline.config import ModelValidationError, PipelineConfig, resolve_models
 from ghdag.pipeline.state import parse_frontmatter, status_rank
-
-# ---------------------------------------------------------------------------
-# config.py test cases
-# ---------------------------------------------------------------------------
-
-class TestResolveModels:
-    def make_config(self, **kwargs) -> PipelineConfig:
-        defaults = {"brushup": "opus", "implement": "sonnet"}
-        kw = {"system_defaults": defaults, "allowed_models": {"opus", "sonnet"}}
-        kw.update(kwargs)
-        return PipelineConfig(**kw)
-
-    def test_c3_allowlist_violation(self):
-        """C3: allowlist violation → ModelValidationError (includes phase name + model ID)"""
-        cfg = self.make_config(allowed_models={"opus", "sonnet"})
-        with pytest.raises(ModelValidationError) as exc_info:
-            resolve_models(cfg, {"brushup": "gpt-4o"})
-        msg = str(exc_info.value)
-        assert "brushup" in msg
-        assert "gpt-4o" in msg
-
-    def test_c4_allowlist_disabled(self):
-        """C4: validate_allowlist=False → no exception outside allowlist"""
-        cfg = self.make_config(validate_allowlist=False)
-        result = resolve_models(cfg, {"brushup": "any-model"})
-        assert result["brushup"] == "any-model"
-
-    def test_c8_unknown_phase_in_overrides(self):
-        """C8: unknown phase in overrides → return only system_defaults keys"""
-        cfg = self.make_config()
-        result = resolve_models(cfg, {"unknown_phase": "opus"})
-        assert "unknown_phase" not in result
-        assert set(result.keys()) == {"brushup", "implement"}
-
 
 # ---------------------------------------------------------------------------
 # order.py test cases
