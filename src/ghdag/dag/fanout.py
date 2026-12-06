@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ghdag.core.capabilities import PERMISSIONS
-from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.reply_block import find_reply_block, parse_reply_block
 from ghdag.core.vocabulary import FANOUT_SEPARATOR
@@ -130,9 +130,9 @@ def _parse_flat_child(c: dict[str, Any], index: int) -> FanOutItem:
                 f"child #{index}: unknown engine {engine!r}",
                 hint=f"available engines: {available}",
             )
-        if engine == "shell":
+        if ENGINE_SPECS[engine].input_mode is InputMode.ARGV:
             raise FanoutError(
-                f"child #{index}: shell is not allowed for prompt children",
+                f"child #{index}: {engine} is not allowed for prompt children",
                 hint="use command: for shell argv or pick an LLM engine",
             )
 

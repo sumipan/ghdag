@@ -68,6 +68,16 @@ class TestParseFanoutSpec:
         with pytest.raises(FanoutError, match="id"):
             parse_fanout_spec(str(f))
 
+    def test_prompt_child_rejects_argv_engine(self, tmp_path):
+        """Refs sumipan/ghdag#8976 AC6."""
+        f = tmp_path / "result.md"
+        f.write_text(
+            "```ghdag\nstatus: ok\nchildren:\n"
+            "  - id: a\n    engine: shell\n    prompt: do a\n```\n",
+        )
+        with pytest.raises(FanoutError, match="shell"):
+            parse_fanout_spec(str(f))
+
 
 BLOCK_FANOUT_OK = """\
 Done.

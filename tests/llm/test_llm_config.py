@@ -4,26 +4,24 @@ from __future__ import annotations
 
 import pytest
 
-from ghdag.llm._constants import DEFAULT_ENGINE_MODELS
+from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.llm._config import load_engine_models
 from ghdag.llm.engines import EngineModelError, validate_engine_model
 
 
-class TestCodexDefaultEngineModels:
-    def test_codex_in_default_engine_models(self):
-        """DEFAULT_ENGINE_MODELS contains a codex key."""
-        assert "codex" in DEFAULT_ENGINE_MODELS
-
-    def test_codex_has_four_models(self):
-        """codex has exactly four allowed models."""
-        assert len(DEFAULT_ENGINE_MODELS["codex"]) == 4
-
-    def test_codex_models_content(self):
-        """codex allowed models include the four empirically verified names."""
-        models = DEFAULT_ENGINE_MODELS["codex"]
-        assert "gpt-5.6-terra" in models
-        assert "gpt-5.6-luna" in models
-        assert "gpt-5.5" in models
-        assert "gpt-5.4-mini" in models
+class TestDefaultEngineModels:
+    def test_fallback_models_and_defaults_resolve_for_every_engine(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        """Refs sumipan/ghdag#8976 AC4."""
+        monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
+        monkeypatch.chdir(tmp_path)
+        models = load_engine_models()
+        for name, spec in ENGINE_SPECS.items():
+            assert name in models
+            assert models[name] == list(spec.allowed_models)
+            if spec.default_model is not None:
+                assert validate_engine_model(name, None) == spec.default_model
 
 
 class TestValidateCodexModel:

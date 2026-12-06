@@ -200,6 +200,34 @@ class TestEnqueue:
         assert result["structuredContent"]["code"] == "MCP_ARGUMENT_INVALID"
         assert runtime.task_queue.exec_jsonl_path.read_text() == ""
 
+    def test_engine_input_mode_selects_prompt_or_command_body(self, tmp_path):
+        """Refs sumipan/ghdag#8976 AC8."""
+        runtime = _runtime(tmp_path)
+        server = _server(runtime)
+
+        ok_cases = [
+            {"engine": "shell", "command": "echo ok"},
+            {
+                "engine": "claude",
+                "prompt": "say hi",
+                "model": "claude-sonnet-4-6",
+            },
+        ]
+        for step in ok_cases:
+            runtime.task_queue.exec_jsonl_path.write_text("")
+            result = _call(server, "ghdag_enqueue", {"steps": [step]})
+            assert result["isError"] is False, step
+
+        bad_cases = [
+            {"engine": "shell", "prompt": "nope"},
+            {"engine": "claude", "command": "nope"},
+        ]
+        for step in bad_cases:
+            runtime.task_queue.exec_jsonl_path.write_text("")
+            result = _call(server, "ghdag_enqueue", {"steps": [step]})
+            assert result["isError"] is True, step
+            assert result["structuredContent"]["code"] == "MCP_ARGUMENT_INVALID"
+
     def test_rejects_duplicate_step_ids(self, tmp_path):
         runtime = _runtime(tmp_path)
         result = _call(

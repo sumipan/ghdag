@@ -7,8 +7,8 @@ from pathlib import Path
 import yaml
 
 from ghdag.config.env import ghdag_llm_models
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
-from ghdag.llm._constants import DEFAULT_ENGINE_MODELS
 
 
 class ConfigLoadError(GhdagError, ValueError):
@@ -16,6 +16,10 @@ class ConfigLoadError(GhdagError, ValueError):
 
     code = "LLM_MODELS_CONFIG_INVALID"
     exit_code = 3
+
+
+def _default_engine_models() -> dict[str, list[str]]:
+    return {name: list(spec.allowed_models) for name, spec in ENGINE_SPECS.items()}
 
 
 def load_engine_models(
@@ -27,7 +31,7 @@ def load_engine_models(
         config_path: YAML file path. If None, resolved in this order:
             1. GHDAG_LLM_MODELS env var path if set
             2. llm-models.yml in cwd
-            3. Falls back to DEFAULT_ENGINE_MODELS
+            3. Falls back to models from ENGINE_SPECS
 
     Returns:
         {"claude": ["opus-4-6", ...], "gemini": ["2.5-pro", ...]}
@@ -56,7 +60,7 @@ def load_engine_models(
         return _load_and_validate(cwd_path)
 
     # fallback
-    return DEFAULT_ENGINE_MODELS
+    return _default_engine_models()
 
 
 def _load_and_validate(path: Path) -> dict[str, list[str]]:
