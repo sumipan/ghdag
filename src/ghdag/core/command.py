@@ -26,7 +26,6 @@ __all__ = [
     "build_llm_cmd",
     "get_command_adapter",
     "inject_resume",
-    "register_command_adapter",
     "render_exec_command",
 ]
 
@@ -551,9 +550,6 @@ class _GenericAdapter:
         }
 
 
-_CUSTOM_ADAPTERS: dict[str, EngineAdapter] = {}
-
-
 class AdapterNotFoundError(GhdagError, ValueError):
     """Raised when an unregistered engine adapter is requested."""
 
@@ -561,14 +557,8 @@ class AdapterNotFoundError(GhdagError, ValueError):
     exit_code = 3
 
 
-def register_command_adapter(adapter: EngineAdapter) -> None:
-    _CUSTOM_ADAPTERS[adapter.name] = adapter
-
-
 def get_command_adapter(name: str) -> EngineAdapter:
     spec = ENGINE_SPECS.get(name)
     if spec is not None:
         return _GenericAdapter(spec)
-    if name in _CUSTOM_ADAPTERS:
-        return _CUSTOM_ADAPTERS[name]
     raise AdapterNotFoundError(f"Unknown engine: {name!r}. Available: {sorted(ENGINE_SPECS)}")
