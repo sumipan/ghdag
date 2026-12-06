@@ -98,7 +98,7 @@ def make_engine(tmp_path):
 
 
 
-@patch("ghdag.dag.task_launcher._extract_tee_target", return_value="result.md")
+@patch("ghdag.dag.completion_facts._extract_tee_target", return_value="result.md")
 def test_rejected_path(mock_tee, tmp_path, fake_task_clock):
     engine, hooks = make_engine(tmp_path)
     hooks.rejected = True
@@ -117,7 +117,7 @@ def test_rejected_path(mock_tee, tmp_path, fake_task_clock):
 
 
 
-@patch("ghdag.dag.task_launcher._extract_tee_target", return_value="result.md")
+@patch("ghdag.dag.completion_facts._extract_tee_target", return_value="result.md")
 def test_pipeline_failed_failure_class(mock_tee, tmp_path, fake_task_clock):
     """PIPELINE_STATUS: *_FAILED path → metrics.failure_class == \"PIPELINE_FAILED\"."""
     engine, hooks = make_engine(tmp_path)
