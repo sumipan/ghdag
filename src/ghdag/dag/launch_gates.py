@@ -39,7 +39,8 @@ class GateVerdict:
     outcome: Outcome
     reason: str | None = None
     done_code: str | None = None
-    report_failure: bool = False
+    log_level: int | None = None
+    failure_message: str | None = None
 
 
 @dataclass
@@ -130,7 +131,7 @@ class EngineQuarantineGate:
                 uuid,
                 head_engine,
             )
-            return GateVerdict("wait", reason=reason)
+            return GateVerdict("wait", reason=reason, log_level=logging.WARNING)
         if had_entry:
             write_quarantine_audit(
                 self.audit_path,
@@ -162,7 +163,7 @@ class StdinInputGate:
             "fail",
             reason=reason,
             done_code=DONE_SKIPPED_MISSING_INPUT,
-            report_failure=False,
+            log_level=logging.WARNING,
         )
 
 
@@ -206,7 +207,7 @@ class QuotaWaitingGate:
             ",".join(waiting),
             defer_reason,
         )
-        return GateVerdict("wait", reason=reason)
+        return GateVerdict("wait", reason=reason, log_level=logging.INFO)
 
     def restore(self, tasks: dict[str, Task], known_done: set[str]) -> list[str]:
         waiting_dir = self._state_dir / "quota-waiting"
@@ -286,12 +287,12 @@ class NodeGate:
                 uuid,
                 node_label,
             )
-            return GateVerdict("wait", reason=reason)
+            return GateVerdict("wait", reason=reason, log_level=logging.INFO)
         if pick == "missing":
             return GateVerdict(
                 "fail",
                 done_code=DONE_UNKNOWN_FAILURE,
-                report_failure=True,
+                failure_message="no node has label '%s'" % node_label,
             )
         plan.node = pick.name
         return GateVerdict("pass")
@@ -337,7 +338,7 @@ class RouteAdmissionGate:
             logged_engine,
             decision.reason,
         )
-        return GateVerdict("wait", reason=reason)
+        return GateVerdict("wait", reason=reason, log_level=logging.INFO)
 
     def _prelaunch_probe(self, engine: str, model: str | None) -> None:
         spec = ENGINE_SPECS.get(engine)
