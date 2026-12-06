@@ -79,7 +79,7 @@ class TestTaskLauncherCircuitBreakerIntegration:
 
 
     @patch("ghdag.dag.task_launcher.state_mark_done")
-    @patch("ghdag.dag.task_launcher._extract_tee_target", return_value=None)
+    @patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
     def test_timeout_increments_circuit_breaker(self, mock_tee, mock_mark_done, tmp_path, fake_clock):
         engine, hooks = _make_engine(tmp_path)
         rt = _make_running_task(returncode=-15)
@@ -100,13 +100,13 @@ class TestTaskLauncherCircuitBreakerIntegration:
         rt = _make_running_task(returncode=0)
         engine._launcher._running[rt.uuid] = rt
 
-        with patch("ghdag.dag.task_launcher._extract_tee_target", return_value=str(result_file)):
+        with patch("ghdag.dag.completion_facts._extract_tee_target", return_value=str(result_file)):
             engine._launcher.check_completions()
 
         assert engine._circuit_breaker._consecutive_failures == 0
 
     @patch("ghdag.dag.task_launcher.state_mark_done")
-    @patch("ghdag.dag.task_launcher._extract_tee_target", return_value=None)
+    @patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
     def test_single_circuit_breaker_trip_audit_per_completion_pass(
         self, mock_tee, mock_mark_done, tmp_path
     ):

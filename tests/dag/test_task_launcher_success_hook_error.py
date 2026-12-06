@@ -119,9 +119,10 @@ def test_audit_write_failure_keeps_success(mock_append, tmp_path) -> None:
 
 
 @patch("ghdag.dag.task_launcher.get_output_adapter")
-@patch("ghdag.dag.task_launcher._extract_tee_target", return_value=None)
+@patch("ghdag.dag.completion_facts.get_output_adapter")
+@patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
 def test_pre_success_exception_marks_unknown_failure(
-    mock_tee, mock_get_adapter, tmp_path
+    mock_tee, mock_cf_adapter, mock_get_adapter, tmp_path
 ) -> None:
     engine, hooks = _make_engine(tmp_path)
     adapter = MagicMock()
@@ -129,6 +130,7 @@ def test_pre_success_exception_marks_unknown_failure(
     adapter.extract_token_usage.return_value = None
     adapter.extract_result_text.side_effect = RuntimeError("extract fail")
     mock_get_adapter.return_value = adapter
+    mock_cf_adapter.return_value = adapter
 
     rt = _make_running_task(tmp_path)
     engine._launcher._running[rt.uuid] = rt
