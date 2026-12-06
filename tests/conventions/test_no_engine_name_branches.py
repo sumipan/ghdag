@@ -7,7 +7,7 @@ from pathlib import Path
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 
-_BRANCH_ENGINE_NAMES = frozenset(ENGINE_SPECS) - {"shell"}
+_BRANCH_ENGINE_NAMES = frozenset(ENGINE_SPECS)
 
 _SRC_ROOT = Path(__file__).resolve().parents[2] / "src" / "ghdag"
 

@@ -107,7 +107,6 @@ REMOVED_REEXPORTS: tuple[tuple[str, str, str], ...] = (
     ("ghdag.github_cli", "API_BASE", "ghdag.github_client"),
     ("ghdag.github_cli", "GRAPHQL_URL", "ghdag.github_client"),
     ("ghdag.github_cli", "GitHubClient", "ghdag.github_client"),
-    ("ghdag.llm", "DEFAULT_ENGINE_MODELS", "ghdag.llm._constants"),
     ("ghdag.llm", "EngineSpec", "ghdag.core.engine_spec"),
     ("ghdag.llm", "InputMode", "ghdag.core.engine_spec"),
     ("ghdag.llm", "JSON_ONLY", "ghdag.core.capabilities"),

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.command import get_command_adapter
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_FANOUT_CHILD_FAILED, FANOUT_SEPARATOR
 from ghdag.io.audit import file_ts
@@ -265,7 +266,13 @@ class FanOutManager:
         queue_dir: Path,
     ) -> str:
         effective_engine = child.engine or parent_engine
-        if not effective_engine or effective_engine == "shell":
+        if not effective_engine:
+            raise FanoutError(
+                f"child {child.id!r}: prompt children require an LLM engine",
+                hint="set engine on the child or ensure the parent task has an LLM engine",
+            )
+        effective_spec = ENGINE_SPECS.get(effective_engine)
+        if effective_spec is None or effective_spec.input_mode is InputMode.ARGV:
             raise FanoutError(
                 f"child {child.id!r}: prompt children require an LLM engine",
                 hint="set engine on the child or ensure the parent task has an LLM engine",

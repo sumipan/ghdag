@@ -26,7 +26,7 @@ from ghdag.config.env import (
     stall_guard_interval_sec,
     stall_guard_stall_sec,
 )
-from ghdag.core.engine_spec import ENGINE_SPECS, warn_if_unverified
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import (
@@ -1178,9 +1178,11 @@ class TaskLauncher:
         )
         # Shell failure output is written only on the plain non-zero exit path.
         adapter = get_output_adapter(exit_ctx.engine)
+        exit_spec = ENGINE_SPECS.get(exit_ctx.engine or "")
         if (
             exit_ctx.returncode != 0
-            and exit_ctx.engine == "shell"
+            and exit_spec is not None
+            and exit_spec.input_mode is InputMode.ARGV
             and not facts.cancelled
             and not facts.timed_out
             and facts.engine_error is None
