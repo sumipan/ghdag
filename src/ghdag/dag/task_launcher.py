@@ -30,13 +30,11 @@ from ghdag.config.env import (
 )
 from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS, warn_if_unverified
-from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import (
     DONE_ORPHANED_ON_RESTART,
-    DONE_SKIPPED_MISSING_INPUT,
     DONE_UNKNOWN_FAILURE,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -57,14 +55,13 @@ from ghdag.llm.adapters.failure_classification import last_nonempty_line
 from ghdag.llm.engines import list_engines, read_ps
 from ghdag.llm.quota_probe import (
     QuotaProbeResult,
-    exhausted_resume_at,
     probe_quota_windows,
 )
 from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
-from ghdag.quota import AdmissionDecision, QuotaGate
+from ghdag.quota import QuotaGate
 
-from ._nodes import NodeSpec, load_nodes, pick_node
+from ._nodes import NodeSpec, load_nodes
 from ._process_host import _STDIN_REDIR_RE, LocalProcessHost, SshProcessHost
 from ._util import _extract_tee_target, _stderr_reader, _stdout_reader
 from .circuit_breaker import CircuitBreakerPolicy
@@ -86,6 +83,13 @@ from .engine_quarantine import EngineQuarantine
 from .fanout import FanoutError, parse_fanout_spec
 from .fanout_manager import FanOutManager
 from .hooks import DagHooks
+from .launch_gates import (
+    LaunchPlan,
+    QuotaWaitingGate,
+    apply_resume,
+    build_launch_gates,
+    run_gates,
+)
 from .models import DagConfig, Task, _RunningProcess
 
 logger = logging.getLogger(__name__)
@@ -101,10 +105,6 @@ _RESUME_ERROR_RE = re.compile(
     r"(resume|session|chat_id|not found|expired|invalid)",
     re.IGNORECASE,
 )
-
-_PRELAUNCH_PROBE_TTL_SEC = 300
-_PRELAUNCH_PROBE_TIMEOUT_SEC = 30
-
 
 @dataclass
 class _ExitContext:
@@ -370,23 +370,6 @@ class AdoptedTask:
     node: str | None = None
 
 
-def _route_head_engine(task: Task) -> str | None:
-    """Return the first route candidate's engine, or None without a route."""
-    route_raw = task.annotations.get("route")
-    if isinstance(route_raw, str):
-        try:
-            route_raw = json.loads(route_raw)
-        except ValueError:
-            return None
-    if not isinstance(route_raw, list) or not route_raw:
-        return None
-    head = route_raw[0]
-    if not isinstance(head, dict):
-        return None
-    engine = head.get("engine")
-    return engine if isinstance(engine, str) and engine else None
-
-
 class TaskLauncher:
     """Manage subprocess launch and completion detection for DAG tasks."""
 
@@ -413,27 +396,51 @@ class TaskLauncher:
         self._interrupting: set[str] = set()
         self._pending_reruns: dict[str, int] = {}
         self._session_store = SessionStore(self._state_dir() / ".sessions")
-        self._quota_gate = quota_gate or QuotaGate(
-            Path(config.quota_state_path or self._state_dir() / "quota-gate.json"),
-            audit_path=Path(config.quota_audit_path or self._state_dir() / "audit.jsonl"),
-        )
+        self._quota_gate_holder: list[QuotaGate] = [
+            quota_gate
+            or QuotaGate(
+                Path(config.quota_state_path or self._state_dir() / "quota-gate.json"),
+                audit_path=Path(
+                    config.quota_audit_path or self._state_dir() / "audit.jsonl"
+                ),
+            )
+        ]
+        self._quota_gate = self._quota_gate_holder[0]
         self._engine_quarantine = EngineQuarantine()
-        self._last_quota_deferred: dict[str, tuple[str | None, str | None]] = {}
-        self._waiting_engines: dict[str, tuple[str, ...]] = {}
+        self._last_deferred: dict[str, str] = {}
+        state_dir = self._state_dir()
+        self._quota_waiting = QuotaWaitingGate(state_dir, self._quota_gate_holder)
         self._process_host = LocalProcessHost()
         self._nodes: list[NodeSpec] = []
         self._node_hosts: dict[str, SshProcessHost] = {}
         if config.nodes_path is not None:
             self._nodes = load_nodes(config.nodes_path)
             self._node_hosts = {n.name: SshProcessHost(n) for n in self._nodes}
-        self._last_node_deferred: dict[str, str] = {}
         self._quota_probe_fn = quota_probe_fn
         self._monotonic_fn = monotonic_fn
-        self._last_prelaunch_probe: dict[tuple[str, str | None], float] = {}
+        self._gates = build_launch_gates(
+            quarantine=self._engine_quarantine,
+            waiting=self._quota_waiting,
+            nodes=self._nodes,
+            quota_gate_holder=self._quota_gate_holder,
+            quota_probe_fn=self._quota_probe_fn,
+            monotonic_fn=self._monotonic_fn,
+            audit_path=Path(config.audit_path or state_dir / "audit.jsonl"),
+            timezone=config.timezone,
+        )
 
     @property
     def quota_gate(self) -> QuotaGate:
         return self._quota_gate
+
+    def __setattr__(self, name: str, value: object) -> None:
+        # Launch gates read the QuotaGate through a shared holder; keep it in
+        # sync when callers replace ``_quota_gate`` on the launcher.
+        object.__setattr__(self, name, value)
+        if name == "_quota_gate":
+            holder = getattr(self, "_quota_gate_holder", None)
+            if isinstance(holder, list):
+                holder[0] = value  # type: ignore[assignment]
 
     def _spawn(
         self,
@@ -532,7 +539,7 @@ class TaskLauncher:
                 counts[at.node] = counts.get(at.node, 0) + 1
         return counts
 
-    def _fail_missing_node_label(self, uuid: str, task: Task, label: str) -> None:
+    def _report_missing_node_label(self, uuid: str, task: Task, label: str) -> None:
         message = f"no node has label '{label}'"
         if task.result_path is not None:
             try:
@@ -544,7 +551,6 @@ class TaskLauncher:
                 logger.warning(
                     "Failed to write missing-node result for [%s]", uuid, exc_info=True,
                 )
-        state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
         metrics = TaskMetrics(
             uuid=uuid,
             engine=task.engine,
@@ -563,248 +569,53 @@ class TaskLauncher:
         )
         self._call_on_task_failure(uuid, task, -1, message, metrics)
 
-    def _prelaunch_probe(self, engine: str, model: str | None) -> None:
-        spec = ENGINE_SPECS.get(engine)
-        if spec is None or not spec.prelaunch_quota_probe:
-            return
-        cache_key = (engine, model)
-        now_mono = self._monotonic_fn()
-        last = self._last_prelaunch_probe.get(cache_key)
-        if last is not None and now_mono - last < _PRELAUNCH_PROBE_TTL_SEC:
-            return
-        self._last_prelaunch_probe[cache_key] = now_mono
-        try:
-            result = self._quota_probe_fn(
-                engine,
-                model=model,
-                timeout=_PRELAUNCH_PROBE_TIMEOUT_SEC,
-            )
-        except GhdagError as exc:
-            logger.warning(
-                "prelaunch quota probe for %s failed: %s",
-                engine,
-                exc,
-            )
-            return
-        if result.returncode != 0 or not result.windows:
-            logger.warning(
-                "prelaunch quota probe for %s returned no windows (rc=%s)",
-                engine,
-                result.returncode,
-            )
-            return
-        observed_at = datetime.now(timezone.utc)
-        self._quota_gate.observe(
-            engine=engine,
-            windows=result.windows,
-            observed_at=observed_at,
-        )
-        resume_at = exhausted_resume_at(result.windows)
-        if resume_at is not None:
-            self._quota_gate.report(
-                engine=engine,
-                status="paused",
-                observed_at=observed_at,
-                resume_at=resume_at,
-                reason="prelaunch probe: quota window exhausted",
-                kind="failure",
-            )
-
-    def _begin_run_for_task(
-        self,
-        uuid: str,
-        task: Task,
-        launch_engine: str | None,
-    ) -> tuple[AdmissionDecision, str | None]:
-        route_raw = task.annotations.get("route")
-        if not route_raw:
-            engine_name = launch_engine or task.engine
-            if engine_name is None:
-                return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
-            self._prelaunch_probe(engine_name, task.model)
-            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
-            return decision, launch_engine
-
-        if isinstance(route_raw, str):
-            route_raw = json.loads(route_raw)
-        if not isinstance(route_raw, list) or not route_raw:
-            engine_name = launch_engine or task.engine
-            if engine_name is None:
-                return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
-            self._prelaunch_probe(engine_name, task.model)
-            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
-            return decision, launch_engine
-
-        last_decision: AdmissionDecision | None = None
-        skip_reason: str | None = None
-        from_engine = task.engine or launch_engine or ""
-
-        for index, entry in enumerate(route_raw):
-            if not isinstance(entry, dict):
-                continue
-            cand_engine = entry.get("engine")
-            if not isinstance(cand_engine, str) or not cand_engine:
-                continue
-            if index > 0 and self._engine_quarantine.is_quarantined(cand_engine):
-                continue
-            cand_model = entry.get("model")
-            model = cand_model if isinstance(cand_model, str) else None
-            self._prelaunch_probe(cand_engine, model)
-            decision = self._quota_gate.begin_run(task_uuid=uuid, engine=cand_engine)
-            if decision.allowed:
-                cand_command = entry.get("command")
-                switched = cand_engine != task.engine or (
-                    isinstance(cand_command, str) and cand_command != task.command
-                )
-                if switched:
-                    append_audit_record(
-                        self._queue_audit_path(),
-                        {
-                            "schema_version": 3,
-                            "event_type": "route_switched",
-                            "timestamp": now_ts(self._config.timezone),
-                            "uuid": uuid,
-                            "from_engine": from_engine,
-                            "to_engine": cand_engine,
-                            "reason": skip_reason,
-                        },
-                    )
-                    logger.info(
-                        "Task [%s] route switched: %s -> %s",
-                        uuid,
-                        from_engine,
-                        cand_engine,
-                    )
-                    if isinstance(cand_command, str):
-                        task.command = cand_command
-                    task.engine = cand_engine
-                    if "model" in entry:
-                        cand_model = entry.get("model")
-                        task.model = cand_model if isinstance(cand_model, str) else None
-                    launch_engine = cand_engine
-                return decision, launch_engine
-
-            last_decision = decision
-            if decision.cause == "engine_limit":
-                return decision, launch_engine
-            if decision.cause in ("paused", "draining"):
-                skip_reason = decision.reason
-                continue
-            return decision, launch_engine
-
-        if last_decision is not None:
-            return last_decision, launch_engine
-        return AdmissionDecision(
-            False, "DEFERRED", "no route candidate", None,
-        ), launch_engine
-
     def launch(self, uuid: str, task: Task) -> bool:
         """Start a subprocess for the given task and register it in _running."""
         cwd = str(self._config.cwd) if self._config.cwd else None
         launch_engine = task.engine
         if launch_engine is None:
             launch_engine, _ = parse_engine_model(task.command)
-        # A previous launch may have switched task.engine to a later route
-        # candidate; the head quarantine check must still target route[0].
-        head_engine = _route_head_engine(task) or launch_engine
-        if isinstance(head_engine, str):
-            had_entry = self._engine_quarantine.has_entry(head_engine)
-            if self._engine_quarantine.is_quarantined(head_engine):
-                logger.warning("Task [%s] launch skipped: engine %s is quarantined", uuid, head_engine)
-                return False
-            if had_entry:
-                write_quarantine_audit(
-                    self._queue_audit_path(),
-                    engine=head_engine,
-                    action="expire",
-                    cooldown_sec=None,
-                )
-
-        m = _STDIN_REDIR_RE.search(task.command)
-        if m:
-            input_file = m.group(1)
-            base = Path(cwd) if cwd else Path()
-            check_path = (
-                Path(input_file)
-                if Path(input_file).is_absolute()
-                else base / input_file
-            )
-            if not check_path.exists():
-                logger.warning(
-                    "Task [%s] skipped — stdin input file missing: %s (command: %s)",
-                    uuid, input_file, task.command,
-                )
-                state_mark_done(self._config.exec_done_dir, uuid, DONE_SKIPPED_MISSING_INPUT)
-                return False
-
-        waiting = self._waiting_engines.get(uuid)
-        if waiting:
-            allowed = False
-            defer_reason: str | None = None
-            for eng in waiting:
-                decision = self._quota_gate.admit(
-                    task_uuid=uuid,
-                    engine=eng,
-                    phase="launch",
-                )
-                if decision.allowed:
-                    allowed = True
-                    break
-                defer_reason = decision.reason
-            if not allowed:
-                defer_key: tuple[str | None, str | None] = (",".join(waiting), defer_reason)
-                if self._last_quota_deferred.get(uuid) != defer_key:
-                    logger.info(
-                        "Task [%s] launch deferred by quota gate: engine=%s reason=%s",
-                        uuid,
-                        ",".join(waiting),
-                        defer_reason,
-                    )
-                    self._last_quota_deferred[uuid] = defer_key
-                return False
-            self._waiting_engines.pop(uuid, None)
-            self._remove_quota_waiting_file(uuid)
-
-        spawn_host: LocalProcessHost | SshProcessHost | None = None
-        spawn_node_name: str | None = None
-        node_label = task.annotations.get("node_label")
-        if node_label:
-            pick = pick_node(self._nodes, node_label, self._node_busy_counts())
-            if pick == "wait":
-                if self._last_node_deferred.get(uuid) != node_label:
-                    logger.info(
-                        "Task [%s] launch deferred: no free node for label %s",
-                        uuid,
-                        node_label,
-                    )
-                    self._last_node_deferred[uuid] = node_label
-                return False
-            if pick == "missing":
-                self._last_node_deferred.pop(uuid, None)
-                self._fail_missing_node_label(uuid, task, node_label)
-                return False
-            self._last_node_deferred.pop(uuid, None)
-            spawn_host = self._node_hosts[pick.name]
-            spawn_node_name = pick.name
-
-        decision, launch_engine = self._begin_run_for_task(uuid, task, launch_engine)
-        if not decision.allowed:
-            defer_key = (launch_engine, decision.reason)
-            if self._last_quota_deferred.get(uuid) != defer_key:
-                logger.info(
-                    "Task [%s] launch deferred by quota gate: engine=%s reason=%s",
-                    uuid,
-                    launch_engine,
-                    decision.reason,
-                )
-                self._last_quota_deferred[uuid] = defer_key
+        plan = LaunchPlan(
+            cwd=cwd,
+            engine=launch_engine,
+            busy_counts=self._node_busy_counts(),
+        )
+        verdict = run_gates(self._gates, uuid, task, plan)
+        if verdict.outcome == "wait":
+            if self._last_deferred.get(uuid) != verdict.reason:
+                if verdict.reason and "launch skipped" in verdict.reason:
+                    logger.warning("%s", verdict.reason)
+                elif verdict.reason:
+                    logger.info("%s", verdict.reason)
+                self._last_deferred[uuid] = verdict.reason or ""
+            return False
+        if verdict.outcome == "fail":
+            if verdict.reason and "stdin input file missing" in verdict.reason:
+                logger.warning("%s", verdict.reason)
+            if verdict.done_code is not None:
+                state_mark_done(self._config.exec_done_dir, uuid, verdict.done_code)
+            if verdict.report_failure:
+                label = task.annotations.get("node_label")
+                if isinstance(label, str):
+                    self._report_missing_node_label(uuid, task, label)
             return False
 
-        self._last_quota_deferred.pop(uuid, None)
+        self._last_deferred.pop(uuid, None)
+        launch_engine = plan.engine
+        spawn_host: LocalProcessHost | SshProcessHost | None = None
+        spawn_node_name = plan.node
+        if spawn_node_name is not None:
+            spawn_host = self._node_hosts[spawn_node_name]
+
         logger.info("Launching [%s]: %s", uuid, task.command)
 
         command_before_resume = task.command
-        self._apply_resume_if_available(uuid, task, cwd)
+        apply_resume(
+            uuid,
+            task,
+            session_store=self._session_store,
+            effective_cwd=cwd,
+        )
 
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
@@ -1360,8 +1171,7 @@ class TaskLauncher:
                     "correlation_id": uuid,
                 },
             )
-            self._waiting_engines[uuid] = tuple(decision.wait_quota.engines)
-            self._write_quota_waiting_file(uuid, self._waiting_engines[uuid])
+            self._quota_waiting.enter(uuid, tuple(decision.wait_quota.engines))
             if effective_result_path:
                 try:
                     Path(effective_result_path).unlink()
@@ -1811,69 +1621,13 @@ class TaskLauncher:
         return self._state_dir() / "running" / f"{uuid}.json"
 
     def _quota_waiting_path(self, uuid: str) -> Path:
-        return self._state_dir() / "quota-waiting" / f"{uuid}.json"
-
-    def _write_quota_waiting_file(self, uuid: str, engines: tuple[str, ...]) -> None:
-        path = self._quota_waiting_path(uuid)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"engines": list(engines)}
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
-
-    def _remove_quota_waiting_file(self, uuid: str) -> None:
-        path = self._quota_waiting_path(uuid)
-        try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            logger.warning(
-                "Failed to remove quota-waiting file for [%s]", uuid, exc_info=True
-            )
+        return self._quota_waiting._waiting_path(uuid)
 
     def restore_waiting(
         self, tasks: dict[str, Task], known_done: set[str]
     ) -> list[str]:
         """Reload WAIT_QUOTA engine lists from disk after restart."""
-        waiting_dir = self._state_dir() / "quota-waiting"
-        if not waiting_dir.is_dir():
-            return []
-        restored: list[str] = []
-        for path in sorted(waiting_dir.glob("*.json")):
-            uuid = path.stem
-            if uuid not in tasks or uuid in known_done:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    logger.warning(
-                        "Failed to remove stale quota-waiting file %s",
-                        path,
-                        exc_info=True,
-                    )
-                continue
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
-                continue
-            if not isinstance(payload, dict):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
-                continue
-            engines = payload.get("engines")
-            if not isinstance(engines, list) or not all(
-                isinstance(e, str) for e in engines
-            ):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
-                continue
-            self._waiting_engines[uuid] = tuple(engines)
-            restored.append(uuid)
-        return restored
+        return self._quota_waiting.restore(tasks, known_done)
 
     def _cancel_path(self, uuid: str) -> Path:
         return self._state_dir() / "cancel" / uuid
@@ -2035,9 +1789,11 @@ class TaskLauncher:
             encoding="utf-8",
         )
         relaunch_command = _replace_stdin_order(base_command, str(order_path))
-        relaunch_command = self._inject_resume_command(
-            relaunch_command, engine_name, resolved.session_id
-        )
+        spec = ENGINE_SPECS.get(engine_name)
+        if spec is not None:
+            relaunch_command = inject_resume(
+                spec, relaunch_command, resolved.session_id
+            )
         if "_command_without_resume" not in task.annotations:
             task.annotations["_command_without_resume"] = task.command
 
@@ -2088,62 +1844,6 @@ class TaskLauncher:
         except OSError:
             logger.warning("Failed to relaunch task [%s] for repair turn", uuid, exc_info=True)
             return False
-
-    def _apply_resume_if_available(
-        self,
-        uuid: str,
-        task: Task,
-        cwd: str | None = None,
-    ) -> None:
-        resume_from_uuid = task.annotations.get("resume_from_uuid")
-        if not resume_from_uuid:
-            return
-        resolved = self._session_store.lookup(resume_from_uuid)
-        if not resolved:
-            return
-        parent_engine = resolved.engine
-        session_id = resolved.session_id
-        engine = task.engine or parent_engine
-        if task.engine and parent_engine != task.engine:
-            logger.warning(
-                "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s",
-                uuid,
-                parent_engine,
-                task.engine,
-            )
-            return
-
-        spec = ENGINE_SPECS.get(engine) if engine else None
-        if (
-            spec is not None
-            and spec.resume_binds_workspace
-            and (
-                resolved.cwd is None
-                or resolved.cwd != self._effective_cwd(cwd)
-            )
-        ):
-            logger.warning(
-                "Task [%s] resume skipped due to cwd mismatch: parent=%s task=%s",
-                uuid,
-                resolved.cwd,
-                self._effective_cwd(cwd),
-            )
-            return
-
-        command = self._inject_resume_command(task.command, engine, session_id)
-        if command == task.command:
-            return
-        task.annotations["_command_without_resume"] = task.command
-        task.annotations["resumed_session_id"] = session_id
-        task.command = command
-
-    def _inject_resume_command(self, command: str, engine: str | None, session_id: str) -> str:
-        if not engine:
-            return command
-        spec = ENGINE_SPECS.get(engine)
-        if spec is None:
-            return command
-        return inject_resume(spec, command, session_id)
 
     def _is_resume_fallback_target(self, task: Task, stderr_text: str) -> bool:
         if task.annotations.get("_resume_fallback_launched"):
