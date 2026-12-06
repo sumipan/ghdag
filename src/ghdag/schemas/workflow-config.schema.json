@@ -121,7 +121,8 @@
         },
         "engine": {
           "type": "string",
-          "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
           "description": "Execution engine."
         },
         "route": {
@@ -135,7 +136,8 @@
             "properties": {
               "engine": {
                 "type": "string",
-                "enum": ["agy", "claude", "codex", "cursor", "gemini", "shell"],
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_-]*$",
                 "description": "Candidate execution engine."
               },
               "model": {

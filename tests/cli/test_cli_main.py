@@ -186,6 +186,96 @@ class TestCliUsageErrors:
         assert captured.out.strip() == __version__
 
 
+def _reset_engine_module_loader() -> None:
+    import ghdag.llm.registry as registry
+
+    registry._LOAD_COMPLETE = False
+    registry._LOADING = False
+    registry._LOADED_MODULES.clear()
+
+
+class TestEngineModuleLoader:
+    """Refs sumipan/ghdag#8882 AC4."""
+
+    def test_engine_modules_load_before_cli_dispatch(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        module_path = tmp_path / "register_sample_engine.py"
+        module_path.write_text(
+            """
+from ghdag.core.engine_spec import EngineSpec, InputMode, PromptFlag
+from ghdag.llm.registry import register_engine
+
+register_engine(
+    EngineSpec(
+        name="sample-engine",
+        cli="sample-cli",
+        input_mode=InputMode.STDIN,
+        prompt_flag=PromptFlag.FLAG_ONLY,
+        prompt_flag_token="-p",
+        model_flag="--model",
+        default_model="sample-model",
+        allowed_models=("sample-model",),
+    )
+)
+""".lstrip(),
+            encoding="utf-8",
+        )
+        workflow_dir = tmp_path / "workflows"
+        workflow_dir.mkdir()
+        (workflow_dir / "test.yml").write_text(
+            """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        engine: sample-engine
+        model: sample-model
+""",
+            encoding="utf-8",
+        )
+        templates = workflow_dir / "templates"
+        templates.mkdir()
+        (templates / "step1.md").write_text("# step\n", encoding="utf-8")
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")
+        _reset_engine_module_loader()
+        from ghdag.cli import main
+        from ghdag.core.engine_spec import ENGINE_SPECS
+
+        try:
+            main(["validate", str(workflow_dir)])
+        finally:
+            ENGINE_SPECS.pop("sample-engine", None)
+            _reset_engine_module_loader()
+
+    def test_engine_module_import_failure_reports_code(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys,
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("GHDAG_ENGINE_MODULES", "missing_engine_module")
+        _reset_engine_module_loader()
+        from ghdag.cli import main
+
+        with pytest.raises(SystemExit) as exc:
+            main(["validate", str(tmp_path), "--json"])
+        assert exc.value.code == 3
+        captured = capsys.readouterr()
+        payload = json.loads(captured.out)
+        assert payload["error"]["code"] == "ENGINE_MODULE_IMPORT_FAILED"
+        assert payload["error"]["hint"]
+
+
 class TestPythonM:
     def test_python_m_help_exits_0(self):
         import subprocess
