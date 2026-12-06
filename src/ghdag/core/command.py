@@ -237,8 +237,15 @@ def _resolve_permission_flag_builder(
     module_path, _, func_name = ref.partition(":")
     if not module_path or not func_name:
         raise ValueError(f"invalid permission_flag_builder ref: {ref!r}")
-    module = importlib.import_module(module_path)
-    builder = getattr(module, func_name)
+    try:
+        module = importlib.import_module(module_path)
+        builder = getattr(module, func_name)
+    except (ImportError, AttributeError) as exc:
+        raise ValueError(
+            f"cannot resolve permission_flag_builder ref: {ref!r}"
+        ) from exc
+    if not callable(builder):
+        raise ValueError(f"permission_flag_builder ref is not callable: {ref!r}")
     return cast(Callable[[Permission, bool], list[str]], builder)
 
 
