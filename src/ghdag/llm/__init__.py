@@ -1,5 +1,10 @@
 """ghdag.llm — one-shot LLM invocation interface"""
 
+from ghdag.llm.registry import load_engine_modules, register_engine
+
+load_engine_modules()
+
+# ruff: noqa: E402
 from ghdag.core.capabilities import (
     DANGEROUS_FULL_ACCESS,
     PERMISSIONS,
@@ -7,7 +12,7 @@ from ghdag.core.capabilities import (
     Permission,
 )
 from ghdag.core.container import container_prefix
-from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.ports.output import EngineError
 from ghdag.llm.adapters.failure_classification import classify_common_failure
 from ghdag.llm.engines import (
@@ -28,9 +33,13 @@ __all__ = [
     "ENGINE_SPECS",
     "EngineError",
     "EngineModelError",
+    "EngineSpec",
+    "InputMode",
     "PERMISSIONS",
+    "PromptFlag",
     "classify_common_failure",
     "container_prefix",
+    "register_engine",
     "supports_capability",
     "Permission",
     "LLMResult",

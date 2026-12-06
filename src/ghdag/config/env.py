@@ -22,6 +22,7 @@ __all__ = [
     "ghdag_audit_path",
     "ghdag_token_warn_threshold",
     "ghdag_llm_models",
+    "ghdag_engine_modules",
     "engine_isolation_enabled",
     "enable_git",
     "ghdag_vcs_config",
@@ -71,6 +72,15 @@ def ghdag_token_warn_threshold() -> str | None:
 def ghdag_llm_models() -> str | None:
     """Return ``GHDAG_LLM_MODELS`` path if set."""
     return os.environ.get("GHDAG_LLM_MODELS")
+
+
+def ghdag_engine_modules() -> str | None:
+    """Return raw ``GHDAG_ENGINE_MODULES`` (comma-separated import names) if set."""
+    raw = os.environ.get("GHDAG_ENGINE_MODULES")
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    return stripped if stripped else None
 
 
 def engine_isolation_enabled() -> bool:
