@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED
 from ghdag.dag.models import DagConfig, Task, _RunningProcess
+from ghdag.dag.repair_turn import engine_supports_repair_resume
 from ghdag.dag.task_launcher import TaskLauncher
 from ghdag.quota import QuotaGate
 
@@ -74,10 +75,9 @@ def _seed_running(launcher: TaskLauncher, uuid: str, task: Task) -> None:
     )
 
 
-def test_agy_supports_repair_resume(tmp_path: Path) -> None:
-    """Refs sumipan/ghdag#8339 AC11."""
-    launcher = _make_launcher(tmp_path)
-    assert launcher._engine_supports_repair_resume("agy") is True
+def test_agy_supports_repair_resume() -> None:
+    """Refs sumipan/ghdag#8746 AC6; sumipan/ghdag#8339 AC11."""
+    assert engine_supports_repair_resume("agy") is True
 
 
 class TestRepairTurn:
@@ -314,7 +314,7 @@ class TestRepairTurn:
                 return real_popen(["true"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
             with (
-                patch("ghdag.dag.task_launcher.file_ts", side_effect=_file_ts),
+                patch("ghdag.dag.repair_turn.file_ts", side_effect=_file_ts),
                 patch("ghdag.dag._process_host.subprocess.Popen", new=fake_popen),
             ):
                 launcher.check_completions()

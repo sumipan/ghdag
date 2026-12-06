@@ -8,14 +8,12 @@ import json
 import logging
 import os
 import re
-import shlex
-import signal
 import subprocess
 import tempfile
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,31 +26,22 @@ from ghdag.config.env import (
     stall_guard_interval_sec,
     stall_guard_stall_sec,
 )
-from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
-from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import (
-    DONE_ORPHANED_ON_RESTART,
     DONE_UNKNOWN_FAILURE,
-    PIPELINE_REPLY_BLOCK_FAILED,
-    PIPELINE_WAIT_QUOTA,
 )
-from ghdag.dag._util import WaitQuotaParseError, parse_wait_quota_result_path
 from ghdag.io.audit import (
     append_audit_record,
-    file_ts,
     now_ts,
     write_quarantine_audit,
-    write_repair_turn_audit,
     write_task_retry_audit,
 )
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import init_redact_patterns, redact_text
 from ghdag.llm.adapters import get_output_adapter
-from ghdag.llm.adapters.failure_classification import last_nonempty_line
-from ghdag.llm.engines import list_engines, read_ps
+from ghdag.llm.engines import read_ps
 from ghdag.llm.quota_probe import (
     QuotaProbeResult,
     probe_quota_windows,
@@ -62,23 +51,22 @@ from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import QuotaGate
 
 from ._nodes import NodeSpec, load_nodes
-from ._process_host import _STDIN_REDIR_RE, LocalProcessHost, SshProcessHost
-from ._util import _extract_tee_target, _stderr_reader, _stdout_reader
+from ._process_host import LocalProcessHost, SshProcessHost
+from ._util import _stderr_reader, _stdout_reader
 from .circuit_breaker import CircuitBreakerPolicy
 from .completion import (
     CircuitAction,
     CompletionDecision,
     CompletionFacts,
     ContractErrorFact,
-    EngineErrorFact,
     FanoutFact,
     FanoutState,
     HookKind,
     QuotaPauseFact,
     ResultActionKind,
-    WaitQuotaFact,
     decide_completion,
 )
+from .completion_facts import ExitContext, observe_exit, read_completion_facts
 from .engine_quarantine import EngineQuarantine
 from .fanout import FanoutError, parse_fanout_spec
 from .fanout_manager import FanOutManager
@@ -91,12 +79,14 @@ from .launch_gates import (
     run_gates,
 )
 from .models import DagConfig, Task, _RunningProcess
+from .orphans import _MAX_INTERRUPTED_RERUNS  # noqa: F401 — tests import from this module
+from .orphans import AdoptedTask, OrphanAdopter
+from .repair_turn import fallback_decision, prepare_repair_turn
 
 logger = logging.getLogger(__name__)
 
 init_redact_patterns(ghdag_redact_patterns_path())
 
-_MAX_INTERRUPTED_RERUNS = 1
 _STDERR_ARTIFACT_MAX_BYTES = 1_048_576
 
 _BASE_TASK_ENV_KEYS = frozenset({"PATH", "HOME", "LANG", "TMPDIR"})
@@ -105,51 +95,6 @@ _RESUME_ERROR_RE = re.compile(
     r"(resume|session|chat_id|not found|expired|invalid)",
     re.IGNORECASE,
 )
-
-@dataclass
-class _ExitContext:
-    was_cancelled: bool
-    was_timeout: bool
-    finished_at: float
-    returncode: int
-    stderr_text: str
-    stdout_data: bytes
-    stderr_bytes: bytes
-    task: Task
-    engine: str | None
-    model: str | None
-    started_at: float
-
-
-def _repair_turn_count(annotations: dict[str, str]) -> int:
-    raw = annotations.get("repair_turns")
-    if raw is None:
-        return 0
-    try:
-        return int(raw)
-    except ValueError:
-        return 0
-
-
-def _replace_stdin_order(command: str, order_path: str) -> str:
-    quoted = shlex.quote(order_path)
-    return _STDIN_REDIR_RE.sub(f"< {quoted}", command, count=1)
-
-
-def _repair_order_body(*, code: str, message: str, hint: str | None) -> str:
-    hint_line = f"hint: {hint}\n" if hint else ""
-    return (
-        "Your previous reply violated the ghdag result contract.\n\n"
-        f"code: {code}\n"
-        f"message: {message}\n"
-        f"{hint_line}\n"
-        "Reply again with only the corrected "
-        + "```"
-        + "ghdag"
-        + " block; "
-        "do not repeat the previous answer.\n"
-    )
-
 
 def _command_supports_streaming(engine: str | None, command: str) -> bool:
     """Whether the command has the flags required for stream output."""
@@ -360,16 +305,6 @@ def _stderr_payload_bytes(text: str) -> bytes:
     return tail
 
 
-@dataclass
-class AdoptedTask:
-    uuid: str
-    task: Task
-    pgid: int
-    started_at: float
-    interrupted_reruns: int = 0
-    node: str | None = None
-
-
 class TaskLauncher:
     """Manage subprocess launch and completion detection for DAG tasks."""
 
@@ -427,6 +362,16 @@ class TaskLauncher:
             monotonic_fn=self._monotonic_fn,
             audit_path=Path(config.audit_path or state_dir / "audit.jsonl"),
             timezone=config.timezone,
+        )
+        self._orphans = OrphanAdopter(
+            config=config,
+            process_host=self._process_host,
+            node_hosts=self._node_hosts,
+            adopted=self._adopted,
+            pending_reruns=self._pending_reruns,
+            quota_gate_holder=self._quota_gate_holder,
+            report_failure=self._call_on_task_failure,
+            cleanup_control_files=self._cleanup_control_files,
         )
 
     @property
@@ -764,7 +709,7 @@ class TaskLauncher:
 
     def _collect_process_exit(
         self, uuid: str, rt: _RunningProcess, cwd: str | None
-    ) -> _ExitContext | None:
+    ) -> ExitContext | None:
         """Tear down a finished process; return None to continue the outer loop."""
         was_cancelled = uuid in self._cancelled
         was_interrupted = uuid in self._interrupting
@@ -820,7 +765,7 @@ class TaskLauncher:
         if resume_fallback_relaunched or was_interrupted:
             return None
 
-        return _ExitContext(
+        return ExitContext(
             was_cancelled=was_cancelled,
             was_timeout=was_timeout,
             finished_at=finished_at,
@@ -834,173 +779,7 @@ class TaskLauncher:
             started_at=rt.started_at,
         )
 
-    def _observe_quota_from_output(
-        self,
-        engine: str | None,
-        adapter,
-        stdout_data: bytes,
-        stderr_bytes: bytes,
-    ) -> None:
-        if not isinstance(engine, str):
-            return
-        try:
-            windows = adapter.extract_quota_windows(stdout_data, stderr_bytes)
-            self._quota_gate.observe(
-                engine=engine,
-                windows=windows,
-                observed_at=datetime.now(timezone.utc),
-            )
-        except (OSError, ValueError) as exc:
-            logger.warning(
-                "quota usage observe failed for %s: %s",
-                engine,
-                exc,
-            )
-
-    @staticmethod
-    def _effective_cwd(cwd: str | None) -> str:
-        return os.path.realpath(cwd or os.getcwd())
-
-    def _read_completion_facts(
-        self,
-        uuid: str,
-        exit_ctx: _ExitContext,
-        cwd: str | None,
-    ) -> tuple[CompletionFacts, str | None]:
-        adapter = get_output_adapter(exit_ctx.engine)
-        self._observe_quota_from_output(
-            exit_ctx.engine, adapter, exit_ctx.stdout_data, exit_ctx.stderr_bytes
-        )
-
-        engine_error_fact: EngineErrorFact | None = None
-        err = adapter.extract_error(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
-        if err is not None:
-            engine_error_fact = EngineErrorFact(
-                kind=err.kind.value,
-                message=err.message,
-                retryable=err.retryable,
-                resume_at=err.resume_at,
-            )
-
-        effective_result_path: str | None = None
-        rejected = False
-        pipeline_status: str | None = None
-        wait_quota: WaitQuotaFact | None = None
-        reply_block_error: ContractErrorFact | None = None
-        result_empty = False
-        fanout: FanoutFact | None = None
-        failure_class: FailureClass | None = None
-        failure_output = ""
-        failure_class_reason: str | None = None
-
-        decided_early = (
-            exit_ctx.was_cancelled
-            or exit_ctx.was_timeout
-            or engine_error_fact is not None
-        )
-        if not decided_early and exit_ctx.returncode == 0:
-            session_id = adapter.extract_session_id(
-                exit_ctx.stdout_data, exit_ctx.stderr_bytes
-            )
-            if session_id and isinstance(exit_ctx.engine, str):
-                self._session_store.record(
-                    uuid,
-                    exit_ctx.engine,
-                    session_id,
-                    cwd=self._effective_cwd(cwd),
-                )
-            transformed = adapter.extract_result_text(
-                exit_ctx.stdout_data, exit_ctx.stderr_bytes
-            )
-            task = exit_ctx.task
-            if task.result_path is not None:
-                rp = Path(task.result_path)
-                policy = task.result_finalize or "preserve_nonempty"
-                if policy == "stdout_only" or not (rp.exists() and rp.stat().st_size > 0):
-                    rp.write_bytes(transformed)
-                effective_result_path = task.result_path
-            else:
-                effective_result_path = _extract_tee_target(task.command)
-
-            if effective_result_path and self._hooks.check_rejected(effective_result_path):
-                rejected = True
-            elif effective_result_path:
-                pipeline_status = self._hooks.check_pipeline_status(effective_result_path)
-                if pipeline_status == PIPELINE_WAIT_QUOTA:
-                    known = frozenset(list_engines())
-                    parsed = parse_wait_quota_result_path(
-                        effective_result_path,
-                        known_engines=known,
-                    )
-                    if isinstance(parsed, WaitQuotaParseError):
-                        wait_quota = WaitQuotaFact(invalid_reason=parsed.reason)
-                    else:
-                        wait_quota = WaitQuotaFact(
-                            engines=tuple(parsed.engines),
-                            after=parsed.after,
-                        )
-                elif pipeline_status == PIPELINE_REPLY_BLOCK_FAILED:
-                    block_err = self._reply_block_error_from_result(effective_result_path)
-                    if block_err is not None:
-                        reply_block_error = ContractErrorFact(
-                            block_err.code,
-                            block_err.message,
-                            block_err.hint,
-                        )
-                elif pipeline_status and pipeline_status.endswith("_FAILED"):
-                    pass
-                elif (
-                    os.path.exists(effective_result_path)
-                    and os.path.getsize(effective_result_path) == 0
-                ):
-                    result_empty = True
-                else:
-                    try:
-                        fanout_spec = parse_fanout_spec(effective_result_path)
-                    except FanoutError as exc:
-                        fanout = FanoutFact(
-                            state=FanoutState.PARSE_FAILED,
-                            error=ContractErrorFact(exc.code, exc.message, exc.hint),
-                        )
-                    else:
-                        if fanout_spec:
-                            fanout = FanoutFact(state=FanoutState.PRESENT)
-                        else:
-                            fanout = FanoutFact(state=FanoutState.NONE)
-        elif not decided_early:
-            failure_class = adapter.classify_failure(
-                exit_ctx.returncode,
-                exit_ctx.stdout_data,
-                exit_ctx.stderr_bytes,
-            )
-            if failure_class == FailureClass.INTERACTIVE_PROMPT:
-                full_question = adapter.extract_result_text(
-                    exit_ctx.stdout_data, exit_ctx.stderr_bytes
-                ).decode("utf-8", errors="replace")
-                failure_output = full_question
-                failure_class_reason = last_nonempty_line(full_question) or None
-
-        facts = CompletionFacts(
-            returncode=exit_ctx.returncode,
-            cancelled=exit_ctx.was_cancelled,
-            timed_out=exit_ctx.was_timeout,
-            retry=exit_ctx.task.retry,
-            engine=exit_ctx.engine if isinstance(exit_ctx.engine, str) else None,
-            stderr_text=exit_ctx.stderr_text,
-            engine_error=engine_error_fact,
-            failure_class=failure_class,
-            failure_output=failure_output,
-            failure_class_reason=failure_class_reason,
-            rejected=rejected,
-            pipeline_status=pipeline_status,
-            wait_quota=wait_quota,
-            reply_block_error=reply_block_error,
-            result_empty=result_empty,
-            fanout=fanout,
-        )
-        return facts, effective_result_path
-
-    def _usage_from_output(self, exit_ctx: _ExitContext):
+    def _usage_from_output(self, exit_ctx: ExitContext):
         adapter = get_output_adapter(exit_ctx.engine)
         usage = adapter.extract_token_usage(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
         if usage is None:
@@ -1015,7 +794,7 @@ class TaskLauncher:
     def _build_completion_metrics(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         decision: CompletionDecision,
         *,
         token_count,
@@ -1090,39 +869,10 @@ class TaskLauncher:
                     decision.engine_error_summary, encoding="utf-8"
                 )
 
-    def _resolve_completion_repair(
-        self,
-        uuid: str,
-        exit_ctx: _ExitContext,
-        decision: CompletionDecision,
-        *,
-        effective_result_path: str | None,
-        cwd: str | None,
-    ) -> tuple[CompletionDecision, bool]:
-        if decision.repair is None:
-            return decision, False
-        rep = decision.repair
-        if self._try_contract_repair_turn(
-            uuid,
-            exit_ctx.task,
-            exit_ctx.engine if isinstance(exit_ctx.engine, str) else None,
-            code=rep.code,
-            message=rep.message,
-            hint=rep.hint,
-            result_path=effective_result_path,
-            cwd=cwd,
-        ):
-            return decision, True
-        assert decision.fallback is not None
-        resolved = decision.fallback
-        if resolved.failure_class == FailureClass.FANOUT_PARSE_FAILED:
-            logger.warning("FanOut error for [%s]: %s", uuid, rep.message)
-        return resolved, False
-
     def _apply_completion_state(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         decision: CompletionDecision,
         effective_result_path: str | None,
     ) -> None:
@@ -1210,7 +960,7 @@ class TaskLauncher:
     def _dispatch_completion_hook(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         decision: CompletionDecision,
         metrics: TaskMetrics | None,
     ) -> None:
@@ -1252,7 +1002,7 @@ class TaskLauncher:
     def _apply_completion_circuit(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         decision: CompletionDecision,
     ) -> None:
         if decision.circuit == CircuitAction.RECORD_FAILURE:
@@ -1278,7 +1028,7 @@ class TaskLauncher:
     def _spawn_completion_fanout(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         facts: CompletionFacts,
         decision: CompletionDecision,
         metrics: TaskMetrics | None,
@@ -1332,7 +1082,7 @@ class TaskLauncher:
     def _apply_completion_decision(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         facts: CompletionFacts,
         decision: CompletionDecision,
         *,
@@ -1344,12 +1094,32 @@ class TaskLauncher:
         cache_creation_tokens,
     ) -> bool:
         """Apply one decision. Return True when a repair turn relaunched the task."""
-        decision, repair_relaunched = self._resolve_completion_repair(
-            uuid, exit_ctx, decision,
-            effective_result_path=effective_result_path, cwd=cwd,
-        )
-        if repair_relaunched:
-            return True
+        if decision.repair is not None:
+            engine = (
+                exit_ctx.engine if isinstance(exit_ctx.engine, str) else None
+            )
+            command = prepare_repair_turn(
+                uuid,
+                exit_ctx.task,
+                engine,
+                decision.repair,
+                result_path=effective_result_path,
+                config=self._config,
+                session_store=self._session_store,
+                quota_gate=self._quota_gate,
+            )
+            if command is not None:
+                if self._relaunch_running_task(
+                    uuid, exit_ctx.task, engine, command, cwd
+                ):
+                    return True
+                try:
+                    self._quota_gate.finish_run(task_uuid=uuid)
+                except ValueError:
+                    logger.exception(
+                        "Failed to update running registry for [%s]", uuid
+                    )
+            decision = fallback_decision(uuid, decision)
         self._apply_completion_state(uuid, exit_ctx, decision, effective_result_path)
         metrics = self._build_completion_metrics(
             uuid,
@@ -1389,12 +1159,19 @@ class TaskLauncher:
     def _handle_completed_process(
         self,
         uuid: str,
-        exit_ctx: _ExitContext,
+        exit_ctx: ExitContext,
         cwd: str | None,
     ) -> bool:
         """Read facts, decide, and apply. Return True to continue the outer loop."""
-        facts, effective_result_path = self._read_completion_facts(
-            uuid, exit_ctx, cwd
+        observe_exit(
+            uuid,
+            exit_ctx,
+            quota_gate=self._quota_gate,
+            session_store=self._session_store,
+            cwd=cwd,
+        )
+        facts, effective_result_path = read_completion_facts(
+            exit_ctx, hooks=self._hooks
         )
         # Shell failure output is written only on the plain non-zero exit path.
         adapter = get_output_adapter(exit_ctx.engine)
@@ -1450,20 +1227,7 @@ class TaskLauncher:
 
     def check_completions(self) -> None:
         """Inspect running processes and process any that have finished."""
-        for uuid in list(self._adopted):
-            at = self._adopted[uuid]
-            if not self._process_host.group_exists(at.pgid):
-                del self._adopted[uuid]
-                if at.task.annotations.get("_exclusive") == "true":
-                    self._finish_orphan(uuid, at.task, at.started_at)
-                else:
-                    self._rerun_or_orphan(
-                        uuid,
-                        at.task,
-                        at.started_at,
-                        at.interrupted_reruns,
-                        self._running_path(uuid),
-                    )
+        self._orphans.reap()
 
         cwd = str(self._config.cwd) if self._config.cwd else None
         for uuid in list(self._running):
@@ -1726,109 +1490,6 @@ class TaskLauncher:
     def _queue_audit_path(self) -> Path:
         return Path(self._config.audit_path or self._state_dir() / "audit.jsonl")
 
-    def _engine_supports_repair_resume(self, engine: str | None) -> bool:
-        if not isinstance(engine, str):
-            return False
-        spec = ENGINE_SPECS.get(engine)
-        return spec is not None and spec.resume_style is not None
-
-    def _reply_block_error_from_result(self, result_path: str | None) -> ReplyBlockError | None:
-        if not result_path:
-            return None
-        try:
-            content = Path(result_path).read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return None
-        try:
-            parse_reply_block(content)
-        except ReplyBlockError as exc:
-            return exc
-        return None
-
-    def _try_contract_repair_turn(
-        self,
-        uuid: str,
-        task: Task,
-        engine: str | None,
-        *,
-        code: str,
-        message: str,
-        hint: str | None,
-        result_path: str | None,
-        cwd: str | None,
-    ) -> bool:
-        if self._config.max_repair_turns <= 0:
-            return False
-        if _repair_turn_count(task.annotations) >= self._config.max_repair_turns:
-            return False
-        if not self._engine_supports_repair_resume(engine):
-            return False
-        resolved = self._session_store.lookup(uuid)
-        if resolved is None:
-            return False
-
-        engine_name = engine or resolved.engine
-        decision = self._quota_gate.begin_run(task_uuid=uuid, engine=engine_name)
-        if not decision.allowed:
-            logger.info(
-                "Repair turn skipped by quota gate: uuid=%s engine=%s reason=%s",
-                uuid,
-                engine_name,
-                decision.reason,
-            )
-            return False
-
-        turn = _repair_turn_count(task.annotations) + 1
-        base_command = task.annotations.get("_command_without_resume") or task.command
-        ts = file_ts(self._config.timezone)
-        queue_dir = self._state_dir()
-        order_name = f"{ts}-{engine_name}-order-{uuid}-repair{turn}.md"
-        order_path = queue_dir / order_name
-        order_path.write_text(
-            _repair_order_body(code=code, message=message, hint=hint),
-            encoding="utf-8",
-        )
-        relaunch_command = _replace_stdin_order(base_command, str(order_path))
-        spec = ENGINE_SPECS.get(engine_name)
-        if spec is not None:
-            relaunch_command = inject_resume(
-                spec, relaunch_command, resolved.session_id
-            )
-        if "_command_without_resume" not in task.annotations:
-            task.annotations["_command_without_resume"] = task.command
-
-        if result_path:
-            rp = Path(result_path)
-            if rp.exists():
-                archive = rp.with_name(f"{rp.name}.repair{turn}.md")
-                try:
-                    rp.replace(archive)
-                except OSError:
-                    logger.warning(
-                        "Failed to archive result for repair turn [%s]", uuid, exc_info=True
-                    )
-
-        task.annotations["repair_turns"] = str(turn)
-        task.command = relaunch_command
-        write_repair_turn_audit(
-            self._queue_audit_path(),
-            uuid=uuid,
-            engine=engine_name,
-            turn=turn,
-            code=code,
-            message=message,
-            hint=hint,
-            correlation_id=task.idempotency_key,
-            tz_name=self._config.timezone,
-        )
-        if not self._relaunch_running_task(uuid, task, engine, relaunch_command, cwd):
-            try:
-                self._quota_gate.finish_run(task_uuid=uuid)
-            except ValueError:
-                logger.exception("Failed to update running registry for [%s]", uuid)
-            return False
-        return True
-
     def _relaunch_running_task(
         self,
         uuid: str,
@@ -1875,190 +1536,5 @@ class TaskLauncher:
                 )
 
     def adopt_orphans(self, tasks: dict[str, Task]) -> list[str]:
-        """Read jobs/running/*.json and adopt or immediately close orphaned tasks.
-
-        Returns the list of uuids that were registered as adopted (still alive).
-        """
-        running_dir = self._state_dir() / "running"
-        if not running_dir.is_dir():
-            return []
-        adopted_uuids: list[str] = []
-        for path in running_dir.glob("*.json"):
-            uuid = path.stem
-            if uuid not in tasks:
-                logger.warning("adopt_orphans: unknown uuid %s in running file — skipping", uuid)
-                continue
-            task = tasks[uuid]
-            pgid: int | None = None
-            started_at: float = time.time()
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                raw_pgid = data.get("pgid")
-                if not isinstance(raw_pgid, int):
-                    raise ValueError(f"pgid is not int: {raw_pgid!r}")
-                pgid = raw_pgid
-                raw_started = data.get("started_at")
-                if raw_started:
-                    try:
-                        started_at = datetime.fromisoformat(raw_started).timestamp()
-                    except (ValueError, TypeError):
-                        pass
-            except Exception:
-                logger.warning(
-                    "adopt_orphans: corrupt running file for %s — treating as dead", uuid
-                )
-                self._finish_orphan(uuid, task, started_at)
-                continue
-            interrupted_at = data.get("interrupted_at") if isinstance(data, dict) else None
-            interrupted_reruns_val = (
-                data.get("interrupted_reruns", 0) if isinstance(data, dict) else 0
-            )
-            raw_node = data.get("node") if isinstance(data, dict) else None
-            node_name = raw_node if isinstance(raw_node, str) else None
-            if interrupted_at is not None and task.annotations.get("_exclusive") == "true":
-                if self._process_host.group_exists(pgid):
-                    self._adopted[uuid] = AdoptedTask(
-                        uuid=uuid,
-                        task=task,
-                        pgid=pgid,
-                        started_at=started_at,
-                        node=node_name,
-                    )
-                    adopted_uuids.append(uuid)
-                    logger.info(
-                        "adopt_orphans: adopted live exclusive task %s (pgid=%s)",
-                        uuid,
-                        pgid,
-                    )
-                else:
-                    self._finish_orphan(
-                        uuid,
-                        task,
-                        started_at,
-                        detail="exclusive task is not rerun after interruption",
-                    )
-                continue
-            if interrupted_at is not None:
-                if self._process_host.group_exists(pgid):
-                    logger.info(
-                        "adopt_orphans: interrupted task %s still alive (pgid=%s) — killing",
-                        uuid, pgid,
-                    )
-                    if node_name is not None:
-                        remote_host = self._node_hosts.get(node_name)
-                        if remote_host is not None:
-                            remote_host.signal_remote(uuid, signal.SIGTERM)
-                        else:
-                            logger.warning(
-                                "adopt_orphans: task %s ran on unknown node %s — "
-                                "stopping local ssh only",
-                                uuid,
-                                node_name,
-                            )
-                    self._process_host.terminate_group(pgid)
-                    deadline = time.monotonic() + self._config.kill_grace
-                    while time.monotonic() < deadline and self._process_host.group_exists(pgid):
-                        time.sleep(0.05)
-                    if self._process_host.group_exists(pgid):
-                        self._process_host.kill_group(pgid)
-
-                self._rerun_or_orphan(
-                    uuid, task, started_at, interrupted_reruns_val, path,
-                )
-            elif self._process_host.group_exists(pgid):
-                self._adopted[uuid] = AdoptedTask(
-                    uuid=uuid,
-                    task=task,
-                    pgid=pgid,
-                    started_at=started_at,
-                    interrupted_reruns=interrupted_reruns_val,
-                    node=node_name,
-                )
-                adopted_uuids.append(uuid)
-                logger.info("adopt_orphans: adopted live task %s (pgid=%s)", uuid, pgid)
-            elif task.annotations.get("_exclusive") == "true":
-                logger.info(
-                    "adopt_orphans: task %s already dead (pgid=%s) — closing as orphan",
-                    uuid, pgid,
-                )
-                self._finish_orphan(uuid, task, started_at)
-            else:
-                self._rerun_or_orphan(
-                    uuid, task, started_at, interrupted_reruns_val, path,
-                )
-        return adopted_uuids
-
-    def _rerun_or_orphan(
-        self,
-        uuid: str,
-        task: Task,
-        started_at: float,
-        reruns: int,
-        running_path: Path,
-    ) -> bool:
-        """Queue one interrupted rerun, or close as orphan when the limit is reached."""
-        if reruns < _MAX_INTERRUPTED_RERUNS:
-            self._pending_reruns[uuid] = reruns + 1
-            running_path.unlink(missing_ok=True)
-            try:
-                self._quota_gate.finish_run(task_uuid=uuid)
-            except ValueError:
-                pass
-            logger.info(
-                "adopt_orphans: interrupted task %s queued for rerun "
-                "(interrupted_reruns=%d)",
-                uuid,
-                reruns,
-            )
-            return True
-        logger.warning(
-            "adopt_orphans: interrupted task %s reached rerun limit — orphaning",
-            uuid,
-        )
-        self._finish_orphan(
-            uuid,
-            task,
-            started_at,
-            detail="interrupted rerun limit reached",
-        )
-        return False
-
-    def _finish_orphan(
-        self, uuid: str, task: Task, started_at: float, detail: str | None = None,
-    ) -> None:
-        """Close an orphaned task with ORPHANED_ON_RESTART done marker."""
-        finished_at = time.time()
-        if task.result_path is not None:
-            message = (
-                f"ORPHANED_ON_RESTART: {detail}"
-                if detail is not None
-                else "ORPHANED_ON_RESTART: runner restarted while task was running; "
-                "exit code and stdout are unavailable"
-            )
-            try:
-                Path(task.result_path).write_text(message, encoding="utf-8")
-            except OSError:
-                logger.warning("Failed to write orphan result for [%s]", uuid, exc_info=True)
-        state_mark_done(self._config.exec_done_dir, uuid, DONE_ORPHANED_ON_RESTART)
-        metrics = TaskMetrics(
-            uuid=uuid,
-            engine=task.engine,
-            model=task.model,
-            wall_time_sec=round(finished_at - started_at, 3),
-            token_count=None,
-            status="failure",
-            started_at=started_at,
-            finished_at=finished_at,
-            correlation_id=task.idempotency_key,
-            failure_class=FailureClass.UNKNOWN_FAILURE,
-            request_id=_task_request_id(task),
-            cost_usd=None,
-            cache_read_tokens=None,
-            cache_creation_tokens=None,
-        )
-        self._call_on_task_failure(uuid, task, -1, "orphaned_on_restart", metrics)
-        self._cleanup_control_files(uuid)
-        try:
-            self._quota_gate.finish_run(task_uuid=uuid)
-        except ValueError:
-            logger.exception("Failed to update running registry for orphan [%s]", uuid)
+        """Read jobs/running/*.json and adopt or immediately close orphaned tasks."""
+        return self._orphans.adopt(tasks)
