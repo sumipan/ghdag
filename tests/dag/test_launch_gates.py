@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag.engine_quarantine import EngineQuarantine
@@ -235,7 +237,11 @@ def test_route_head_engine_parses_json_route() -> None:
     assert route_head_engine(task) == "claude"
 
 
-def test_apply_resume_respects_workspace_binding(tmp_path: Path, monkeypatch) -> None:
+def test_apply_resume_respects_workspace_binding(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
     import sys
     import types
 
@@ -297,6 +303,15 @@ def test_apply_resume_respects_workspace_binding(tmp_path: Path, monkeypatch) ->
         )
     )
 
+    def unregister_engine() -> None:
+        ENGINE_SPECS.pop(resume_engine, None)
+        from ghdag.llm import engines as engines_mod
+
+        engines_mod.ENGINE_DEFAULTS.pop(resume_engine, None)
+        engines_mod._ENGINE_MODELS = None
+
+    request.addfinalizer(unregister_engine)
+
     parent = tmp_path / "p"
     child = tmp_path / "c"
     parent.mkdir()
@@ -333,5 +348,3 @@ def test_apply_resume_respects_workspace_binding(tmp_path: Path, monkeypatch) ->
         effective_cwd=str(child),
     )
     assert "resumed_session_id" not in task2.annotations
-
-    ENGINE_SPECS.pop(resume_engine, None)
