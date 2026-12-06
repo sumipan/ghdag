@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.161.2 - 2026-12-06
+
+### Fixed
+
+- github: fall back to Actions runs when check-runs returns 403
+
 ## 0.161.0 - 2026-12-05
 
 ### Added
