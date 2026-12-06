@@ -11,10 +11,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ghdag.core import engine_spec
+from ghdag.core.vocabulary import DONE_UNKNOWN_FAILURE
 from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.engine import DagEngine
+from ghdag.dag.launch_gates import GateVerdict, LaunchPlan
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher, _stderr_payload_bytes
+from ghdag.io.done import read_done_content
 from ghdag.quota import AdmissionDecision, QuotaGate
 
 
@@ -127,6 +130,63 @@ def test_quota_deferred_log_is_emitted_once_for_same_reason(
 
 
 
+
+
+class _PolicyWaitGate:
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        return GateVerdict(
+            "wait",
+            reason="blocked by policy",
+            log_level=logging.WARNING,
+        )
+
+
+def test_gate_verdict_log_level_drives_wait_logging(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Refs sumipan/ghdag#8977 AC4."""
+    launcher = _make_launcher(tmp_path)
+    launcher._gates = [_PolicyWaitGate()]
+    task = Task(uuid="policy-wait", command="echo ok", engine="shell")
+    with caplog.at_level(logging.WARNING, logger="ghdag.dag.task_launcher"):
+        assert launcher.launch("policy-wait", task) is False
+        assert launcher.launch("policy-wait", task) is False
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].message == "blocked by policy"
+
+
+class _SyntheticFailGate:
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        return GateVerdict(
+            "fail",
+            done_code=DONE_UNKNOWN_FAILURE,
+            failure_message="synthetic launch failure",
+        )
+
+
+def test_gate_verdict_failure_message_drives_failure_reporting(
+    tmp_path: Path,
+) -> None:
+    """Refs sumipan/ghdag#8977 AC5."""
+    launcher = _make_launcher(tmp_path)
+    launcher._gates = [_SyntheticFailGate()]
+    done = tmp_path / "jobs" / "done"
+    result_path = tmp_path / "jobs" / "result.md"
+    task = Task(
+        uuid="synthetic-fail",
+        command="echo fail",
+        result_path=str(result_path),
+    )
+    assert launcher.launch("synthetic-fail", task) is False
+    assert result_path.read_text(encoding="utf-8") == (
+        "ghdag: synthetic launch failure\n"
+    )
+    assert read_done_content(done, "synthetic-fail") == DONE_UNKNOWN_FAILURE
+    launcher._hooks.on_task_failure.assert_called_once()
+    args = launcher._hooks.on_task_failure.call_args[0]
+    assert args[2] == -1
+    assert args[3] == "synthetic launch failure"
 
 
 # --- Failure stderr artifacts ---
