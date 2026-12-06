@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import tempfile
 from collections.abc import Sequence
@@ -14,7 +13,6 @@ from ghdag.core.command import build_llm_cmd
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm.adapters import get_output_adapter
-from ghdag.llm.adapters.agy_stream import agy_quota_windows
 from ghdag.llm.engines import validate_engine_model
 
 PROBE_PROMPT = "Reply with OK only."
@@ -23,10 +21,6 @@ PROBE_DEFAULT_MODELS: dict[str, str] = {
     "agy": "gemini-4-hydrogen-medium",
     "claude": "claude-haiku-4-5-20251001",
 }
-
-
-def agy_usage_argv() -> list[str]:
-    return ["agy", "-p=/usage", "--output-format", "json"]
 
 
 class QuotaProbeUnsupportedError(GhdagError):
@@ -67,8 +61,10 @@ def probe_quota_windows(
     resolved_model = model if model is not None else PROBE_DEFAULT_MODELS[engine]
     resolved_model = validate_engine_model(engine, resolved_model)
 
-    if engine == "agy":
-        argv = agy_usage_argv()
+    adapter = get_output_adapter(engine)
+    usage_probe = getattr(adapter, "usage_probe_argv", None)
+    if usage_probe is not None:
+        argv = usage_probe()
         run_input: str | None = None
     else:
         permission = Permission(
@@ -113,15 +109,10 @@ def probe_quota_windows(
                 stderr=f"probe timed out after {timeout} seconds",
             )
 
-    if engine == "agy":
-        try:
-            payload = json.loads(completed.stdout)
-        except json.JSONDecodeError:
-            windows: tuple = ()
-        else:
-            windows = agy_quota_windows(payload, resolved_model)
+    quota_from_usage = getattr(adapter, "quota_windows_from_usage", None)
+    if quota_from_usage is not None:
+        windows = quota_from_usage(completed.stdout, resolved_model)
     else:
-        adapter = get_output_adapter(engine)
         windows = adapter.extract_quota_windows(
             completed.stdout.encode("utf-8"),
             completed.stderr.encode("utf-8"),
@@ -140,7 +131,6 @@ __all__ = [
     "PROBE_PROMPT",
     "QuotaProbeResult",
     "QuotaProbeUnsupportedError",
-    "agy_usage_argv",
     "exhausted_resume_at",
     "probe_quota_windows",
 ]

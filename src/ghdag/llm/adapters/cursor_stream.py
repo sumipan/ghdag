@@ -247,6 +247,14 @@ class CursorStreamAdapter:
         """Return whether this event line is the final result (vs. a progress event)."""
         return isinstance(event, dict) and event.get("type") == "result"
 
+    def reconstruct_stream_text(self, stdout: bytes) -> str | None:
+        return reconstruct_assistant_turns(stdout)
+
+    def command_streams(self, command: str) -> bool:
+        tokens = command.split()
+        has_print = "-p" in tokens or "--print" in tokens
+        return has_print and "stream-json" in command
+
 
 def _classify_stderr(stderr: bytes) -> EngineError | None:
     """Find a RetriableError line at the tail of stderr and convert it to EngineError."""

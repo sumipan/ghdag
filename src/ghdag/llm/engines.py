@@ -203,11 +203,6 @@ _UNSUPPORTED_PERMISSION_ATTRS: dict[str, set[str]] = {
     "codex": {"permission_mode", "output_format"},
 }
 
-# CODEX_HOME for codex isolation via call() (does not read the user's ~/.codex).
-# Injected only when GHDAG_ENGINE_ISOLATION=1 and auth.json exists.
-_CODEX_DAG_HOME = "/var/tmp/ghdag-dag-codex/"
-
-
 def _resolve_isolation(isolation: bool | None) -> bool:
     """Resolve from the explicit isolation value, else from the GHDAG_ENGINE_ISOLATION env var."""
     if isolation is not None:
@@ -338,6 +333,11 @@ class _SubprocessRun:
     session_id: str | None = None
 
 
+def _stream_format_for_engine(engine: str) -> str:
+    spec = ENGINE_SPECS.get(engine)
+    return spec.stream_format if spec is not None else "stream-json"
+
+
 def _normalize_subprocess_output(
     run: _SubprocessRun,
     *,
@@ -347,12 +347,13 @@ def _normalize_subprocess_output(
     """Apply stream / JSON normalization in place on a successful run."""
     if run.returncode != 0:
         return
-    if permission.stream and engine != "codex":
+    stream_fmt = _stream_format_for_engine(engine)
+    if permission.stream and stream_fmt == "stream-json":
         run.raw_stdout = run.stdout
-        if engine == "cursor":
-            from ghdag.llm.adapters.cursor_stream import reconstruct_assistant_turns
-
-            reconstructed = reconstruct_assistant_turns(run.stdout.encode("utf-8"))
+        adapter = get_output_adapter(engine)
+        reconstruct = getattr(adapter, "reconstruct_stream_text", None)
+        if reconstruct is not None:
+            reconstructed = reconstruct(run.stdout.encode("utf-8"))
             if reconstructed:
                 run.stdout = reconstructed
             else:
@@ -360,10 +361,11 @@ def _normalize_subprocess_output(
         else:
             run.stdout = extract_stream_result(run.stdout)
     if permission.output_format == "json":
-        stream_preprocessed = permission.stream and engine != "codex"
+        stream_preprocessed = permission.stream and stream_fmt == "stream-json"
+        spec = ENGINE_SPECS.get(engine)
         if stream_preprocessed:
             body = run.stdout
-        elif engine in ("claude", "cursor"):
+        elif spec is not None and spec.json_body_from_adapter:
             adapter = get_output_adapter(engine)
             body = adapter.extract_result_text(
                 run.stdout.encode("utf-8"),
@@ -688,20 +690,24 @@ def _call_once(
         "timeout": timeout,
         "cwd": cwd,
     }
-    # codex: start with an empty CODEX_HOME only when isolation=True and auth.json exists
-    if engine == "codex" and resolved_isolation:
-        auth_path = Path(_CODEX_DAG_HOME) / "auth.json"
+    if (
+        spec is not None
+        and resolved_isolation
+        and spec.isolation_home is not None
+    ):
+        env_name, home_dir = spec.isolation_home
+        auth_path = Path(home_dir) / "auth.json"
         if auth_path.exists():
-            Path(_CODEX_DAG_HOME).mkdir(parents=True, exist_ok=True)
-            run_kwargs["env"] = {**os.environ, "CODEX_HOME": _CODEX_DAG_HOME}
+            Path(home_dir).mkdir(parents=True, exist_ok=True)
+            run_kwargs["env"] = {**os.environ, env_name: home_dir}
         else:
             print(
-                "warning: codex isolation skipped "
+                f"warning: {engine} isolation skipped "
                 f"(auth.json missing at {auth_path})",
                 file=sys.stderr,
             )
     try:
-        if engine == "cursor" and stall_guard_enabled():
+        if spec is not None and spec.stall_guard and stall_guard_enabled():
             result = _run_with_stall_guard(cmd, run_kwargs)
         else:
             result = subprocess.run(cmd, **run_kwargs)

@@ -5,9 +5,9 @@ from __future__ import annotations
 import shlex
 
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec
-from ghdag.core.parsers import parse_token_count, parse_token_usage_json
+from ghdag.core.parsers import parse_token_usage_json
 
-__all__ = ["parse_engine_model", "parse_token_usage_json", "parse_token_count"]
+__all__ = ["parse_engine_model", "parse_token_usage_json"]
 
 
 def parse_engine_model(command: str) -> tuple[str | None, str | None]:

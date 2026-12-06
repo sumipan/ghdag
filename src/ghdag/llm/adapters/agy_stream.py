@@ -261,3 +261,13 @@ class AgyStreamAdapter:
 
     def is_terminal_result_event(self, event: dict[str, Any]) -> bool:
         return event.get("event") == "result"
+
+    def usage_probe_argv(self) -> list[str]:
+        return ["agy", "-p=/usage", "--output-format", "json"]
+
+    def quota_windows_from_usage(self, stdout: str, model: str) -> tuple[QuotaWindow, ...]:
+        try:
+            payload = json.loads(stdout)
+        except json.JSONDecodeError:
+            return ()
+        return agy_quota_windows(payload, model)

@@ -102,8 +102,6 @@ _RESUME_ERROR_RE = re.compile(
     re.IGNORECASE,
 )
 
-_REPAIR_RESUME_ENGINES = frozenset({"agy", "claude", "cursor", "codex"})
-
 _PRELAUNCH_PROBE_TTL_SEC = 300
 _PRELAUNCH_PROBE_TIMEOUT_SEC = 30
 
@@ -153,26 +151,27 @@ def _repair_order_body(*, code: str, message: str, hint: str | None) -> str:
     )
 
 
-_STREAM_EVENT_ENGINES = frozenset({"claude", "cursor", "codex"})
-
-
 def _command_supports_streaming(engine: str | None, command: str) -> bool:
     """Whether the command has the flags required for stream output."""
-    if engine == "claude":
-        # DAG default is always stream-json; check engine only for backward compatibility (#2966).
-        return True
-    tokens = command.split()
-    if engine == "cursor":
-        has_print = "-p" in tokens or "--print" in tokens
-        return has_print and "stream-json" in command
-    if engine == "codex":
-        return "--json" in tokens
-    return False
+    from ghdag.llm.adapters import get_output_adapter
+
+    if not isinstance(engine, str):
+        return False
+    adapter = get_output_adapter(engine)
+    command_streams = getattr(adapter, "command_streams", None)
+    if command_streams is None:
+        return False
+    return bool(command_streams(command))
 
 
 def _engine_emits_stream_events(engine: str | None) -> bool:
     """Whether the engine can append per-line events to jobs/events on the DAG path."""
-    return engine in _STREAM_EVENT_ENGINES
+    from ghdag.llm.adapters import get_output_adapter
+
+    if not isinstance(engine, str):
+        return False
+    adapter = get_output_adapter(engine)
+    return getattr(adapter, "command_streams", None) is not None
 
 
 def _should_use_line_reader(engine: str | None, command: str, annotations: dict) -> bool:
@@ -486,9 +485,11 @@ class TaskLauncher:
         t_stderr = threading.Thread(target=_stderr_reader, args=(proc, stderr_buf), daemon=True)
         t_stderr.start()
         stall_tracker: StallTracker | None = None
+        spec = ENGINE_SPECS.get(engine) if isinstance(engine, str) else None
         if (
             host is None
-            and engine == "cursor"
+            and spec is not None
+            and spec.stall_guard
             and stall_guard_enabled()
             and isinstance(proc.pid, int)
         ):
@@ -1972,7 +1973,10 @@ class TaskLauncher:
         return Path(self._config.audit_path or self._state_dir() / "audit.jsonl")
 
     def _engine_supports_repair_resume(self, engine: str | None) -> bool:
-        return isinstance(engine, str) and engine in _REPAIR_RESUME_ENGINES
+        if not isinstance(engine, str):
+            return False
+        spec = ENGINE_SPECS.get(engine)
+        return spec is not None and spec.resume_style is not None
 
     def _reply_block_error_from_result(self, result_path: str | None) -> ReplyBlockError | None:
         if not result_path:
