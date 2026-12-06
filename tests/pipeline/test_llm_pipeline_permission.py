@@ -30,19 +30,10 @@ class TestStepConfigPermission:
             api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
         assert exc_info.value.code == "STEP_PERMISSION_UNKNOWN"
 
-    def test_invalid_safe_default_permission_raises_value_error(self, monkeypatch):
-        """AC6: invalid GHDAG_SAFE_DEFAULT_PERMISSION raises ValueError."""
-        monkeypatch.setenv("GHDAG_SAFE_DEFAULT_PERMISSION", "invalid_preset")
-        api, _, _ = _make_api()
-        steps = [StepConfig(template="brushup", model="claude-opus-4-6", permission=None)]
-        with pytest.raises(ValueError, match="GHDAG_SAFE_DEFAULT_PERMISSION"):
-            api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
-
-    def test_shell_engine_command_unchanged_when_safe_default_env_set(self, monkeypatch):
-        """AC7: shell engine is unaffected by the safe-default env."""
+    def test_shell_engine_command_unchanged_when_permission_unspecified(self):
+        """AC7: shell engine is unaffected when permission is omitted."""
         import json as _json
 
-        monkeypatch.setenv("GHDAG_SAFE_DEFAULT_PERMISSION", "text_only")
         api, _, _ = _make_api()
         steps = [StepConfig(template="cp1-gate", model="bash", engine="shell", permission=None)]
         exec_lines = api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
@@ -85,16 +76,15 @@ class TestStepConfigPermission:
         disallowed_idx = cmd.index("--disallowed-tools")
         assert cmd[disallowed_idx + 1] == "WebFetch"
 
-    def test_step_permission_value_skips_safe_default_annotation(self, monkeypatch):
+    def test_step_permission_value_skips_safe_default_annotation(self):
         """Issue #7332 AC2: Permission value does not trigger safe-default annotations."""
         import json as _json
 
         from ghdag.core.capabilities import Permission
 
-        monkeypatch.setenv("GHDAG_SAFE_DEFAULT_PERMISSION", "web_research")
         api, _, _ = _make_api()
         perm = Permission(
-            allowed_tools=("Read", "Bash(ls:*)"),
+            allowed_tools=("Read",),
             disallowed_tools=("WebFetch",),
         )
         steps = [
@@ -121,5 +111,36 @@ class TestStepConfigPermission:
 
 
 # ---------------------------------------------------------------------------
-# S0-2 (#1295): default permission audit annotations (AC1–AC3, AC7)
+# Issue #8973: fixed text_only default (env override removed)
 # ---------------------------------------------------------------------------
+
+class TestDefaultPermissionFixed:
+
+    def test_unspecified_permission_applies_text_only_and_annotations(self):
+        """Issue #8973: omitted permission → text_only command and safe-default annotations."""
+        import json as _json
+
+        api, _, _ = _make_api()
+        steps = [StepConfig(template="brushup", model="claude-sonnet-4-6", permission=None)]
+        exec_lines = api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+
+        record = _json.loads(exec_lines[0])
+        assert "--dangerously-skip-permissions" not in record["command"]
+        annotations = record["annotations"]
+        assert annotations["safe_default_applied"] is True
+        assert annotations["safe_default_preset"] == "text_only"
+
+    def test_legacy_env_override_does_not_change_default_permission(self, monkeypatch):
+        """Issue #8973: GHDAG_SAFE_DEFAULT_PERMISSION is ignored; default stays text_only."""
+        import json as _json
+
+        monkeypatch.setenv("GHDAG_SAFE_DEFAULT_PERMISSION", "web_research")
+        api, _, _ = _make_api()
+        steps = [StepConfig(template="brushup", model="claude-sonnet-4-6", permission=None)]
+        exec_lines = api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+
+        record = _json.loads(exec_lines[0])
+        assert "--dangerously-skip-permissions" not in record["command"]
+        annotations = record["annotations"]
+        assert annotations["safe_default_applied"] is True
+        assert annotations["safe_default_preset"] == "text_only"

@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ghdag.config.env import engine_isolation_enabled, ghdag_safe_default_permission
+from ghdag.config.env import engine_isolation_enabled
 from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import ConfigError
 from ghdag.io import exec_jsonl
@@ -377,21 +377,9 @@ class TaskQueue:
                 )
             perm = PERMISSIONS[permission]
         elif permission is None:
-            safe_default_env = ghdag_safe_default_permission()
-            if safe_default_env:
-                if safe_default_env not in PERMISSIONS:
-                    raise ConfigError(
-                        f"Unknown GHDAG_SAFE_DEFAULT_PERMISSION: {safe_default_env!r}. "
-                        f"Available: {preset_keys}",
-                        code="STEP_PERMISSION_UNKNOWN",
-                        hint=f"available presets: {preset_keys}",
-                    )
-                perm = PERMISSIONS[safe_default_env]
-                safe_default_applied = True
-            else:
-                safe_default_env = "text_only"
-                perm = PERMISSIONS["text_only"]
-                safe_default_applied = True
+            safe_default_env = "text_only"
+            perm = PERMISSIONS["text_only"]
+            safe_default_applied = True
         else:
             raise ConfigError(
                 f"Unknown permission preset: {permission!r}. "
