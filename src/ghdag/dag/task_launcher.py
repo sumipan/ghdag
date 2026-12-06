@@ -487,8 +487,7 @@ class TaskLauncher:
                 counts[at.node] = counts.get(at.node, 0) + 1
         return counts
 
-    def _report_missing_node_label(self, uuid: str, task: Task, label: str) -> None:
-        message = f"no node has label '{label}'"
+    def _report_gate_failure(self, uuid: str, task: Task, message: str) -> None:
         if task.result_path is not None:
             try:
                 Path(task.result_path).write_text(
@@ -531,21 +530,17 @@ class TaskLauncher:
         verdict = run_gates(self._gates, uuid, task, plan)
         if verdict.outcome == "wait":
             if self._last_deferred.get(uuid) != verdict.reason:
-                if verdict.reason and "launch skipped" in verdict.reason:
-                    logger.warning("%s", verdict.reason)
-                elif verdict.reason:
-                    logger.info("%s", verdict.reason)
+                if verdict.reason is not None and verdict.log_level is not None:
+                    logger.log(verdict.log_level, "%s", verdict.reason)
                 self._last_deferred[uuid] = verdict.reason or ""
             return False
         if verdict.outcome == "fail":
-            if verdict.reason and "stdin input file missing" in verdict.reason:
-                logger.warning("%s", verdict.reason)
+            if verdict.reason is not None and verdict.log_level is not None:
+                logger.log(verdict.log_level, "%s", verdict.reason)
             if verdict.done_code is not None:
                 state_mark_done(self._config.exec_done_dir, uuid, verdict.done_code)
-            if verdict.report_failure:
-                label = task.annotations.get("node_label")
-                if isinstance(label, str):
-                    self._report_missing_node_label(uuid, task, label)
+            if verdict.failure_message is not None:
+                self._report_gate_failure(uuid, task, verdict.failure_message)
             return False
 
         self._last_deferred.pop(uuid, None)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -73,6 +74,8 @@ def test_engine_quarantine_gate_waits_while_head_engine_quarantined(
 
     verdict = gate.check("u1", task, plan)
     assert verdict.outcome == "wait"
+    assert verdict.log_level == logging.WARNING
+    assert verdict.reason is not None
 
     quarantine._quarantined["claude"] = 0.0
 
@@ -96,7 +99,8 @@ def test_stdin_input_gate_fails_with_missing_input_done_code(tmp_path: Path) -> 
     verdict = gate.check("u2", task, plan)
     assert verdict.outcome == "fail"
     assert verdict.done_code == DONE_SKIPPED_MISSING_INPUT
-    assert verdict.report_failure is False
+    assert verdict.log_level == logging.WARNING
+    assert verdict.failure_message is None
 
     order = tmp_path / "order.md"
     order.write_text("ok", encoding="utf-8")
@@ -180,7 +184,9 @@ def test_node_gate_waits_fails_or_picks_node() -> None:
         engine="claude",
         annotations={"node_label": "gpu"},
     )
-    assert gate.check("nw", task_wait, plan).outcome == "wait"
+    wait_verdict = gate.check("nw", task_wait, plan)
+    assert wait_verdict.outcome == "wait"
+    assert wait_verdict.log_level == logging.INFO
 
     plan_busy = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={})
     verdict_pass = gate.check("np", task_wait, plan_busy)
@@ -196,7 +202,7 @@ def test_node_gate_waits_fails_or_picks_node() -> None:
     verdict_fail = gate.check("nm", task_missing, LaunchPlan(cwd="/tmp", engine="claude", busy_counts={}))
     assert verdict_fail.outcome == "fail"
     assert verdict_fail.done_code == DONE_UNKNOWN_FAILURE
-    assert verdict_fail.report_failure is True
+    assert verdict_fail.failure_message == "no node has label 'missing-label'"
 
 
 def test_run_gates_stops_at_first_wait() -> None:
