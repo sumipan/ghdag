@@ -21,9 +21,7 @@ __all__ = [
     "github_repositories_raw",
     "ghdag_audit_path",
     "ghdag_token_warn_threshold",
-    "ghdag_safe_default_permission",
     "ghdag_llm_models",
-    "session_compaction_enabled",
     "engine_isolation_enabled",
     "enable_git",
     "ghdag_vcs_config",
@@ -70,24 +68,9 @@ def ghdag_token_warn_threshold() -> str | None:
     return os.environ.get("GHDAG_TOKEN_WARN_THRESHOLD")
 
 
-def ghdag_safe_default_permission() -> str | None:
-    """Return ``GHDAG_SAFE_DEFAULT_PERMISSION`` if set."""
-    return os.environ.get("GHDAG_SAFE_DEFAULT_PERMISSION")
-
-
 def ghdag_llm_models() -> str | None:
     """Return ``GHDAG_LLM_MODELS`` path if set."""
     return os.environ.get("GHDAG_LLM_MODELS")
-
-
-def session_compaction_enabled() -> bool:
-    """Return whether ``GHDAG_SESSION_COMPACTION`` opts in (``1``/``true``/``yes``/``on``)."""
-    return os.environ.get("GHDAG_SESSION_COMPACTION", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
 
 
 def engine_isolation_enabled() -> bool:
