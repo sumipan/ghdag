@@ -55,6 +55,12 @@ class EngineSpec:
     json_body_from_adapter: bool = False
     stall_guard: bool = False
     output_adapter: str | None = None
+    permission_flag_builder: str | None = None
+    unsupported_permission_attrs: frozenset[str] = frozenset()
+    ignored_permission_attrs: frozenset[str] = frozenset()
+    bypass_permission_mode: bool = False
+    allowed_models: tuple[str, ...] = ()
+    quota_probe_model: str | None = None
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:
@@ -87,6 +93,14 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         json_body_from_adapter=True,
         isolation_args=("--disable-slash-commands",),
         output_adapter="ghdag.llm.adapters.claude_json:ClaudeJsonAdapter",
+        permission_flag_builder="ghdag.core.command:_build_claude_flags",
+        allowed_models=(
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+            "claude-haiku-4-5-20251001",
+        ),
+        quota_probe_model="claude-haiku-4-5-20251001",
     ),
     "agy": EngineSpec(
         name="agy", cli="agy",
@@ -103,6 +117,25 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         prelaunch_quota_probe=True,
         resume_style="flag",
         output_adapter="ghdag.llm.adapters.agy_stream:AgyStreamAdapter",
+        permission_flag_builder="ghdag.core.command:_build_agy_flags",
+        unsupported_permission_attrs=frozenset(
+            {
+                "allowed_tools",
+                "disallowed_tools",
+                "web_search",
+                "isolation",
+                "permission_mode",
+            }
+        ),
+        ignored_permission_attrs=frozenset({"disallowed_tools"}),
+        bypass_permission_mode=True,
+        allowed_models=(
+            "gemini-4-hydrogen-low",
+            "gemini-4-hydrogen-medium",
+            "gemini-4-hydrogen-high",
+            "gemini-4-hydrogen-xhigh",
+        ),
+        quota_probe_model="gemini-4-hydrogen-medium",
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",
@@ -115,6 +148,21 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag_position="trailing",
         extra_args=("--approval-mode", "yolo"),
         verified=False,
+        unsupported_permission_attrs=frozenset(
+            {
+                "disallowed_tools",
+                "allowed_tools",
+                "permission_mode",
+                "stream",
+                "sandbox",
+                "resume",
+                "web_search",
+            }
+        ),
+        allowed_models=(
+            "gemini-2.5-pro",
+            "gemini-2.5-flash",
+        ),
     ),
     "cursor": EngineSpec(
         name="cursor", cli="cursor-agent",
@@ -132,6 +180,23 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         json_body_from_adapter=True,
         stall_guard=True,
         output_adapter="ghdag.llm.adapters.cursor_stream:CursorStreamAdapter",
+        permission_flag_builder="ghdag.core.command:_build_cursor_flags",
+        unsupported_permission_attrs=frozenset(
+            {"allowed_tools", "permission_mode", "isolation"}
+        ),
+        ignored_permission_attrs=frozenset({"disallowed_tools", "web_search"}),
+        bypass_permission_mode=True,
+        allowed_models=(
+            "auto",
+            "composer-2",
+            "composer-2-fast",
+            "gpt-5.2",
+            "gpt-5.3-codex",
+            "gpt-5.3-codex-fast",
+            "gpt-5.3-codex-high",
+            "gpt-5.3-codex-high-fast",
+            "gpt-5.4-medium-fast",
+        ),
     ),
     "shell": EngineSpec(
         name="shell", cli="bash",
@@ -143,6 +208,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag=None,
         danger_flag_position="trailing",
         extra_args=("-o", "pipefail"),
+        unsupported_permission_attrs=frozenset(
+            {"stream", "sandbox", "resume", "web_search"}
+        ),
+        allowed_models=("bash",),
     ),
     "codex": EngineSpec(
         name="codex", cli="codex",
@@ -161,5 +230,15 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         resume_style="subcommand",
         stream_format="jsonl",
         output_adapter="ghdag.llm.adapters.codex_jsonl:CodexJsonlAdapter",
+        permission_flag_builder="ghdag.core.command:_build_codex_flags",
+        unsupported_permission_attrs=frozenset({"permission_mode", "output_format"}),
+        ignored_permission_attrs=frozenset({"allowed_tools", "disallowed_tools"}),
+        bypass_permission_mode=True,
+        allowed_models=(
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+            "gpt-5.5",
+            "gpt-5.4-mini",
+        ),
     ),
 }

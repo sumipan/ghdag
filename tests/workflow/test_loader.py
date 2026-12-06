@@ -250,6 +250,45 @@ handlers:
         assert err.code == "STEP_PERMISSION_UNKNOWN"
         assert err.hint is not None and "text_only" in err.hint
 
+    def test_model_required_follows_engine_model_flag(self, tmp_path):
+        """Refs sumipan/ghdag#8976 AC9."""
+        missing_model = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        engine: claude
+"""
+        claude_dir = tmp_path / "claude-missing"
+        claude_dir.mkdir()
+        (claude_dir / "test.yml").write_text(missing_model, encoding="utf-8")
+        _make_templates(claude_dir, "step1")
+        with pytest.raises(ValidationError) as exc_info:
+            load_workflows(claude_dir)
+        assert exc_info.value.code == "STEP_MODEL_REQUIRED"
+
+        shell_ok = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        engine: shell
+"""
+        shell_dir = tmp_path / "shell-ok"
+        shell_dir.mkdir()
+        (shell_dir / "test.yml").write_text(shell_ok, encoding="utf-8")
+        _make_templates(shell_dir, "step1")
+        configs = load_workflows(shell_dir)
+        assert configs[0].handlers["h"].steps[0].engine == "shell"
+
     def test_unknown_depends_id_raises_with_defined_ids_in_hint(self, tmp_path):
         yaml_content = """\
 name: test

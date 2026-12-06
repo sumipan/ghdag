@@ -27,7 +27,6 @@ from ghdag.config.env import (
 )
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import (
-    _PERMISSION_FLAG_BUILDERS,
     _build_claude_flags,
     _build_codex_flags,
     _build_cursor_flags,
@@ -70,12 +69,9 @@ __all__ = [
     "validate_engine_model",
     "ENGINE_DEFAULTS",
     "TIMEOUT_RETURNCODE",
-    "_PERMISSION_FLAG_BUILDERS",
     "_build_claude_flags",
     "_build_codex_flags",
     "_build_cursor_flags",
-    "_IGNORED_PERMISSION_ATTRS",
-    "_UNSUPPORTED_PERMISSION_ATTRS",
     "supports_capability",
 ]
 
@@ -176,32 +172,12 @@ def validate_engine_model(engine: str, model: str | None) -> str:
 # Engine-specific capability validation — data-driven, no engine string branching
 # ---------------------------------------------------------------------------
 
-# Unsupported capabilities: passing a non-default value raises NotImplementedError.
-# "isolation" is not a Permission attribute but a meta capability for supports_capability
-# (whether global config isolation is possible). Unsupported on cursor because its CLI has no
-# skills/rules isolation flag (physical isolation is the alternative).
-_UNSUPPORTED_PERMISSION_ATTRS: dict[str, set[str]] = {
-    "agy": {
-        "allowed_tools",
-        "disallowed_tools",
-        "web_search",
-        "isolation",
-        "permission_mode",
-    },
-    "gemini": {
-        "disallowed_tools",
-        "allowed_tools",
-        "permission_mode",
-        "stream",
-        "sandbox",
-        "resume",
-        "web_search",
-    },
-    "cursor": {"allowed_tools", "permission_mode", "isolation"},
-    "shell": {"stream", "sandbox", "resume", "web_search"},
-    # codex stream is --json JSONL. output_format remains unsupported (#2967).
-    "codex": {"permission_mode", "output_format"},
-}
+def _permission_attr_sets(engine: str) -> tuple[frozenset[str], frozenset[str]]:
+    spec = ENGINE_SPECS.get(engine)
+    if spec is None:
+        return frozenset(), frozenset()
+    return spec.unsupported_permission_attrs, spec.ignored_permission_attrs
+
 
 def _resolve_isolation(isolation: bool | None) -> bool:
     """Resolve from the explicit isolation value, else from the GHDAG_ENGINE_ISOLATION env var."""
@@ -209,36 +185,14 @@ def _resolve_isolation(isolation: bool | None) -> bool:
         return isolation
     return engine_isolation_enabled()
 
-# Capabilities treated as noop (value accepted but not reflected in CLI flags) because
-# the engine has no equivalent concept.
-# codex: allowed_tools / disallowed_tools do not exist in codex-cli; permission control is done
-#   at the OS level via --sandbox / --dangerously-bypass-approvals-and-sandbox.
-#   Since the TEXT_ONLY / JSON_ONLY presets carry disallowed_tools by default, making these
-#   noop instead of NotImplementedError lets callers invoke codex with the default capabilities
-#   without writing a wrapper.
-# cursor: there is no CLI flag equivalent to disallowed_tools, and _build_cursor_flags does not
-#   reference it. The approval-deny when --force is not given is the effective guard. This
-#   documents what was previously silently ignored.
-# Engines whose command builder turns permission_mode="bypassPermissions" into a bypass
-# flag (codex: --dangerously-bypass-approvals-and-sandbox, cursor: --force).
-_BYPASS_FLAG_ENGINES: frozenset[str] = frozenset({"agy", "codex", "cursor"})
-
-_IGNORED_PERMISSION_ATTRS: dict[str, set[str]] = {
-    "agy": {"disallowed_tools"},
-    "codex": {"allowed_tools", "disallowed_tools"},
-    "cursor": {"disallowed_tools", "web_search"},
-}
-
-
 def supports_capability(engine: str, capability: str) -> bool:
     """Whether the engine supports the capability (public API).
 
-    effective_unsupported = _UNSUPPORTED_PERMISSION_ATTRS - _IGNORED_PERMISSION_ATTRS.
+    effective_unsupported = unsupported_permission_attrs - ignored_permission_attrs.
     Returns False if capability is in it, True otherwise.
     Unknown engines and unknown capabilities return True (conservative: do not reject).
     """
-    unsupported = _UNSUPPORTED_PERMISSION_ATTRS.get(engine, set())
-    ignored = _IGNORED_PERMISSION_ATTRS.get(engine, set())
+    unsupported, ignored = _permission_attr_sets(engine)
     effective_unsupported = unsupported - ignored
     return capability not in effective_unsupported
 
@@ -246,15 +200,15 @@ def supports_capability(engine: str, capability: str) -> bool:
 def _validate_permission_for_engine(engine: str, permission: Permission) -> None:
     """Verify that the engine supports the features in permission.
 
-    Attributes listed in _IGNORED_PERMISSION_ATTRS skip validation and are accepted (noop).
+    Attributes listed in ignored_permission_attrs skip validation and are accepted (noop).
 
     Raises:
         NotImplementedError: if a feature the engine does not support is specified
     """
-    unsupported = _UNSUPPORTED_PERMISSION_ATTRS.get(engine, set())
-    ignored = _IGNORED_PERMISSION_ATTRS.get(engine, set())
+    unsupported, ignored = _permission_attr_sets(engine)
     if ignored:
         unsupported = unsupported - ignored
+    spec = ENGINE_SPECS.get(engine)
     for attr in unsupported:
         # Meta capabilities such as isolation are not on Permission (supports_capability only)
         if not hasattr(permission, attr):
@@ -263,7 +217,11 @@ def _validate_permission_for_engine(engine: str, permission: Permission) -> None
         if attr == "permission_mode":
             # codex / cursor have no permission modes, but their command builders map
             # "bypassPermissions" to the engine's own bypass flag.
-            if val == "bypassPermissions" and engine in _BYPASS_FLAG_ENGINES:
+            if (
+                val == "bypassPermissions"
+                and spec is not None
+                and spec.bypass_permission_mode
+            ):
                 continue
             if val != "default":
                 raise NotImplementedError(
@@ -658,8 +616,7 @@ def _call_once(
     """Run the engine subprocess once (no retry, no adapter completion)."""
     _validate_permission_for_engine(engine, permission)
     if resume_session_id:
-        unsupported = _UNSUPPORTED_PERMISSION_ATTRS.get(engine, set())
-        ignored = _IGNORED_PERMISSION_ATTRS.get(engine, set())
+        unsupported, ignored = _permission_attr_sets(engine)
         if "resume" in (unsupported - ignored):
             raise NotImplementedError(
                 f"{engine} engine does not support resume (got {resume_session_id!r})"

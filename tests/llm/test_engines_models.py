@@ -118,7 +118,7 @@ class TestSupportsCapability:
         assert supports_capability("claude", "unknown_capability") is True
 
     def test_cursor_unsupported_includes_isolation_with_reason(self) -> None:
-        """_UNSUPPORTED_PERMISSION_ATTRS['cursor'] includes isolation (#3044)."""
-        from ghdag.llm.engines import _UNSUPPORTED_PERMISSION_ATTRS
+        """Refs sumipan/ghdag#8976 AC3 — cursor rejects isolation capability."""
+        from ghdag.llm.engines import supports_capability
 
-        assert "isolation" in _UNSUPPORTED_PERMISSION_ATTRS["cursor"]
+        assert supports_capability("cursor", "isolation") is False

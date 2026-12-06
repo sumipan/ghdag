@@ -58,7 +58,7 @@ def _validate_step_engine_model(
             code="STEP_ENGINE_UNKNOWN",
             hint=f"available engines: {', '.join(sorted(ENGINE_SPECS))}",
         )
-    if engine != "shell" and not has_model:
+    if ENGINE_SPECS[engine].model_flag is not None and not has_model:
         step_id = path_suffix or str(step_index)
         raise ValidationError(
             f"handler '{handler_name}' step[{step_index}]{path_suffix} "
