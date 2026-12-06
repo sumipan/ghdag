@@ -15,7 +15,6 @@ from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.engine import DagEngine
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher, _stderr_payload_bytes
-from ghdag.llm.compaction import CompactionResult
 from ghdag.quota import AdmissionDecision, QuotaGate
 
 
@@ -81,23 +80,7 @@ def test_popen_failure_restores_command_without_resume(tmp_path: Path) -> None:
         engine="claude",
         annotations={"resume_from_uuid": "parent-uuid"},
     )
-    skipped = CompactionResult(
-        status="skipped",
-        reason="below_threshold",
-        session_id="sess-parent",
-        parent_session_id="sess-parent",
-        summary_tokens=None,
-        tokens_before=10,
-        tokens_after=10,
-        compacted_key=None,
-    )
-
     with patch(
-        "ghdag.dag.task_launcher.compact_resume_session",
-        return_value=skipped,
-    ), patch(
-        "ghdag.dag.task_launcher.write_compaction_audit",
-    ), patch(
         "ghdag.dag._process_host.subprocess.Popen",
         side_effect=OSError("boom"),
     ):

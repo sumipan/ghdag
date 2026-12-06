@@ -79,8 +79,7 @@ def test_codex_jsonl_writes_result_text_and_session(mock_mark_done, tmp_path):
         engine="codex",
         annotations={"resume_from_uuid": parent_uuid},
     )
-    with patch("ghdag.dag.task_launcher.write_compaction_audit"):
-        engine._launcher._apply_resume_if_available(child.uuid, child)
+    engine._launcher._apply_resume_if_available(child.uuid, child)
 
     assert child.annotations["resumed_session_id"] == (
         "01a0842c-88a5-7993-afd5-13562483ca9b"

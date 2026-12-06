@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from ghdag.core.command import render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher
-from ghdag.llm.compaction import CompactionResult
 
 
 def _make_launcher(tmp_path: Path, *, cwd: Path | None = None) -> TaskLauncher:
@@ -38,19 +37,6 @@ def _agy_command() -> str:
     )
 
 
-def _compaction_skipped(parent_id: str) -> CompactionResult:
-    return CompactionResult(
-        status="skipped",
-        reason="below_threshold",
-        session_id=parent_id,
-        parent_session_id=parent_id,
-        summary_tokens=None,
-        tokens_before=0,
-        tokens_after=0,
-        compacted_key=None,
-    )
-
-
 def test_same_cwd_resumes(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8339 AC7."""
     ws = tmp_path / "workspace"
@@ -70,18 +56,43 @@ def test_same_cwd_resumes(tmp_path: Path) -> None:
         engine="agy",
         annotations={"resume_from_uuid": "parent-uuid"},
     )
-    with patch(
-        "ghdag.dag.task_launcher.compact_resume_session",
-        return_value=_compaction_skipped("sess-parent"),
-    ), patch(
-        "ghdag.dag.task_launcher.write_compaction_audit"
-    ):
-        launcher._apply_resume_if_available(
-            "child-uuid", task, cwd=str(ws)
-        )
+    launcher._apply_resume_if_available("child-uuid", task, cwd=str(ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
-    assert "--resume 'sess-parent'" in task.command
+    assert task.command.count("--resume 'sess-parent'") == 1
+
+
+def test_missing_session_skips_resume(tmp_path: Path) -> None:
+    """No stored session leaves the task unchanged."""
+    launcher = _make_launcher(tmp_path)
+    task = Task(
+        uuid="child-uuid",
+        command="claude -p 'continue'",
+        engine="claude",
+        annotations={"resume_from_uuid": "missing-parent"},
+    )
+    original_command = task.command
+    launcher._apply_resume_if_available("child-uuid", task)
+
+    assert task.command == original_command
+    assert "resumed_session_id" not in task.annotations
+
+
+def test_engine_mismatch_skips_resume(tmp_path: Path) -> None:
+    """A session from another engine is not resumed."""
+    launcher = _make_launcher(tmp_path)
+    launcher._session_store.record("parent-uuid", "codex", "sess-parent")
+    task = Task(
+        uuid="child-uuid",
+        command="claude -p 'continue'",
+        engine="claude",
+        annotations={"resume_from_uuid": "parent-uuid"},
+    )
+    original_command = task.command
+    launcher._apply_resume_if_available("child-uuid", task)
+
+    assert task.command == original_command
+    assert "resumed_session_id" not in task.annotations
 
 
 def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
@@ -104,19 +115,10 @@ def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
         annotations={"resume_from_uuid": "parent-uuid"},
     )
     original_command = task.command
-    with patch(
-        "ghdag.dag.task_launcher.compact_resume_session",
-    ) as mock_compact, patch(
-        "ghdag.dag.task_launcher.write_compaction_audit",
-    ) as mock_audit:
-        launcher._apply_resume_if_available(
-            "child-uuid", task, cwd=str(child_ws)
-        )
-        mock_compact.assert_not_called()
+    launcher._apply_resume_if_available("child-uuid", task, cwd=str(child_ws))
 
     assert task.command == original_command
     assert "resumed_session_id" not in task.annotations
-    assert mock_audit.call_args.kwargs["reason"] == "cwd_mismatch"
 
     store = launcher._session_store
     store.record("legacy-parent", "agy", "sess-legacy")
@@ -126,17 +128,8 @@ def test_cwd_mismatch_skips_resume(tmp_path: Path) -> None:
         engine="agy",
         annotations={"resume_from_uuid": "legacy-parent"},
     )
-    with patch(
-        "ghdag.dag.task_launcher.compact_resume_session",
-    ) as mock_compact, patch(
-        "ghdag.dag.task_launcher.write_compaction_audit",
-    ) as mock_audit:
-        launcher._apply_resume_if_available(
-            "child-2", task2, cwd=str(child_ws)
-        )
-        mock_compact.assert_not_called()
+    launcher._apply_resume_if_available("child-2", task2, cwd=str(child_ws))
     assert "resumed_session_id" not in task2.annotations
-    assert mock_audit.call_args.kwargs["reason"] == "cwd_mismatch"
 
 
 def test_claude_ignores_cwd(tmp_path: Path) -> None:
@@ -158,15 +151,7 @@ def test_claude_ignores_cwd(tmp_path: Path) -> None:
         engine="claude",
         annotations={"resume_from_uuid": "parent-uuid"},
     )
-    with patch(
-        "ghdag.dag.task_launcher.compact_resume_session",
-        return_value=_compaction_skipped("sess-parent"),
-    ), patch(
-        "ghdag.dag.task_launcher.write_compaction_audit"
-    ):
-        launcher._apply_resume_if_available(
-            "child-uuid", task, cwd=str(child_ws)
-        )
+    launcher._apply_resume_if_available("child-uuid", task, cwd=str(child_ws))
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
-    assert "--resume 'sess-parent'" in task.command
+    assert task.command.count("--resume 'sess-parent'") == 1
