@@ -17,9 +17,6 @@ class SessionRecord:
     engine: str
     session_id: str
     created_at: datetime
-    parent_session_id: str | None = None
-    is_compacted: bool = False
-    summary_tokens: int | None = None
     cwd: str | None = None
 
 
@@ -44,29 +41,6 @@ class SessionStore:
         if cwd is not None:
             payload["cwd"] = os.path.realpath(cwd)
         self._atomic_write(key, payload)
-
-    def record_compacted(
-        self,
-        key: str,
-        engine: str,
-        session_id: str,
-        parent_key: str,
-        summary_tokens: int | None = None,
-    ) -> None:
-        """Record a compaction-generated session with lineage fields."""
-        parent = self.lookup(parent_key)
-        parent_session_id = parent.session_id if parent is not None else None
-        self._atomic_write(
-            key,
-            {
-                "engine": engine,
-                "session_id": session_id,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-                "parent_session_id": parent_session_id,
-                "is_compacted": True,
-                "summary_tokens": summary_tokens,
-            },
-        )
 
     def lookup(self, key: str, *, max_age: timedelta | None = None) -> SessionRecord | None:
         path = self._record_path(key)
@@ -96,18 +70,6 @@ class SessionStore:
         if max_age is not None and created_at + max_age <= now:
             return None
 
-        parent_session_id = data.get("parent_session_id")
-        if parent_session_id is not None and not isinstance(parent_session_id, str):
-            parent_session_id = None
-
-        is_compacted = data.get("is_compacted", False)
-        if not isinstance(is_compacted, bool):
-            is_compacted = False
-
-        summary_tokens = data.get("summary_tokens")
-        if summary_tokens is not None and not isinstance(summary_tokens, int):
-            summary_tokens = None
-
         raw_cwd = data.get("cwd")
         record_cwd = raw_cwd if isinstance(raw_cwd, str) else None
 
@@ -115,9 +77,6 @@ class SessionStore:
             engine=engine,
             session_id=session_id,
             created_at=created_at,
-            parent_session_id=parent_session_id,
-            is_compacted=is_compacted,
-            summary_tokens=summary_tokens,
             cwd=record_cwd,
         )
 
