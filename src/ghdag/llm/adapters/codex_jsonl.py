@@ -22,3 +22,6 @@ class CodexJsonlAdapter(CodexAdapter):
             return False
         item = event.get("item")
         return isinstance(item, dict) and item.get("type") == "agent_message"
+
+    def command_streams(self, command: str) -> bool:
+        return "--json" in command.split()

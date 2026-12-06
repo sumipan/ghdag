@@ -6,6 +6,9 @@ and TokenUsage from an engine-specific stdout format.
 
 from __future__ import annotations
 
+import importlib
+
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineOutputAdapter
 
@@ -40,25 +43,26 @@ class _PassthroughAdapter:
 _DEFAULT_ADAPTER = _PassthroughAdapter()
 
 
+def _load_output_adapter(ref: str) -> EngineOutputAdapter:
+    module_path, _, class_name = ref.partition(":")
+    if not module_path or not class_name:
+        raise ValueError(f"invalid output_adapter ref: {ref!r}")
+    module = importlib.import_module(module_path)
+    adapter_cls = getattr(module, class_name)
+    return adapter_cls()
+
+
 def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
     """Return the appropriate EngineOutputAdapter for an engine name.
 
-    The claude engine output_format defaults to json / stream-json.
-    cursor / codex return stream-capable adapters (accepting both single JSON and JSONL).
+    Resolution order: ENGINE_SPECS[engine].output_adapter (import path), else passthrough.
     """
-    if engine == "claude":
-        from ghdag.llm.adapters.claude_json import ClaudeJsonAdapter
-        return ClaudeJsonAdapter()
-    if engine == "cursor":
-        from ghdag.llm.adapters.cursor_stream import CursorStreamAdapter
-        return CursorStreamAdapter()
-    if engine == "codex":
-        from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
-        return CodexJsonlAdapter()
-    if engine == "agy":
-        from ghdag.llm.adapters.agy_stream import AgyStreamAdapter
-        return AgyStreamAdapter()
-    return _DEFAULT_ADAPTER
+    if engine is None:
+        return _DEFAULT_ADAPTER
+    spec = ENGINE_SPECS.get(engine)
+    if spec is None or spec.output_adapter is None:
+        return _DEFAULT_ADAPTER
+    return _load_output_adapter(spec.output_adapter)
 
 
 __all__ = ["EngineOutputAdapter", "get_output_adapter"]

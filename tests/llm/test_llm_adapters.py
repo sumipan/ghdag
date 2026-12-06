@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 import json
+import sys
+import types
 from datetime import datetime, timezone
 
+import pytest
+
+from ghdag.core.command import build_llm_cmd
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.claude_json import ClaudeJsonAdapter
 from ghdag.llm.adapters.codex import CodexAdapter
 
@@ -95,3 +102,40 @@ class TestClaudeJsonAdapterExtractQuotaWindows:
             b"",
         )
         assert windows_invalid == ()
+
+
+def test_synthetic_engine_needs_only_spec_and_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refs sumipan/ghdag#8744 AC4 — fake engine via EngineSpec + one adapter module."""
+    module_name = "ghdag._test_fake_llm_adapter_8744"
+
+    class FakeAdapter:
+        def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
+            return b"synthetic-body"
+
+    fake_module = types.ModuleType(module_name)
+    fake_module.FakeAdapter = FakeAdapter
+    monkeypatch.setitem(sys.modules, module_name, fake_module)
+
+    adapter_ref = f"{module_name}:FakeAdapter"
+    monkeypatch.setitem(
+        ENGINE_SPECS,
+        "fake",
+        EngineSpec(
+            name="fake",
+            cli="fake-cli",
+            input_mode=InputMode.STDIN,
+            prompt_flag=PromptFlag.FLAG_ONLY,
+            prompt_flag_token="-p",
+            model_flag="--model",
+            default_model="m",
+            resume_style="flag",
+            output_adapter=adapter_ref,
+        ),
+    )
+
+    cmd = build_llm_cmd("fake", "m", "p", resume_session_id="s")
+    assert cmd == ["fake-cli", "--model", "m", "-p", "--resume", "s"]
+
+    adapter = get_output_adapter("fake")
+    assert isinstance(adapter, FakeAdapter)
+    assert adapter.extract_result_text(b"x", b"") == b"synthetic-body"

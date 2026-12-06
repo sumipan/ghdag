@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Literal
 
+ResumeStyle = Literal["flag", "subcommand"]
+StreamFormat = Literal["stream-json", "jsonl"]
+
 logger = logging.getLogger(__name__)
 
 _WARNED_ENGINES: set[str] = set()
@@ -44,6 +47,14 @@ class EngineSpec:
     verified: bool = True
     resume_binds_workspace: bool = False
     prelaunch_quota_probe: bool = False
+    web_search_args: tuple[str, ...] = ()
+    isolation_args: tuple[str, ...] = ()
+    isolation_home: tuple[str, str] | None = None
+    resume_style: ResumeStyle | None = None
+    stream_format: StreamFormat = "stream-json"
+    json_body_from_adapter: bool = False
+    stall_guard: bool = False
+    output_adapter: str | None = None
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:
@@ -72,6 +83,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag_position="trailing",
         # --disable-slash-commands is added only when isolation=True (GHDAG_ENGINE_ISOLATION)
         extra_args=("--output-format", "stream-json", "--verbose"),
+        resume_style="flag",
+        json_body_from_adapter=True,
+        isolation_args=("--disable-slash-commands",),
+        output_adapter="ghdag.llm.adapters.claude_json:ClaudeJsonAdapter",
     ),
     "agy": EngineSpec(
         name="agy", cli="agy",
@@ -86,6 +101,8 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         verified=False,
         resume_binds_workspace=True,
         prelaunch_quota_probe=True,
+        resume_style="flag",
+        output_adapter="ghdag.llm.adapters.agy_stream:AgyStreamAdapter",
     ),
     "gemini": EngineSpec(
         name="gemini", cli="gemini",
@@ -111,6 +128,10 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         # DAG default is stream-json (#2967). The required --print(-p) is ensured by prompt_flag.
         extra_args=("--output-format", "stream-json", "--stream-partial-output"),
         cli_aliases=("agent",),
+        resume_style="flag",
+        json_body_from_adapter=True,
+        stall_guard=True,
+        output_adapter="ghdag.llm.adapters.cursor_stream:CursorStreamAdapter",
     ),
     "shell": EngineSpec(
         name="shell", cli="bash",
@@ -134,5 +155,11 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         danger_flag="--dangerously-bypass-approvals-and-sandbox",
         danger_flag_position="trailing",
         extra_args=("--json", "--skip-git-repo-check"),
+        web_search_args=("--search",),
+        isolation_args=("-c", "skills.include_instructions=false"),
+        isolation_home=("CODEX_HOME", "/var/tmp/ghdag-dag-codex/"),
+        resume_style="subcommand",
+        stream_format="jsonl",
+        output_adapter="ghdag.llm.adapters.codex_jsonl:CodexJsonlAdapter",
     ),
 }
