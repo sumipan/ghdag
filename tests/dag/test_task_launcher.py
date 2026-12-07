@@ -13,10 +13,11 @@ import pytest
 from ghdag.core import engine_spec
 from ghdag.core.vocabulary import DONE_UNKNOWN_FAILURE
 from ghdag.dag.audit_hooks import AuditHooks
+from ghdag.dag.completion_apply import stderr_payload_bytes
 from ghdag.dag.engine import DagEngine
 from ghdag.dag.launch_gates import GateVerdict, LaunchPlan
 from ghdag.dag.models import DagConfig, Task
-from ghdag.dag.task_launcher import TaskLauncher, _stderr_payload_bytes
+from ghdag.dag.task_launcher import TaskLauncher
 from ghdag.io.done import read_done_content
 from ghdag.quota import AdmissionDecision, QuotaGate
 
@@ -283,7 +284,7 @@ def test_persisted_stderr_keeps_one_mib_tail() -> None:
     """Oversized stderr keeps a <=1 MiB tail with an end marker."""
     marker = "TAIL_MARKER_END"
     prefix = "x" * 1_048_576
-    payload = _stderr_payload_bytes(prefix + marker)
+    payload = stderr_payload_bytes(prefix + marker)
     assert len(payload) <= 1_048_576
     assert payload.endswith(marker.encode("utf-8"))
 

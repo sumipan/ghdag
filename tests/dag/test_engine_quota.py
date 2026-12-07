@@ -140,7 +140,7 @@ def test_resume_fallback_relaunches_async_without_blocking(tmp_path: Path, fake_
 
     with patch(
         "ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc
-    ) as mock_popen, patch("ghdag.dag.task_launcher.state_mark_done"):
+    ) as mock_popen, patch("ghdag.dag.completion_apply.state_mark_done"):
         engine._launcher.check_completions()
 
     assert fake_clock.sleeps == []
@@ -200,7 +200,7 @@ def test_resume_fallback_attaches_stall_tracker_for_cursor(
 
     with patch(
         "ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc
-    ), patch("ghdag.dag.task_launcher.state_mark_done"):
+    ), patch("ghdag.dag.completion_apply.state_mark_done"):
         engine._launcher.check_completions()
 
     rt = engine._launcher._running[task.uuid]
@@ -266,7 +266,7 @@ def test_resume_fallback_command_forms_unchanged_across_engines(
 
     with patch(
         "ghdag.dag._process_host.subprocess.Popen", side_effect=record_popen
-    ), patch("ghdag.dag.task_launcher.state_mark_done"):
+    ), patch("ghdag.dag.completion_apply.state_mark_done"):
         engine._launcher.check_completions()
 
     assert len(popen_calls) == 1
@@ -301,7 +301,7 @@ def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:
     assert engine._quota_gate.begin_run(task_uuid="task-1", engine="claude").allowed is False
 
 
-@patch("ghdag.dag.task_launcher.state_mark_done")
+@patch("ghdag.dag.completion_apply.state_mark_done")
 def test_runtime_quota_error_pauses_engine_without_task_ledger(mock_mark_done, tmp_path: Path) -> None:
     """Engine JSON quota errors pause the engine with no done marker or task ledger (Refs #7888)."""
     config = DagConfig(exec_jsonl_path=tmp_path / "exec.jsonl", exec_done_dir=tmp_path / "done")
