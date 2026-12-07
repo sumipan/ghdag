@@ -43,7 +43,7 @@ _CODEX_JSONL_STDOUT = (
 )
 
 
-@patch("ghdag.dag.task_launcher.state_mark_done")
+@patch("ghdag.dag.completion_apply.state_mark_done")
 def test_codex_jsonl_writes_result_text_and_session(mock_mark_done, tmp_path):
     """codex JSONL stdout → result is pong; SessionStore records thread_id."""
     engine, hooks = _make_engine(tmp_path)

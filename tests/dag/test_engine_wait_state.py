@@ -46,7 +46,7 @@ def test_parse_wait_quota_signal_unknown_engine_in_block() -> None:
     assert isinstance(parsed, WaitQuotaParseError)
 
 
-@patch("ghdag.dag.task_launcher.state_mark_done")
+@patch("ghdag.dag.completion_apply.state_mark_done")
 def test_wait_quota_reply_block_without_after_pauses_engine(
     mock_mark_done, tmp_path: Path
 ) -> None:
@@ -78,7 +78,7 @@ def test_wait_quota_reply_block_without_after_pauses_engine(
     assert engine._quota_gate.snapshot().engines["claude"].status == "paused"
 
 
-@patch("ghdag.dag.task_launcher.state_mark_done")
+@patch("ghdag.dag.completion_apply.state_mark_done")
 def test_legacy_wait_quota_lines_complete_without_pauses(
     mock_mark_done, tmp_path: Path
 ) -> None:
