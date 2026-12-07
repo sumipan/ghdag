@@ -83,8 +83,75 @@ class TestMonitor:
 
         assert extract_engine_model("claude -p 'hello'") == "claude"
         assert extract_engine_model("claude --model claude-sonnet-4-6 -p 'hello'") == "claude/sonnet-4-6"
-        assert extract_engine_model("gemini -p 'hi' -m flash") == "gemini/flash"
+        assert extract_engine_model("gemini -p 'hi' --model gemini-2.5-flash") == "gemini/2.5-flash"
         assert extract_engine_model("echo hello") == ""
+
+    def test_build_rows_prefers_recorded_registered_engine(self, tmp_path, monkeypatch):
+        """Issue Refs #8986 AC1."""
+        import json as _json
+
+        from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+        from ghdag.llm.registry import register_engine
+        from ghdag.ui.monitor import build_rows
+
+        register_engine(
+            EngineSpec(
+                name="sample-engine",
+                cli="sample-cli",
+                input_mode=InputMode.STDIN,
+                prompt_flag=PromptFlag.FLAG_ONLY,
+                prompt_flag_token="-p",
+                model_flag="--model",
+                default_model="sample-engine-fast",
+                allowed_models=("sample-engine-fast",),
+            )
+        )
+        try:
+            content = _json.dumps(
+                {
+                    "uuid": "aaaa-bbbb-cccc-9001",
+                    "command": "echo unrelated",
+                    "depends": [],
+                    "engine": "sample-engine",
+                    "model": "sample-engine-fast",
+                }
+            )
+            repo = self._make_repo(tmp_path, content + "\n")
+            rows, _, _ = build_rows(repo, detect_running=False)
+            assert rows[0].engine_model == "sample-engine/fast"
+        finally:
+            ENGINE_SPECS.pop("sample-engine", None)
+
+    def test_build_rows_falls_back_to_registered_engine_command(self, tmp_path):
+        """Issue Refs #8986 AC2."""
+        import json as _json
+
+        from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+        from ghdag.llm.registry import register_engine
+        from ghdag.ui.monitor import build_rows
+
+        register_engine(
+            EngineSpec(
+                name="sample-engine",
+                cli="sample-cli",
+                input_mode=InputMode.STDIN,
+                prompt_flag=PromptFlag.FLAG_ONLY,
+                prompt_flag_token="-p",
+                model_flag="--model",
+                default_model="sample-engine-fast",
+                allowed_models=("sample-engine-fast",),
+            )
+        )
+        try:
+            cmd = "sample-cli -p --model sample-engine-fast < jobs/o.md"
+            content = _json.dumps(
+                {"uuid": "aaaa-bbbb-cccc-9002", "command": cmd, "depends": []},
+            )
+            repo = self._make_repo(tmp_path, content + "\n")
+            rows, _, _ = build_rows(repo, detect_running=False)
+            assert rows[0].engine_model == "sample-engine/fast"
+        finally:
+            ENGINE_SPECS.pop("sample-engine", None)
 
     def test_state_aliases_map_to_identifiers(self):
         from ghdag.config.language import STATE_IDS
