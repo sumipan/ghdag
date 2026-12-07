@@ -40,17 +40,6 @@ def _write_exec_jsonl(jobs: Path, uuid: str, command: str) -> None:
     )
 
 
-def _wait_until(predicate, *, timeout: float = 10.0, interval: float = 0.05) -> bool:
-    """Compatibility helper for legacy tests outside the T13 ledger."""
-    tick = threading.Event()
-    attempts = max(1, int(timeout / max(interval, 0.001)))
-    for _ in range(attempts):
-        if predicate():
-            return True
-        tick.wait(interval)
-    return predicate()
-
-
 UUID_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 UUID_B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 
