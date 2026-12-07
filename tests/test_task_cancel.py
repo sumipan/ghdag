@@ -83,16 +83,16 @@ class TestTaskCancel:
 
         engine = DagEngine(config, StartedLegacyHooks())
         cancelled = threading.Event()
-        from ghdag.dag import task_launcher
+        from ghdag.dag import completion_apply
 
-        real_mark_done = task_launcher.state_mark_done
+        real_mark_done = completion_apply.state_mark_done
 
         def mark_done_and_notify(exec_done_dir, uuid, status):
             real_mark_done(exec_done_dir, uuid, status)
             if uuid == "uuid-a" and status == DONE_CANCELLED:
                 cancelled.set()
 
-        monkeypatch.setattr(task_launcher, "state_mark_done", mark_done_and_notify)
+        monkeypatch.setattr(completion_apply, "state_mark_done", mark_done_and_notify)
 
         t = _run_engine_in_thread(engine)
         started.wait()
