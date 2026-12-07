@@ -12,7 +12,9 @@ from pathlib import Path
 from typing import Iterable, Optional, cast
 
 from ghdag.config.env import resolve_runtime_paths
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.io.done import dep_succeeded, read_done_content
+from ghdag.metrics.parsers import parse_engine_model
 from ghdag.pipeline.status import (
     STATE_DEFERRED,
     STATE_EMPTY,
@@ -68,6 +70,8 @@ class MonitorTask:
     retry: int = 0
     result_path: str = ""
     idempotency_key: str = ""
+    engine: str = ""
+    model: str = ""
 
 
 @dataclass
@@ -192,33 +196,45 @@ def running_uuids_from_jobs_dir(
     }
 
 
+def _normalize_exec_field(value: object) -> str:
+    if value is None or not isinstance(value, str):
+        return ""
+    return value.strip()
+
+
+def _format_engine_model_display(engine: str, model: str | None) -> str:
+    if not engine:
+        return ""
+    spec = ENGINE_SPECS.get(engine)
+    if spec is not None and spec.input_mode is InputMode.ARGV:
+        return ""
+    if not model:
+        return engine
+    display_model = model
+    prefix = f"{engine}-"
+    if display_model.startswith(prefix):
+        display_model = display_model[len(prefix) :]
+    return f"{engine}/{display_model}"
+
+
+def _resolve_engine_model_display(
+    command: str,
+    record_engine: str,
+    record_model: str,
+) -> str:
+    if record_engine:
+        return _format_engine_model_display(record_engine, record_model or None)
+    engine, model = parse_engine_model(command)
+    if engine is None:
+        return ""
+    return _format_engine_model_display(engine, model)
+
+
 def extract_engine_model(cmd: str) -> str:
-    m = re.search(r'\bclaude\s+--model\s+[\'"]?(\S+?)[\'"]?\s', cmd)
-    if m:
-        short = re.sub(r'^claude-', '', m.group(1))
-        return f"claude/{short}"
-    if re.search(r'\bclaude\s+-p\b', cmd):
-        return "claude"
-
-    m = re.search(r'\bgemini\s+.*?-m\s+(\S+)', cmd)
-    if m:
-        return f"gemini/{m.group(1)}"
-    if re.search(r'\bgemini\s+-p\b', cmd):
-        return "gemini"
-
-    m = re.search(r'\bagent\s+--model\s+[\'"]?(\S+?)[\'"]?\s', cmd)
-    if m:
-        return f"cursor/{m.group(1)}"
-    if re.search(r'\bagent\s+-p\b', cmd):
-        return "cursor"
-
-    m = re.search(r'\bcodex\s+exec\b.*?--model\s+[\'"]?(\S+?)[\'"]?(\s|$)', cmd)
-    if m:
-        return f"codex/{m.group(1)}"
-    if re.search(r'\bcodex\s+exec\b', cmd):
-        return "codex"
-
-    return ""
+    engine, model = parse_engine_model(cmd)
+    if engine is None:
+        return ""
+    return _format_engine_model_display(engine, model)
 
 
 _ORDER_PATH_RE = re.compile(r"(?:queue|jobs)/\S+-order-\S+\.md")
@@ -384,6 +400,8 @@ def _parse_exec_jsonl(path: str) -> tuple[dict[str, MonitorTask], list[str]]:
         # raises TypeError. exec.jsonl can contain `"idempotency_key": null`
         # because submit/audit/hooks type it as `str | None = None`.
         idempotency_key = data.get("idempotency_key") or ""
+        engine = _normalize_exec_field(data.get("engine"))
+        model = _normalize_exec_field(data.get("model"))
         if uuid not in tasks:
             file_order.append(uuid)
         tasks[uuid] = MonitorTask(
@@ -393,6 +411,8 @@ def _parse_exec_jsonl(path: str) -> tuple[dict[str, MonitorTask], list[str]]:
             retry=retry,
             result_path=result_path,
             idempotency_key=idempotency_key,
+            engine=engine,
+            model=model,
         )
 
     return tasks, file_order
@@ -442,7 +462,9 @@ def build_rows(
                 task.command, n=cmd_preview_len, repo_root=repo_root, idempotency_key=task.idempotency_key,
             ),
             tree_ts="",
-            engine_model=extract_engine_model(task.command),
+            engine_model=_resolve_engine_model_display(
+                task.command, task.engine, task.model,
+            ),
             order_path=extract_order_path(task.command),
             result_path=_normalize_result_path(task.result_path or extract_result_path(task.command), repo_root),
         )

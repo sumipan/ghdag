@@ -16,7 +16,8 @@ from pathlib import Path
 
 from ghdag.core.capabilities import DANGEROUS_FULL_ACCESS
 from ghdag.core.command import build_llm_cmd
-from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+from ghdag.llm.registry import load_engine_modules
 
 
 def substitute_vars(template: str, variables: dict[str, str]) -> str:
@@ -33,6 +34,16 @@ def _default_model_for_engine(engine: str) -> str:
     if spec is None or spec.default_model is None:
         return ""
     return spec.default_model
+
+
+def _stdin_engine_choices() -> tuple[str, ...]:
+    return tuple(
+        sorted(
+            name
+            for name, spec in ENGINE_SPECS.items()
+            if spec.input_mode is not InputMode.ARGV
+        )
+    )
 
 
 def _build_command(engine: str, model: str) -> list[str]:
@@ -80,10 +91,12 @@ def run_with_template(
 
 
 def main() -> None:
+    load_engine_modules()
+    engine_choices = _stdin_engine_choices()
     parser = argparse.ArgumentParser(description="Run conditional LLM step")
     parser.add_argument(
         "--engine",
-        choices=("claude", "cursor", "codex"),
+        choices=engine_choices,
         default="claude",
         help="LLM CLI engine (default: claude)",
     )
