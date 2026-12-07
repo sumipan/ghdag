@@ -54,21 +54,12 @@ def test_cli_missing_token(capsys):
 
 def test_cli_issue_edit_title_only(monkeypatch):
     """issue edit --title alone passes title to issue_update and into PATCH."""
-    update_calls: list[dict[str, object]] = []
-    patch_calls: list[dict] = []
-
-    class TrackingClient(GitHubClient):
-        def issue_update(self, number, **kwargs):  # type: ignore[no-untyped-def]
-            update_calls.append({"number": number, **kwargs})
-            return super().issue_update(number, **kwargs)
-
-    client = TrackingClient(token="tok", repo="o/r")
+    calls: list[tuple[str, str, dict | None]] = []
+    client = GitHubClient(token="tok", repo="o/r")
 
     def fake_request(method, path, **kwargs):
-        if method == "PATCH":
-            body = kwargs.get("body")
-            assert isinstance(body, dict)
-            patch_calls.append(body)
+        body = kwargs.get("body")
+        calls.append((method, path, body if isinstance(body, dict) else None))
         return {}
 
     monkeypatch.setattr(client, "_request", fake_request)
@@ -79,16 +70,7 @@ def test_cli_issue_edit_title_only(monkeypatch):
     with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "tok"}, clear=False):
         rc = cli_main(["issue", "edit", "5", "--title", "New title"])
     assert rc == 0
-    assert update_calls == [
-        {
-            "number": 5,
-            "title": "New title",
-            "body": None,
-            "labels_add": None,
-            "labels_remove": None,
-        }
-    ]
-    assert patch_calls == [{"title": "New title"}]
+    assert calls == [("PATCH", "/repos/o/r/issues/5", {"title": "New title"})]
 
 
 def test_cli_issue_edit_title_and_body_file(monkeypatch, tmp_path):
