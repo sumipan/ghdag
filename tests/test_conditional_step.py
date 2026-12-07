@@ -103,6 +103,7 @@ register_engine(
     template.write_text("order", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")
+    monkeypatch.delitem(sys.modules, "register_sample_engine", raising=False)
     _reset_engine_module_loader()
     argv = [
         "conditional_step",
@@ -126,6 +127,7 @@ register_engine(
         )
     finally:
         ENGINE_SPECS.pop("sample-engine", None)
+        sys.modules.pop("register_sample_engine", None)
         _reset_engine_module_loader()
 
 
@@ -157,6 +159,7 @@ register_engine(
     template.write_text("order", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_argv_engine")
+    monkeypatch.delitem(sys.modules, "register_argv_engine", raising=False)
     _reset_engine_module_loader()
     monkeypatch.setattr(
         sys,
@@ -169,4 +172,5 @@ register_engine(
         assert exc.value.code == 2
     finally:
         ENGINE_SPECS.pop("sample-shell", None)
+        sys.modules.pop("register_argv_engine", None)
         _reset_engine_module_loader()
