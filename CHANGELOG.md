@@ -7,6 +7,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.162.0 - 2026-12-07
+
+### Added
+
+- llm: remove session compaction and resume parent sessions directly
+- llm: add register_engine and GHDAG_ENGINE_MODULES loading
+- llm: remove built-in agy and publish adapter types
+- ui,workflow: derive engine labels from ENGINE_SPECS
+
+### Changed
+
+- pipeline: drop safe-default env override and config resolver
+- config: remove dormant session compaction and safe-default env accessors
+- llm: route engine differences through EngineSpec and adapters
+- dag: extract TaskLauncher pre-launch checks into launch gates
+- dag: explain quota gate holder sync in TaskLauncher
+- dag: split TaskLauncher post-exit logic into modules (#8746)
+- command: remove unused register_command_adapter public API
+- engine: centralize per-engine tables in EngineSpec (#8976)
+- dag: carry launch gate side effects in GateVerdict
+- dag: extract completion apply from TaskLauncher
+
+### Fixed
+
+- repair: cast dynamic adapter load for mypy no-any-return (#8744)
+- repair: accept optional DagConfig timezone in launch gates (#8745)
+- repair: merge orphans imports for ruff I001 (#8746)
+- normalize permission builder resolution errors
+- make engine registration API available during module loading
+- address CP2 review findings
+- restore registered engine test state
+- repair: patch cancel test and AC5 relaunch success case (#8985)
+
 ## 0.161.2 - 2026-12-06
 
 ### Fixed
