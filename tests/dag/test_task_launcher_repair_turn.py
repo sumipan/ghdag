@@ -123,6 +123,45 @@ def test_repair_relaunch_is_owned_by_task_launcher(tmp_path: Path) -> None:
     assert uuid not in launcher.quota_gate.snapshot().running_tasks
 
 
+def test_repair_relaunch_success_applies_once_without_fallback(tmp_path: Path) -> None:
+    """Refs #8985 AC5 — successful relaunch skips fallback apply and done marker."""
+    launcher = _make_launcher(tmp_path)
+    uuid = "repair-success"
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("ok\n", encoding="utf-8")
+    task = Task(
+        uuid=uuid,
+        command="claude -p < order.md",
+        engine="claude",
+        result_path=str(result),
+    )
+    _seed_running(launcher, uuid, task)
+    fallback_done = f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
+    fallback = CompletionDecision(done=fallback_done, metrics_status="failure")
+    relaunch = RepairRelaunch(
+        engine="claude",
+        command="claude -p repaired",
+        fallback=fallback,
+    )
+
+    apply_calls: list[CompletionDecision] = []
+
+    def fake_apply(services, _uuid, exit_ctx, facts, decision, **kwargs):
+        apply_calls.append(decision)
+        return relaunch
+
+    with (
+        patch("ghdag.dag.task_launcher.apply_completion", side_effect=fake_apply),
+        patch.object(launcher, "_relaunch_running_task", return_value=True),
+    ):
+        launcher.check_completions()
+
+    assert len(apply_calls) == 1
+    done = tmp_path / "jobs" / "done" / uuid
+    assert not done.exists()
+    launcher._hooks.on_task_failure.assert_not_called()
+
+
 def test_claude_supports_repair_resume() -> None:
     """Refs sumipan/ghdag#8746 AC6; sumipan/ghdag#8339 AC11."""
     assert engine_supports_repair_resume("claude") is True
