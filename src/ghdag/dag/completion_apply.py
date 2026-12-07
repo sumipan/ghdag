@@ -1,0 +1,588 @@
+"""Apply ``CompletionDecision`` side effects after task exit (#8985)."""
+
+from __future__ import annotations
+
+import logging
+import os
+import tempfile
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
+from ghdag.dag.completion import (
+    CircuitAction,
+    CompletionDecision,
+    CompletionFacts,
+    ContractErrorFact,
+    FanoutFact,
+    FanoutState,
+    HookKind,
+    QuotaPauseFact,
+    ResultActionKind,
+    decide_completion,
+)
+from ghdag.dag.completion_facts import ExitContext
+from ghdag.dag.engine_quarantine import EngineQuarantine
+from ghdag.dag.fanout import FanoutError, parse_fanout_spec
+from ghdag.dag.fanout_manager import FanOutManager
+from ghdag.dag.hooks import DagHooks
+from ghdag.dag.launch_gates import QuotaWaitingGate
+from ghdag.dag.models import DagConfig, Task
+from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
+from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
+from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.redact import redact_text
+from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.session import SessionStore
+from ghdag.quota import QuotaGate
+
+logger = logging.getLogger(__name__)
+
+_STDERR_ARTIFACT_MAX_BYTES = 1_048_576
+
+
+def stderr_payload_bytes(text: str) -> bytes:
+    """Redact and cap diagnostic text at 1 MiB, keeping the UTF-8 tail."""
+    redacted = redact_text(text).text
+    payload = redacted.encode("utf-8")
+    if len(payload) <= _STDERR_ARTIFACT_MAX_BYTES:
+        return payload
+    tail = payload[-_STDERR_ARTIFACT_MAX_BYTES:]
+    while tail and (tail[0] & 0xC0) == 0x80:
+        tail = tail[1:]
+    return tail
+
+
+def _task_request_id(task: Task) -> str | None:
+    return task.annotations.get("_request_id")
+
+
+def _state_dir(config: DagConfig) -> Path:
+    return Path(config.exec_done_dir).parent
+
+
+def _queue_audit_path(config: DagConfig) -> Path:
+    state = _state_dir(config)
+    return Path(config.audit_path or state / "audit.jsonl")
+
+
+@dataclass
+class CompletionApplyServices:
+    config: DagConfig
+    hooks: DagHooks
+    quota_gate: QuotaGate
+    quota_waiting: QuotaWaitingGate
+    engine_quarantine: EngineQuarantine
+    circuit_breaker: CircuitBreakerPolicy
+    fanout_manager: FanOutManager
+    session_store: SessionStore
+    promote_fn: Callable[[str | None], None]
+
+
+@dataclass(frozen=True)
+class RepairRelaunch:
+    engine: str | None
+    command: str
+    fallback: CompletionDecision
+
+
+def extract_completion_usage(
+    exit_ctx: ExitContext,
+) -> tuple[int | None, float | None, int | None, int | None]:
+    adapter = get_output_adapter(exit_ctx.engine)
+    usage = adapter.extract_token_usage(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
+    if usage is None:
+        return None, None, None, None
+    return (
+        usage.token_count,
+        usage.cost_usd,
+        usage.cache_read_tokens,
+        usage.cache_creation_tokens,
+    )
+
+
+def _persist_failure_stderr(
+    config: DagConfig,
+    uuid: str,
+    retry_depth: int,
+    diagnostic: str,
+) -> str | None:
+    if not diagnostic:
+        return None
+    try:
+        payload = stderr_payload_bytes(diagnostic)
+        if not payload:
+            return None
+        queue_dir = _state_dir(config)
+        dest_dir = queue_dir / "stderr" / uuid
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        stem = f"{ts}-r{retry_depth}"
+        dest_path = dest_dir / f"{stem}.log"
+        suffix = 0
+        while dest_path.exists():
+            suffix += 1
+            dest_path = dest_dir / f"{stem}-{suffix}.log"
+        fd, tmp = tempfile.mkstemp(dir=dest_dir, prefix=".tmp-", suffix=".log")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(payload)
+            os.replace(tmp, dest_path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return dest_path.relative_to(queue_dir).as_posix()
+    except OSError as exc:
+        logger.warning("Failed to persist stderr artifact for [%s]: %s", uuid, exc)
+        return None
+
+
+def _enrich_metrics_stderr_path(
+    config: DagConfig,
+    uuid: str,
+    task: Task,
+    diagnostic: str,
+    metrics: TaskMetrics,
+) -> TaskMetrics:
+    rel = _persist_failure_stderr(config, uuid, task.retry, diagnostic)
+    if rel is None:
+        return metrics
+    return replace(metrics, stderr_path=rel)
+
+
+def call_task_failure(
+    services: CompletionApplyServices,
+    uuid: str,
+    task: Task,
+    returncode: int,
+    diagnostic: str,
+    metrics: TaskMetrics,
+) -> None:
+    metrics = _enrich_metrics_stderr_path(
+        services.config, uuid, task, diagnostic, metrics
+    )
+    services.hooks.on_task_failure(uuid, task, returncode, diagnostic, metrics)
+
+
+def call_task_empty_result(
+    services: CompletionApplyServices,
+    uuid: str,
+    task: Task,
+    stderr_text: str,
+    metrics: TaskMetrics,
+) -> None:
+    metrics = _enrich_metrics_stderr_path(
+        services.config, uuid, task, stderr_text, metrics
+    )
+    services.hooks.on_task_empty_result(uuid, task, stderr_text, metrics)
+
+
+def _unlink_task_result(task: Task) -> None:
+    if task.result_path and Path(task.result_path).exists():
+        Path(task.result_path).unlink()
+
+
+def _report_quota_pause(
+    services: CompletionApplyServices,
+    pause: QuotaPauseFact,
+    engine: str | None,
+    uuid: str,
+) -> None:
+    engines = pause.engines
+    if not engines and isinstance(engine, str):
+        engines = (engine,)
+    observed = datetime.now(timezone.utc)
+    for eng in engines:
+        if not eng:
+            continue
+        if pause.set_by is not None:
+            services.quota_gate.report(
+                engine=eng,
+                status="paused",
+                observed_at=observed,
+                resume_at=pause.resume_at,
+                reason=pause.reason,
+                set_by=pause.set_by,
+            )
+        else:
+            services.quota_gate.report(
+                engine=eng,
+                status="paused",
+                observed_at=observed,
+                resume_at=pause.resume_at,
+                reason=pause.reason,
+            )
+
+
+def _apply_result_action(
+    task: Task,
+    effective_result_path: str | None,
+    decision: CompletionDecision,
+) -> None:
+    if decision.result_action == ResultActionKind.WRITE_ENGINE_ERROR:
+        if task.result_path is not None and decision.engine_error_summary:
+            Path(task.result_path).write_text(
+                decision.engine_error_summary, encoding="utf-8"
+            )
+
+
+def _build_completion_metrics(
+    uuid: str,
+    exit_ctx: ExitContext,
+    decision: CompletionDecision,
+    *,
+    token_count,
+    cost_usd,
+    cache_read_tokens,
+    cache_creation_tokens,
+) -> TaskMetrics | None:
+    if decision.metrics_status is None:
+        return None
+    return TaskMetrics(
+        uuid=uuid,
+        engine=exit_ctx.engine,
+        model=exit_ctx.model,
+        wall_time_sec=round(exit_ctx.finished_at - exit_ctx.started_at, 3),
+        token_count=token_count,
+        status=decision.metrics_status,
+        started_at=exit_ctx.started_at,
+        finished_at=exit_ctx.finished_at,
+        correlation_id=exit_ctx.task.idempotency_key,
+        failure_class=decision.failure_class,
+        failure_class_reason=decision.failure_class_reason,
+        request_id=_task_request_id(exit_ctx.task),
+        cost_usd=cost_usd,
+        cache_read_tokens=cache_read_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+    )
+
+
+def _run_success_postprocess(
+    services: CompletionApplyServices,
+    uuid: str,
+    task: Task,
+    component: str,
+    callback: Callable[[], None],
+) -> None:
+    try:
+        callback()
+    except Exception as exc:
+        logger.exception(
+            "Success postprocess %s failed for task [%s]: %s",
+            component,
+            uuid,
+            exc,
+        )
+        try:
+            append_audit_record(
+                _queue_audit_path(services.config),
+                {
+                    "schema_version": 3,
+                    "event_type": "task_success_postprocess_failed",
+                    "timestamp": now_ts(services.config.timezone),
+                    "uuid": uuid,
+                    "status": "success",
+                    "component": component,
+                    "exception_type": type(exc).__name__,
+                    "error_message": str(exc),
+                    "correlation_id": task.idempotency_key,
+                    "request_id": _task_request_id(task),
+                },
+            )
+        except Exception:
+            logger.exception(
+                "Failed to write success postprocess audit for task [%s] component %s",
+                uuid,
+                component,
+            )
+
+
+def _apply_completion_state(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    decision: CompletionDecision,
+    effective_result_path: str | None,
+) -> None:
+    _apply_result_action(exit_ctx.task, effective_result_path, decision)
+
+    if decision.quota_pause is not None:
+        _report_quota_pause(services, decision.quota_pause, exit_ctx.engine, uuid)
+
+    wait_quota_active = (
+        decision.wait_quota is not None
+        and decision.wait_quota.invalid_reason is None
+    )
+    if decision.result_action == ResultActionKind.UNLINK and decision.done is None:
+        if not wait_quota_active:
+            _unlink_task_result(exit_ctx.task)
+
+    if (
+        decision.wait_quota is not None
+        and decision.wait_quota.invalid_reason is None
+        and decision.wait_quota.engines
+    ):
+        observed = datetime.now(timezone.utc)
+        for eng_name in decision.wait_quota.engines:
+            services.quota_gate.report(
+                engine=eng_name,
+                status="paused",
+                observed_at=observed,
+                resume_at=decision.wait_quota.after,
+                reason="pipeline WAIT_QUOTA",
+                set_by=f"task:{uuid}",
+            )
+        append_audit_record(
+            _queue_audit_path(services.config),
+            {
+                "schema_version": 1,
+                "event_type": "task_waiting",
+                "uuid": uuid,
+                "engines": list(decision.wait_quota.engines),
+                "after": (
+                    decision.wait_quota.after.isoformat()
+                    if decision.wait_quota.after is not None
+                    else None
+                ),
+                "reason": "pipeline WAIT_QUOTA",
+                "observed_at": observed.isoformat(),
+                "correlation_id": uuid,
+            },
+        )
+        services.quota_waiting.enter(uuid, tuple(decision.wait_quota.engines))
+        if effective_result_path:
+            try:
+                Path(effective_result_path).unlink()
+            except OSError:
+                logger.warning(
+                    "Failed to remove WAIT_QUOTA result for [%s]",
+                    uuid,
+                    exc_info=True,
+                )
+
+    if decision.quarantine and isinstance(exit_ctx.engine, str):
+        services.engine_quarantine.enter(exit_ctx.engine, cooldown=300)
+        write_quarantine_audit(
+            _queue_audit_path(services.config),
+            engine=exit_ctx.engine,
+            action="enter",
+            cooldown_sec=300,
+        )
+
+    if decision.done is not None:
+        state_mark_done(services.config.exec_done_dir, uuid, decision.done)
+        if decision.result_action == ResultActionKind.UNLINK:
+            _unlink_task_result(exit_ctx.task)
+
+    if decision.retry_audit:
+        stderr_text = exit_ctx.stderr_text
+        write_task_retry_audit(
+            _queue_audit_path(services.config),
+            uuid=uuid,
+            attempt=exit_ctx.task.retry + 1,
+            failure_class=FailureClass.ENGINE_ERROR,
+            stderr_excerpt=(stderr_text[:200] if stderr_text else None),
+        )
+
+
+def _dispatch_completion_hook(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    decision: CompletionDecision,
+    metrics: TaskMetrics | None,
+) -> None:
+    hook = decision.hook
+    if hook is None:
+        return
+    if hook.kind == HookKind.CANCELLED:
+        on_cancel = getattr(services.hooks, "on_task_cancelled", None)
+        if on_cancel is not None:
+            on_cancel(uuid, exit_ctx.task)
+    elif hook.kind == HookKind.FAILURE and metrics is not None:
+        call_task_failure(
+            services,
+            uuid,
+            exit_ctx.task,
+            hook.returncode if hook.returncode is not None else exit_ctx.returncode,
+            hook.message or "",
+            metrics,
+        )
+    elif hook.kind == HookKind.REJECTED and metrics is not None:
+        services.hooks.on_task_rejected(
+            uuid,
+            exit_ctx.task,
+            exit_ctx.task.retry,
+            bool(hook.is_final),
+            metrics,
+        )
+    elif hook.kind == HookKind.EMPTY_RESULT and metrics is not None:
+        call_task_empty_result(
+            services, uuid, exit_ctx.task, exit_ctx.stderr_text, metrics
+        )
+    elif hook.kind == HookKind.SUCCESS and metrics is not None:
+        _run_success_postprocess(
+            services,
+            uuid,
+            exit_ctx.task,
+            "on_task_success",
+            lambda: services.hooks.on_task_success(uuid, exit_ctx.task, metrics),
+        )
+
+
+def _apply_completion_circuit(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    decision: CompletionDecision,
+) -> None:
+    if decision.circuit == CircuitAction.RECORD_FAILURE:
+        if services.circuit_breaker.record_failure():
+            append_audit_record(
+                _queue_audit_path(services.config),
+                {
+                    "schema_version": 1,
+                    "event_type": "circuit_breaker_tripped",
+                    "trigger_uuid": uuid,
+                    "consecutive_failures": services.circuit_breaker.consecutive_failures,
+                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+    elif decision.circuit == CircuitAction.RESET:
+        _run_success_postprocess(
+            services,
+            uuid,
+            exit_ctx.task,
+            "circuit_breaker.reset",
+            services.circuit_breaker.reset,
+        )
+
+
+def _spawn_completion_fanout(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    facts: CompletionFacts,
+    decision: CompletionDecision,
+    metrics: TaskMetrics | None,
+    *,
+    effective_result_path: str | None,
+    token_count,
+    cost_usd,
+    cache_read_tokens,
+    cache_creation_tokens,
+) -> RepairRelaunch | None:
+    if not decision.fanout_spawn or metrics is None:
+        return None
+    fanout_spec = parse_fanout_spec(effective_result_path)
+    assert fanout_spec is not None
+    try:
+        services.fanout_manager.spawn(
+            uuid,
+            exit_ctx.task,
+            fanout_spec,
+            metrics,
+            queue_dir=_state_dir(services.config),
+        )
+    except FanoutError as exc:
+        spawn_facts = replace(
+            facts,
+            fanout=FanoutFact(
+                state=FanoutState.SPAWN_FAILED,
+                error=ContractErrorFact(exc.code, exc.message, exc.hint),
+            ),
+        )
+        spawn_decision = decide_completion(
+            spawn_facts,
+            max_retry=services.config.max_retry,
+            task_timeout=services.config.task_timeout,
+        )
+        return apply_completion(
+            services,
+            uuid,
+            exit_ctx,
+            spawn_facts,
+            spawn_decision,
+            effective_result_path=effective_result_path,
+            token_count=token_count,
+            cost_usd=cost_usd,
+            cache_read_tokens=cache_read_tokens,
+            cache_creation_tokens=cache_creation_tokens,
+        )
+    return None
+
+
+def apply_completion(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    facts: CompletionFacts,
+    decision: CompletionDecision,
+    *,
+    effective_result_path: str | None,
+    token_count: int | None,
+    cost_usd: float | None,
+    cache_read_tokens: int | None,
+    cache_creation_tokens: int | None,
+) -> RepairRelaunch | None:
+    """Apply one completion decision. Return repair relaunch request when needed."""
+    if decision.repair is not None:
+        engine = exit_ctx.engine if isinstance(exit_ctx.engine, str) else None
+        command = prepare_repair_turn(
+            uuid,
+            exit_ctx.task,
+            engine,
+            decision.repair,
+            result_path=effective_result_path,
+            config=services.config,
+            session_store=services.session_store,
+            quota_gate=services.quota_gate,
+        )
+        if command is not None:
+            return RepairRelaunch(
+                engine=engine,
+                command=command,
+                fallback=fallback_decision(uuid, decision),
+            )
+        decision = fallback_decision(uuid, decision)
+
+    _apply_completion_state(services, uuid, exit_ctx, decision, effective_result_path)
+    metrics = _build_completion_metrics(
+        uuid,
+        exit_ctx,
+        decision,
+        token_count=token_count,
+        cost_usd=cost_usd,
+        cache_read_tokens=cache_read_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+    )
+    _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics)
+    _apply_completion_circuit(services, uuid, exit_ctx, decision)
+    fanout_relaunch = _spawn_completion_fanout(
+        services,
+        uuid,
+        exit_ctx,
+        facts,
+        decision,
+        metrics,
+        effective_result_path=effective_result_path,
+        token_count=token_count,
+        cost_usd=cost_usd,
+        cache_read_tokens=cache_read_tokens,
+        cache_creation_tokens=cache_creation_tokens,
+    )
+    if fanout_relaunch is not None:
+        return fanout_relaunch
+
+    if decision.promote:
+        _run_success_postprocess(
+            services,
+            uuid,
+            exit_ctx.task,
+            "promote",
+            lambda: services.promote_fn(effective_result_path),
+        )
+    return None

@@ -104,7 +104,7 @@ def test_circuit_breaker_reset_exception_still_promotes(tmp_path) -> None:
 
 
 
-@patch("ghdag.dag.task_launcher.append_audit_record", side_effect=OSError("disk full"))
+@patch("ghdag.dag.completion_apply.append_audit_record", side_effect=OSError("disk full"))
 def test_audit_write_failure_keeps_success(mock_append, tmp_path) -> None:
     engine, hooks = _make_engine(tmp_path)
     engine._launcher._promote_fn = MagicMock()

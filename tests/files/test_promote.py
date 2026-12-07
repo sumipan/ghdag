@@ -125,7 +125,7 @@ class TestDagHooksIntegration:
         )
         engine._launcher._running["t1"] = rt
 
-        with patch("ghdag.dag.task_launcher.state_mark_done"), patch(
+        with patch("ghdag.dag.completion_apply.state_mark_done"), patch(
             "ghdag.files.promote._write_promote_audit"
         ):
             engine._launcher.check_completions()
