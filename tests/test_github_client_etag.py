@@ -30,13 +30,12 @@ def _no_env_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GHDAG_ETAG_CACHE", raising=False)
 
 
-def test_304_returns_cached_body_without_updating_rate_limit(
-    github_http: Any,
-) -> None:
-    """On HTTP 304, return cached body and do not update _last_rate_limit."""
+def test_list_all_issues_revalidates_with_etag(github_http: Any) -> None:
+    """Repeated list_all_issues sends If-None-Match and reuses cached bodies on 304."""
     client = _make_client()
+    issues = [{"number": 1, "labels": []}]
     github_http.enqueue(
-        [{"number": 42, "title": "cached"}],
+        issues,
         headers={
             "ETag": _REALISTIC_ETAG,
             "X-RateLimit-Remaining": "100",
@@ -47,31 +46,15 @@ def test_304_returns_cached_body_without_updating_rate_limit(
     )
     github_http.enqueue(None, status=304, headers={"ETag": _REALISTIC_ETAG})
 
-    client._request("GET", "/repos/owner/repo/issues", etag=True)
+    first = client.list_all_issues("open")
     assert client.get_last_rate_limit() is not None
     assert client.get_last_rate_limit()["remaining"] == 100
 
-    result = client._request("GET", "/repos/owner/repo/issues", etag=True)
-    assert result == [{"number": 42, "title": "cached"}]
+    second = client.list_all_issues("open")
+    assert first == second == issues
     assert client.get_last_rate_limit()["remaining"] == 100
+    assert _inm(github_http.requests[1]) == _REALISTIC_ETAG
     assert len(github_http.requests) == 2
-
-
-def test_list_all_issues_uses_etag(monkeypatch: pytest.MonkeyPatch) -> None:
-    """list_all_issues calls _request with etag=True."""
-    client = _make_client()
-    seen: list[bool] = []
-
-    def fake_request(method, path, **kwargs):
-        seen.append(bool(kwargs.get("etag")))
-        if kwargs.get("return_link_header"):
-            return [{"number": 1, "labels": []}], None
-        return [{"number": 1, "labels": []}]
-
-    monkeypatch.setattr(client, "_request", fake_request)
-    result = client.list_all_issues("open")
-    assert result == [{"number": 1, "labels": []}]
-    assert any(seen)
 
 
 def test_issue_get_sends_if_none_match_and_uses_304_body(
