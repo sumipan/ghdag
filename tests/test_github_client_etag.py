@@ -77,7 +77,7 @@ def test_list_all_issues_uses_etag(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_issue_get_sends_if_none_match_and_uses_304_body(
     github_http: Any,
 ) -> None:
-    """Refs nexus #8987 (consolidated from test_github_client_etag_all_gets)."""
+    """Refs #8987 (consolidated from test_github_client_etag_all_gets)."""
     issue = {"number": 7, "state": "open", "labels": [{"name": "design:done"}]}
     github_http.enqueue(issue, headers={"ETag": _ETAG, "X-RateLimit-Remaining": "4999"})
     github_http.enqueue(None, status=304)

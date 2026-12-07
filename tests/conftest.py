@@ -1,4 +1,4 @@
-"""Shared urllib fakes for GitHubClient unit tests (nexus #8987)."""
+"""Shared urllib fakes for GitHubClient unit tests (#8987)."""
 
 from __future__ import annotations
 
