@@ -1,0 +1,404 @@
+"""Tests for completion decision application (#8985)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.core.vocabulary import (
+    DONE_CANCELLED,
+    DONE_EMPTY_RESULT,
+    DONE_ENGINE_ENV_ERROR,
+    DONE_ENGINE_ERROR,
+    DONE_REJECTED,
+    DONE_TIMEOUT,
+    PIPELINE_REPLY_BLOCK_FAILED,
+    PIPELINE_WAIT_QUOTA,
+)
+from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
+from ghdag.dag.completion import (
+    CircuitAction,
+    CompletionDecision,
+    CompletionFacts,
+    EngineErrorFact,
+    FanoutFact,
+    FanoutState,
+    HookDecision,
+    HookKind,
+    WaitQuotaFact,
+    decide_completion,
+)
+from ghdag.dag.completion_apply import (
+    CompletionApplyServices,
+    apply_completion,
+    call_task_failure,
+)
+from ghdag.dag.completion_facts import ExitContext
+from ghdag.dag.engine_quarantine import EngineQuarantine
+from ghdag.dag.fanout import FanoutError
+from ghdag.dag.hooks import DagHooks
+from ghdag.dag.launch_gates import QuotaWaitingGate
+from ghdag.dag.models import DagConfig, Task
+from ghdag.llm.session import SessionStore
+from ghdag.quota import QuotaGate
+
+
+def _base_facts(**overrides) -> CompletionFacts:
+    base = CompletionFacts(
+        returncode=0,
+        cancelled=False,
+        timed_out=False,
+        retry=0,
+        engine="cursor",
+        stderr_text="",
+    )
+    return replace(base, **overrides)
+
+
+def _exit_ctx(
+    tmp_path: Path,
+    task: Task,
+    *,
+    engine: str | None = "cursor",
+    returncode: int = 0,
+    stderr_text: str = "",
+) -> ExitContext:
+    return ExitContext(
+        was_cancelled=False,
+        was_timeout=False,
+        finished_at=1_700_000_001.0,
+        returncode=returncode,
+        stderr_text=stderr_text,
+        stdout_data=b"",
+        stderr_bytes=stderr_text.encode("utf-8"),
+        task=task,
+        engine=engine,
+        model=None,
+        started_at=1_700_000_000.0,
+    )
+
+
+def _make_services(
+    tmp_path: Path,
+    *,
+    hooks: DagHooks | None = None,
+    fanout_manager: MagicMock | None = None,
+    promote_fn=None,
+    circuit_breaker: CircuitBreakerPolicy | None = None,
+) -> CompletionApplyServices:
+    jobs = tmp_path / "jobs"
+    done = jobs / "done"
+    done.mkdir(parents=True, exist_ok=True)
+    config = DagConfig(
+        exec_jsonl_path=jobs / "exec.jsonl",
+        exec_done_dir=done,
+        max_repair_turns=1,
+    )
+    gate = QuotaGate(jobs / "quota-gate.json", audit_path=jobs / "audit.jsonl")
+    holder = [gate]
+    quota_waiting = QuotaWaitingGate(jobs, holder)
+    hooks = hooks or MagicMock(spec=DagHooks)
+    fanout_manager = fanout_manager or MagicMock()
+    circuit_breaker = circuit_breaker or CircuitBreakerPolicy(float("inf"), 2**31)
+    return CompletionApplyServices(
+        config=config,
+        hooks=hooks,
+        quota_gate=gate,
+        quota_waiting=quota_waiting,
+        engine_quarantine=EngineQuarantine(),
+        circuit_breaker=circuit_breaker,
+        fanout_manager=fanout_manager,
+        session_store=SessionStore(jobs / ".sessions"),
+        promote_fn=promote_fn or (lambda _: None),
+    )
+
+
+def test_apply_completion_success_preserves_effect_order(tmp_path: Path) -> None:
+    """Refs #8985 AC1 — success hook, circuit reset, then promotion."""
+    order: list[str] = []
+    hooks = MagicMock(spec=DagHooks)
+    hooks.on_task_success.side_effect = lambda *a, **k: order.append("success")
+    original_reset = CircuitBreakerPolicy.reset
+
+    def track_reset(self: CircuitBreakerPolicy) -> None:
+        order.append("circuit_reset")
+        original_reset(self)
+
+    services = _make_services(
+        tmp_path,
+        hooks=hooks,
+        promote_fn=lambda _path: order.append("promote"),
+    )
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("ok\n", encoding="utf-8")
+    task = Task(uuid="u1", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task)
+    decision = CompletionDecision(
+        done=0,
+        metrics_status="success",
+        hook=HookDecision(kind=HookKind.SUCCESS),
+        circuit=CircuitAction.RESET,
+        promote=True,
+    )
+
+    with patch.object(CircuitBreakerPolicy, "reset", track_reset):
+        apply_completion(
+            services,
+            "u1",
+            exit_ctx,
+            _base_facts(),
+            decision,
+            effective_result_path=str(result),
+            token_count=None,
+            cost_usd=None,
+            cache_read_tokens=None,
+            cache_creation_tokens=None,
+        )
+
+    assert (tmp_path / "jobs" / "done" / "u1").read_text(encoding="utf-8") == "0"
+    assert result.exists()
+    assert order == ["success", "circuit_reset", "promote"]
+
+
+@pytest.mark.parametrize(
+    ("facts", "max_retry", "task_timeout", "expect_done", "expect_hook", "unlink_result"),
+    [
+        (
+            _base_facts(
+                engine_error=EngineErrorFact(
+                    kind="RATE_LIMIT",
+                    message="slow down",
+                    retryable=True,
+                ),
+                returncode=1,
+            ),
+            2,
+            60.0,
+            DONE_ENGINE_ERROR,
+            HookKind.FAILURE,
+            False,
+        ),
+        (
+            _base_facts(timed_out=True, returncode=-9),
+            2,
+            30.0,
+            DONE_TIMEOUT,
+            HookKind.FAILURE,
+            False,
+        ),
+        (
+            _base_facts(cancelled=True, returncode=-15),
+            2,
+            60.0,
+            DONE_CANCELLED,
+            HookKind.CANCELLED,
+            False,
+        ),
+        (
+            _base_facts(rejected=True, retry=0),
+            2,
+            60.0,
+            DONE_REJECTED,
+            HookKind.REJECTED,
+            True,
+        ),
+        (
+            _base_facts(result_empty=True),
+            2,
+            60.0,
+            DONE_EMPTY_RESULT,
+            HookKind.EMPTY_RESULT,
+            False,
+        ),
+        (
+            _base_facts(
+                pipeline_status=PIPELINE_REPLY_BLOCK_FAILED,
+                reply_block_error=None,
+            ),
+            2,
+            60.0,
+            f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}",
+            HookKind.FAILURE,
+            False,
+        ),
+        (
+            _base_facts(
+                returncode=1,
+                failure_class=FailureClass.ENGINE_ENVIRONMENT_ERROR,
+                stderr_text="missing binary",
+            ),
+            2,
+            60.0,
+            DONE_ENGINE_ENV_ERROR,
+            HookKind.FAILURE,
+            False,
+        ),
+    ],
+)
+def test_apply_completion_failure_matrix(
+    tmp_path: Path,
+    facts: CompletionFacts,
+    max_retry: int,
+    task_timeout: float,
+    expect_done: str | int,
+    expect_hook: HookKind,
+    unlink_result: bool,
+) -> None:
+    """Refs #8985 AC2."""
+    hooks = MagicMock(spec=DagHooks)
+    hooks.on_task_cancelled = MagicMock()
+    services = _make_services(tmp_path, hooks=hooks)
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("body\n", encoding="utf-8")
+    task = Task(uuid="u-fail", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task, returncode=facts.returncode, stderr_text="diag")
+    decision = decide_completion(facts, max_retry=max_retry, task_timeout=task_timeout)
+
+    apply_completion(
+        services,
+        "u-fail",
+        exit_ctx,
+        facts,
+        decision,
+        effective_result_path=str(result),
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+
+    assert (tmp_path / "jobs" / "done" / "u-fail").read_text(encoding="utf-8") == str(
+        expect_done
+    )
+    assert result.exists() is not unlink_result
+    if expect_hook == HookKind.FAILURE:
+        hooks.on_task_failure.assert_called_once()
+        _args, _kwargs = hooks.on_task_failure.call_args
+        metrics = _args[4]
+        assert metrics.status == "failure"
+    elif expect_hook == HookKind.CANCELLED:
+        hooks.on_task_cancelled.assert_called_once()
+    elif expect_hook == HookKind.REJECTED:
+        hooks.on_task_rejected.assert_called_once()
+    elif expect_hook == HookKind.EMPTY_RESULT:
+        hooks.on_task_empty_result.assert_called_once()
+
+
+def test_apply_completion_wait_quota_records_pause_without_done(tmp_path: Path) -> None:
+    """Refs #8985 AC3."""
+    services = _make_services(tmp_path)
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("wait\n", encoding="utf-8")
+    task = Task(uuid="wq", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task)
+    after = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    facts = _base_facts(
+        pipeline_status=PIPELINE_WAIT_QUOTA,
+        wait_quota=WaitQuotaFact(engines=("claude",), after=after),
+    )
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+
+    apply_completion(
+        services,
+        "wq",
+        exit_ctx,
+        facts,
+        decision,
+        effective_result_path=str(result),
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+
+    assert not (tmp_path / "jobs" / "done" / "wq").exists()
+    assert not result.exists()
+    snap = services.quota_gate.snapshot()
+    assert snap.engines["claude"].status == "paused"
+    assert (tmp_path / "jobs" / "quota-waiting" / "wq.json").exists()
+    audit_lines = (tmp_path / "jobs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    waiting = [json.loads(line) for line in audit_lines if line.strip()]
+    assert any(r.get("event_type") == "task_waiting" for r in waiting)
+
+
+def test_apply_completion_fanout_failure_returns_repair_relaunch(tmp_path: Path) -> None:
+    """Refs #8985 AC4."""
+    fanout = MagicMock()
+    fanout.spawn.side_effect = FanoutError("spawn failed", hint="fix")
+    services = _make_services(tmp_path, fanout_manager=fanout)
+    services.session_store.record("fanout-u", "claude", "sess-1")
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text(
+        "```ghdag\nstatus: ok\nchildren:\n"
+        '  - id: child-1\n    command: "true"\n```\n',
+        encoding="utf-8",
+    )
+    task = Task(
+        uuid="fanout-u",
+        command="claude -p < order.md",
+        engine="claude",
+        result_path=str(result),
+    )
+    exit_ctx = _exit_ctx(tmp_path, task, engine="claude")
+    facts = _base_facts(engine="claude", fanout=FanoutFact(state=FanoutState.PRESENT))
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    assert decision.fanout_spawn is True
+
+    relaunch = apply_completion(
+        services,
+        "fanout-u",
+        exit_ctx,
+        facts,
+        decision,
+        effective_result_path=str(result),
+        token_count=10,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+
+    assert relaunch is not None
+    assert relaunch.command
+    assert not (tmp_path / "jobs" / "done" / "fanout-u").exists()
+
+
+def test_failure_hook_persists_bounded_stderr_path(tmp_path: Path) -> None:
+    """Refs #8985 AC6."""
+    services = _make_services(tmp_path)
+    hooks = services.hooks
+    captured: list[TaskMetrics] = []
+
+    def record_failure(_uuid, _task, _rc, _msg, metrics: TaskMetrics) -> None:
+        captured.append(metrics)
+
+    hooks.on_task_failure.side_effect = record_failure
+    task = Task(uuid="stderr-u", command="true", retry=0)
+    diagnostic = "x" * (1_048_576 + 64) + "TAIL"
+    metrics = TaskMetrics(
+        uuid="stderr-u",
+        engine="cursor",
+        model=None,
+        wall_time_sec=1.0,
+        token_count=None,
+        status="failure",
+        started_at=1.0,
+        finished_at=2.0,
+        correlation_id=None,
+        failure_class=FailureClass.UNKNOWN_FAILURE,
+    )
+
+    call_task_failure(services, "stderr-u", task, 1, diagnostic, metrics)
+
+    assert len(captured) == 1
+    rel = captured[0].stderr_path
+    assert rel is not None
+    artifact = tmp_path / "jobs" / rel
+    assert artifact.exists()
+    assert artifact.stat().st_size <= 1_048_576
+    assert artifact.read_bytes().endswith(b"TAIL")
