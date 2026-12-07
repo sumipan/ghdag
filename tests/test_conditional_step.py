@@ -1,5 +1,9 @@
+import sys
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from ghdag.workflow import conditional_step
 from ghdag.workflow.conditional_step import run_with_template, substitute_vars
 
 
@@ -61,3 +65,108 @@ def test_run_with_template_returns_exit_code(tmp_path):
         code = run_with_template(str(template_file), {})
 
     assert code == 1
+
+
+def _reset_engine_module_loader() -> None:
+    import ghdag.llm.registry as registry
+
+    registry._LOAD_COMPLETE = False
+    registry._LOADING = False
+    registry._LOADED_MODULES.clear()
+
+
+def test_main_accepts_registered_stdin_engine(tmp_path, monkeypatch):
+    """Issue Refs #8986 AC4."""
+    from ghdag.core.engine_spec import ENGINE_SPECS
+
+    module_path = tmp_path / "register_sample_engine.py"
+    module_path.write_text(
+        """
+from ghdag.llm import EngineSpec, InputMode, PromptFlag, register_engine
+
+register_engine(
+    EngineSpec(
+        name="sample-engine",
+        cli="sample-cli",
+        input_mode=InputMode.STDIN,
+        prompt_flag=PromptFlag.FLAG_ONLY,
+        prompt_flag_token="-p",
+        model_flag="--model",
+        default_model="sample-engine-fast",
+        allowed_models=("sample-engine-fast",),
+    )
+)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    template = tmp_path / "order.md"
+    template.write_text("order", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")
+    _reset_engine_module_loader()
+    argv = [
+        "conditional_step",
+        "--engine",
+        "sample-engine",
+        "--model",
+        "sample-engine-fast",
+        str(template),
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    try:
+        with patch.object(conditional_step, "run_with_template", return_value=0) as mock_run:
+            with pytest.raises(SystemExit) as exc:
+                conditional_step.main()
+        assert exc.value.code == 0
+        mock_run.assert_called_once_with(
+            str(template),
+            {},
+            model="sample-engine-fast",
+            engine="sample-engine",
+        )
+    finally:
+        ENGINE_SPECS.pop("sample-engine", None)
+        _reset_engine_module_loader()
+
+
+def test_main_rejects_argv_engine(tmp_path, monkeypatch):
+    """Issue Refs #8986 AC5."""
+    from ghdag.core.engine_spec import ENGINE_SPECS
+
+    module_path = tmp_path / "register_argv_engine.py"
+    module_path.write_text(
+        """
+from ghdag.llm import EngineSpec, InputMode, PromptFlag, register_engine
+
+register_engine(
+    EngineSpec(
+        name="sample-shell",
+        cli="sample-bash",
+        input_mode=InputMode.ARGV,
+        prompt_flag=PromptFlag.NONE,
+        prompt_flag_token=None,
+        model_flag=None,
+        default_model=None,
+        allowed_models=("sample-bash",),
+    )
+)
+""".lstrip(),
+        encoding="utf-8",
+    )
+    template = tmp_path / "order.md"
+    template.write_text("order", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_argv_engine")
+    _reset_engine_module_loader()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["conditional_step", "--engine", "sample-shell", str(template)],
+    )
+    try:
+        with pytest.raises(SystemExit) as exc:
+            conditional_step.main()
+        assert exc.value.code == 2
+    finally:
+        ENGINE_SPECS.pop("sample-shell", None)
+        _reset_engine_module_loader()
