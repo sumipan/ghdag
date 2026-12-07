@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import io
+import http.client
 import json
 import os
 import urllib.error
 import urllib.parse
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -200,7 +201,9 @@ def test_pr_list_slash_branch_passes_owner_prefix(monkeypatch: pytest.MonkeyPatc
     assert qs.get("head", [""])[0] == "o:feat/issue-1759-abcd1234"
 
 
-def test_pr_ready_sends_graphql_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_pr_ready_sends_graphql_mutation(
+    monkeypatch: pytest.MonkeyPatch, github_http: Any
+) -> None:
     client = GitHubClient(token="tok", repo="o/r")
 
     def fake_request(method: str, path: str, **kwargs: object) -> dict:
@@ -209,29 +212,12 @@ def test_pr_ready_sends_graphql_mutation(monkeypatch: pytest.MonkeyPatch) -> Non
         raise AssertionError(f"unexpected REST: {method} {path}")
 
     monkeypatch.setattr(client, "_request", fake_request)
-
-    class FakeResp:
-        def read(self) -> bytes:
-            return json.dumps({"data": {"markPullRequestReadyForReview": {}}}).encode()
-
-        def __enter__(self) -> FakeResp:
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            pass
-
-    captured_req: list[object] = []
-
-    def fake_urlopen(req: object, timeout: int = 60) -> FakeResp:
-        captured_req.append(req)
-        return FakeResp()
-
-    monkeypatch.setattr("ghdag.github_client.urllib.request.urlopen", fake_urlopen)
+    github_http.enqueue({"data": {"markPullRequestReadyForReview": {}}})
     client.pr_ready(7)
-    assert len(captured_req) == 1
-    req = captured_req[0]
-    assert req.full_url == GRAPHQL_URL  # type: ignore[attr-defined]
-    payload = json.loads(req.data.decode())  # type: ignore[attr-defined]
+    assert len(github_http.requests) == 1
+    req = github_http.requests[0]
+    assert req.full_url == GRAPHQL_URL
+    payload = json.loads(req.data.decode())
     assert "markPullRequestReadyForReview" in payload["query"]
     assert payload["variables"] == {"id": "PR_node_123"}
 
@@ -258,55 +244,29 @@ def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("ghdag.github_client.time.sleep", lambda *_: None)
 
 
-def test_transient_exhausted_raises_network_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    import http.client
-
+def test_transient_exhausted_raises_network_error(
+    monkeypatch: pytest.MonkeyPatch, github_http: Any
+) -> None:
     from ghdag.core.exceptions import NetworkError
 
     _no_sleep(monkeypatch)
     client = GitHubClient(token="tok", repo="o/r")
-    calls: list[int] = []
-
-    def fake_urlopen(req: object, timeout: int = 120) -> None:
-        calls.append(1)
-        raise http.client.RemoteDisconnected("gone")
-
-    monkeypatch.setattr("ghdag.github_client.urllib.request.urlopen", fake_urlopen)
+    for _ in range(3):
+        github_http.enqueue_raise(http.client.RemoteDisconnected("gone"))
     with pytest.raises(NetworkError):
         client._request("GET", "/repos/o/r/issues/1")
-    assert len(calls) == 3
+    assert len(github_http.requests) == 3
 
 
-def test_http_502_retried_then_success(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_http_502_retried_then_success(
+    monkeypatch: pytest.MonkeyPatch, github_http: Any
+) -> None:
     _no_sleep(monkeypatch)
     client = GitHubClient(token="tok", repo="o/r")
-    calls: list[int] = []
-
-    class FakeResp:
-        def read(self) -> bytes:
-            return json.dumps({"ok": True}).encode()
-
-        def __enter__(self) -> "FakeResp":
-            return self
-
-        def __exit__(self, *args: object) -> None:
-            pass
-
-    def fake_urlopen(req: object, timeout: int = 120) -> FakeResp:
-        calls.append(1)
-        if len(calls) == 1:
-            raise urllib.error.HTTPError(
-                url="https://api.github.com/x",
-                code=502,
-                msg="Bad Gateway",
-                hdrs=mock.MagicMock(**{"get.return_value": None}),
-                fp=io.BytesIO(b"{}"),
-            )
-        return FakeResp()
-
-    monkeypatch.setattr("ghdag.github_client.urllib.request.urlopen", fake_urlopen)
+    github_http.enqueue({}, status=502)
+    github_http.enqueue({"ok": True})
     assert client._request("GET", "/repos/o/r/issues/1") == {"ok": True}
-    assert len(calls) == 2
+    assert len(github_http.requests) == 2
 
 
 def test_issue_update_tolerates_delete_404(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -335,15 +295,14 @@ def test_issue_update_converges_when_target_already_applied(
 
     client = GitHubClient(token="tok", repo="o/r")
 
-    def fake_request(method: str, path: str, **kwargs: object) -> None:
+    def fake_request(method: str, path: str, **kwargs: object) -> dict | None:
+        if method == "GET" and path.endswith("/issues/1"):
+            return {"number": 1, "labels": [{"name": "new"}]}
         if method == "POST":
             raise NetworkError("Network error: connection reset")
         return None
 
     monkeypatch.setattr(client, "_request", fake_request)
-    monkeypatch.setattr(
-        client, "issue_get", lambda n, fields=None: {"labels": [{"name": "new"}]}
-    )
     client.issue_update(1, labels_remove=["old"], labels_add=["new"])  # must not raise
 
 
@@ -352,15 +311,14 @@ def test_issue_update_reraises_when_not_converged(monkeypatch: pytest.MonkeyPatc
 
     client = GitHubClient(token="tok", repo="o/r")
 
-    def fake_request(method: str, path: str, **kwargs: object) -> None:
+    def fake_request(method: str, path: str, **kwargs: object) -> dict | None:
+        if method == "GET" and path.endswith("/issues/1"):
+            return {"number": 1, "labels": [{"name": "old"}]}
         if method == "DELETE":
             raise NetworkError("down")
         return None
 
     monkeypatch.setattr(client, "_request", fake_request)
-    monkeypatch.setattr(
-        client, "issue_get", lambda n, fields=None: {"labels": [{"name": "old"}]}
-    )
     with pytest.raises(NetworkError):
         client.issue_update(1, labels_remove=["old"], labels_add=["new"])
 
@@ -368,43 +326,9 @@ def test_issue_update_reraises_when_not_converged(monkeypatch: pytest.MonkeyPatc
 # --- rate_limit_max_wait_sec / GHDAG_RATE_LIMIT_MAX_WAIT_SEC (#3752) ---
 
 
-def _rate_limited_error(reset_at: int) -> urllib.error.HTTPError:
-    hdrs = mock.MagicMock()
-    values = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(reset_at)}
-    hdrs.get = lambda k, d=None: values.get(k, d)
-    return urllib.error.HTTPError(
-        url="https://api.github.com/x",
-        code=403,
-        msg="Forbidden",
-        hdrs=hdrs,
-        fp=io.BytesIO(json.dumps({"message": "API rate limit exceeded"}).encode()),
-    )
-
-
-class _OkResp:
-    headers: dict = {}
-
-    def read(self) -> bytes:
-        return b'{"ok": true}'
-
-    def __enter__(self) -> _OkResp:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        pass
-
-
-def _fake_rate_limited_then_ok(reset_at: int, calls: list[int]):
-    def fake_urlopen(req: object, timeout: int = 120) -> _OkResp:
-        calls.append(1)
-        if len(calls) == 1:
-            raise _rate_limited_error(reset_at)
-        return _OkResp()
-
-    return fake_urlopen
-
-
-def test_rate_limit_max_wait_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_rate_limit_max_wait_from_env(
+    monkeypatch: pytest.MonkeyPatch, github_http: Any
+) -> None:
     """AC-4: GHDAG_RATE_LIMIT_MAX_WAIT_SEC=5 is used as the limit."""
     import time
 
@@ -417,16 +341,19 @@ def test_rate_limit_max_wait_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
     client = GitHubClient(token="tok", repo="o/r")
     assert client._rate_limit_max_wait_sec == 5
-    calls: list[int] = []
-    monkeypatch.setattr(
-        "ghdag.github_client.urllib.request.urlopen",
-        _fake_rate_limited_then_ok(now + 6, calls),
+    github_http.enqueue(
+        {"message": "API rate limit exceeded"},
+        status=403,
+        headers={
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(now + 6),
+        },
     )
 
     with pytest.raises(RateLimitError):
         client._request("GET", "/repos/o/r/issues/1")
     assert slept == []
-    assert len(calls) == 1
+    assert len(github_http.requests) == 1
 
 
 def test_rate_limit_max_wait_default_when_env_unset_or_invalid(
@@ -438,57 +365,21 @@ def test_rate_limit_max_wait_default_when_env_unset_or_invalid(
     assert GitHubClient(token="tok", repo="o/r")._rate_limit_max_wait_sec == 900
 
 
-class _GraphqlResp:
-    def __init__(self, payload: dict) -> None:
-        self._payload = payload
-        self.headers: dict[str, str] = {}
-
-    def read(self) -> bytes:
-        return json.dumps(self._payload).encode()
-
-    def __enter__(self) -> _GraphqlResp:
-        return self
-
-    def __exit__(self, *args: object) -> None:
-        pass
-
-
-def test_graphql_passes_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_graphql_passes_variables(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    captured: list[object] = []
-
-    def fake_urlopen(req: object, timeout: int = 120) -> _GraphqlResp:
-        captured.append(req)
-        return _GraphqlResp({"data": None})
-
-    monkeypatch.setattr("ghdag.github_client.urllib.request.urlopen", fake_urlopen)
+    github_http.enqueue({"data": None})
     assert client.graphql("query($n: Int!) { x(n: $n) }", {"n": 1}) == {}
-    payload = json.loads(captured[0].data.decode())  # type: ignore[attr-defined]
+    payload = json.loads(github_http.requests[0].data.decode())
     assert payload["variables"] == {"n": 1}
 
 
-def test_graphql_errors_raise_github_api_error(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_graphql_errors_raise_github_api_error(github_http: Any) -> None:
     from ghdag.core.exceptions import GitHubApiError
 
     client = GitHubClient(token="tok", repo="o/r")
-    monkeypatch.setattr(
-        "ghdag.github_client.urllib.request.urlopen",
-        lambda req, timeout=120: _GraphqlResp({"errors": [{"message": "boom"}]}),
-    )
+    github_http.enqueue({"errors": [{"message": "boom"}]})
     with pytest.raises(GitHubApiError, match="boom"):
         client.graphql("query { x }")
-
-
-def _rate_limited_http_error(reset: str | None = None) -> urllib.error.HTTPError:
-    body = json.dumps({"message": "rate limit exceeded"}).encode()
-    values = {"X-RateLimit-Remaining": "0"}
-    if reset is not None:
-        values["X-RateLimit-Reset"] = reset
-    hdrs = mock.MagicMock()
-    hdrs.get = lambda k, d=None: values.get(k, d)
-    return urllib.error.HTTPError(
-        url=GRAPHQL_URL, code=403, msg="Forbidden", hdrs=hdrs, fp=io.BytesIO(body)
-    )
 
 
 def test_issue_close_sends_state_reason(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -551,18 +442,18 @@ def test_issue_get_state_reason_none_when_open(
     }
 
 
-def test_graphql_rate_limit_beyond_wait_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_graphql_rate_limit_beyond_wait_raises(github_http: Any) -> None:
     import time as _time
 
     from ghdag.core.exceptions import RateLimitError
 
     client = GitHubClient(token="tok", repo="o/r", rate_limit_max_wait_sec=1)
     reset = str(int(_time.time()) + 3600)
-
-    def fake_urlopen(req: object, timeout: int = 120) -> None:
-        raise _rate_limited_http_error(reset)
-
-    monkeypatch.setattr("ghdag.github_client.urllib.request.urlopen", fake_urlopen)
+    github_http.enqueue(
+        {"message": "rate limit exceeded"},
+        status=403,
+        headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset},
+    )
     with pytest.raises(RateLimitError) as exc_info:
         client.graphql("query { ok }")
     assert exc_info.value.reset_at == int(reset)
