@@ -52,17 +52,12 @@ def test_cli_missing_token(capsys):
     assert "GITHUB_TOKEN is not set" in capsys.readouterr().err
 
 
-def test_cli_issue_edit_title_only(monkeypatch):
-    """issue edit --title alone passes title to issue_update and into PATCH."""
-    calls: list[tuple[str, str, dict | None]] = []
+def test_cli_issue_edit_title_only(monkeypatch, github_http):
+    """issue edit --title alone sends PATCH with the title field."""
+    import json
+
     client = GitHubClient(token="tok", repo="o/r")
-
-    def fake_request(method, path, **kwargs):
-        body = kwargs.get("body")
-        calls.append((method, path, body if isinstance(body, dict) else None))
-        return {}
-
-    monkeypatch.setattr(client, "_request", fake_request)
+    github_http.enqueue({})
     monkeypatch.setattr(
         "ghdag.github_cli.get_forge",
         lambda *a, **k: client,
@@ -70,7 +65,10 @@ def test_cli_issue_edit_title_only(monkeypatch):
     with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "tok"}, clear=False):
         rc = cli_main(["issue", "edit", "5", "--title", "New title"])
     assert rc == 0
-    assert calls == [("PATCH", "/repos/o/r/issues/5", {"title": "New title"})]
+    req = github_http.requests[0]
+    assert req.get_method() == "PATCH"
+    assert req.full_url.endswith("/repos/o/r/issues/5")
+    assert json.loads(req.data.decode()) == {"title": "New title"}
 
 
 def test_cli_issue_edit_title_and_body_file(monkeypatch, tmp_path):
@@ -230,26 +228,23 @@ def test_cli_pr_edit_number_and_title(monkeypatch):
     assert captured["kwargs"]["body"] is None
 
 
-def test_pr_update_patches_pulls_endpoint(monkeypatch):
+def test_pr_update_patches_pulls_endpoint(github_http):
     """GitHubClient.pr_update PATCHes pulls, not issues."""
+    import json
+
     client = GitHubClient(token="tok", repo="o/r")
-    calls = []
-
-    def fake_request(method, path, **kwargs):
-        calls.append((method, path, kwargs.get("body")))
-        return {}
-
-    monkeypatch.setattr(client, "_request", fake_request)
+    github_http.enqueue({})
     client.pr_update(7, body="new body")
-    assert calls == [("PATCH", "/repos/o/r/pulls/7", {"body": "new body"})]
+    req = github_http.requests[0]
+    assert req.get_method() == "PATCH"
+    assert req.full_url.endswith("/repos/o/r/pulls/7")
+    assert json.loads(req.data.decode()) == {"body": "new body"}
 
 
-def test_pr_diff_raw(monkeypatch):
+def test_pr_diff_raw(github_http):
     client = GitHubClient(token="tok", repo="o/r")
-
-    def fake_request(method, path, **kwargs):
-        assert kwargs.get("raw") is True
-        return "diff content"
-
-    monkeypatch.setattr(client, "_request", fake_request)
+    github_http.enqueue(b"diff content")
     assert client.pr_diff(9) == "diff content"
+    req = github_http.requests[0]
+    accept = {k.lower(): v for k, v in req.headers.items()}["accept"]
+    assert accept == "application/vnd.github.diff"
