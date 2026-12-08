@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
-from ghdag_workflow_conftest_helpers import _make_templates
 
 from ghdag.core.models.workflow import StepConfig
 from ghdag.io.audit import AuditContext
@@ -14,6 +14,13 @@ from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.loader import load_workflows
 
 _TEST_AUDIT = AuditContext(source="test")
+
+
+def _make_templates(base_dir: Path, *names: str) -> None:
+    tdir = base_dir / "templates"
+    tdir.mkdir(exist_ok=True)
+    for name in names:
+        (tdir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
 
 
 def _make_queue(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TaskQueue:
