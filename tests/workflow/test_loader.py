@@ -581,3 +581,124 @@ handlers:
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(tmp_path)
         assert exc_info.value.code == "STEP_RESUME_FROM_INVALID"
+
+
+_SHELL_STEP_YAML = """\
+name: {name}
+triggers:
+  - label: "{name}:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: p1
+        engine: shell
+"""
+
+
+def test_load_workflows_reads_folder_workflow_with_folder_templates(tmp_path) -> None:
+    """Refs Issue #9064 AC1 — folder workflow.yml uses its folder as template_dir."""
+    review = tmp_path / "review"
+    review.mkdir()
+    (review / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="review"), encoding="utf-8"
+    )
+    (review / "p1.md").write_text('echo "ok"\n', encoding="utf-8")
+
+    configs = load_workflows(tmp_path)
+    assert len(configs) == 1
+    assert configs[0].name == "review"
+    assert configs[0].template_dir == str(review.resolve())
+
+
+def test_load_workflows_folder_workflow_template_dir_relative_to_folder(
+    tmp_path,
+) -> None:
+    """Refs Issue #9064 AC2 — template_dir is relative to the workflow folder."""
+    review = tmp_path / "review"
+    review.mkdir()
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    yaml_with_shared = """\
+name: review
+template_dir: ../shared
+triggers:
+  - label: "review:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: p1
+        engine: shell
+"""
+    (review / "workflow.yml").write_text(yaml_with_shared, encoding="utf-8")
+    (shared / "p1.md").write_text('echo "ok"\n', encoding="utf-8")
+
+    configs = load_workflows(tmp_path)
+    assert configs[0].template_dir == str(shared.resolve())
+
+
+def test_load_workflows_mixed_layouts_keep_flat_behavior_and_order(
+    tmp_path,
+) -> None:
+    """Refs Issue #9064 AC3 — flat files precede folder workflows; flat template_dir unchanged."""
+    (tmp_path / "a.yml").write_text(
+        _SHELL_STEP_YAML.format(name="a"), encoding="utf-8"
+    )
+    _make_templates(tmp_path, "p1")
+    folder_b = tmp_path / "b"
+    folder_b.mkdir()
+    (folder_b / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="b"), encoding="utf-8"
+    )
+    (folder_b / "p1.md").write_text('echo "b"\n', encoding="utf-8")
+
+    configs = load_workflows(tmp_path)
+    assert [c.name for c in configs] == ["a", "b"]
+    assert configs[0].template_dir == str((tmp_path / "templates").resolve())
+    assert configs[1].template_dir == str(folder_b.resolve())
+
+
+def test_load_workflows_ignores_folders_without_workflow_and_deeper_folders(
+    tmp_path,
+) -> None:
+    """Refs Issue #9064 AC4 — template-only folders and nested workflow.yml are skipped."""
+    (tmp_path / "a.yml").write_text(
+        _SHELL_STEP_YAML.format(name="a"), encoding="utf-8"
+    )
+    _make_templates(tmp_path, "p1")
+    template_only = tmp_path / "a"
+    template_only.mkdir()
+    (template_only / "p1.md").write_text("# unused\n", encoding="utf-8")
+    deep = tmp_path / "x" / "y"
+    deep.mkdir(parents=True)
+    (deep / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="deep"), encoding="utf-8"
+    )
+    (deep / "p1.md").write_text('echo "deep"\n', encoding="utf-8")
+
+    configs = load_workflows(tmp_path)
+    assert len(configs) == 1
+    assert configs[0].name == "a"
+
+
+def test_load_workflows_duplicate_name_across_layouts_raises(tmp_path) -> None:
+    """Refs Issue #9064 AC5 — duplicate name across flat and folder layouts fails."""
+    (tmp_path / "dup.yml").write_text(
+        _SHELL_STEP_YAML.format(name="dup"), encoding="utf-8"
+    )
+    _make_templates(tmp_path, "p1")
+    folder_dup = tmp_path / "dup"
+    folder_dup.mkdir()
+    (folder_dup / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="dup"), encoding="utf-8"
+    )
+    (folder_dup / "p1.md").write_text('echo "dup"\n', encoding="utf-8")
+
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    err = exc_info.value
+    assert err.code == "WORKFLOW_NAME_DUPLICATE"
+    assert err.hint is not None
+    assert "dup.yml" in err.hint
+    assert "dup/workflow.yml" in err.hint

@@ -305,3 +305,54 @@ class TestWatchPartialLoad:
         ]
         assert len(records) == 1
         assert records[0]["event_type"] == "workflow_load_failed"
+
+
+def test_watch_once_dispatches_folder_workflow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs Issue #9064 AC7 — watch dispatches a folder-based workflow definition."""
+    forge_root = tmp_path / "forge"
+    forge_root.mkdir()
+    _init_git_repo(forge_root)
+    workflows_dir = tmp_path / "workflows"
+    review = workflows_dir / "review"
+    review.mkdir(parents=True)
+    review_yaml = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - id: hello
+        template: hello
+        engine: shell
+"""
+    (review / "workflow.yml").write_text(review_yaml, encoding="utf-8")
+    (review / "hello.md").write_text('echo "ok"\n', encoding="utf-8")
+    queue_dir = tmp_path / "jobs"
+    queue_dir.mkdir()
+    exec_jsonl = queue_dir / "exec.jsonl"
+    exec_jsonl.write_text("", encoding="utf-8")
+
+    _clear_github_env(monkeypatch)
+    monkeypatch.setenv("GHDAG_FORGE", "local")
+    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(forge_root))
+
+    forge = LocalForge(forge_root)
+    forge.issue_create("title", "body", labels=["review:ready"])
+
+    with mock.patch("urllib.request.urlopen") as urlopen:
+        urlopen.side_effect = AssertionError("GitHub network must not be used")
+        from ghdag.cli import main
+        main([
+            "watch",
+            str(workflows_dir),
+            "--exec-jsonl",
+            str(exec_jsonl),
+            "--once",
+        ])
+
+    lines = [ln for ln in exec_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1
