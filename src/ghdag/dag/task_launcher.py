@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -45,8 +45,13 @@ from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import QuotaGate
 
 from ._nodes import NodeSpec, load_nodes
-from ._process_host import LocalProcessHost, SshProcessHost
-from ._util import _stderr_reader, _stdout_reader
+from ._process_host import (
+    LocalProcessHost,
+    NodeInputError,
+    SshProcessHost,
+    plan_node_inputs,
+)
+from ._util import _extract_tee_target, _stderr_reader, _stdout_reader
 from .circuit_breaker import CircuitBreakerPolicy
 from .completion import CompletionDecision, CompletionFacts, decide_completion
 from .completion_apply import (
@@ -527,7 +532,32 @@ class TaskLauncher:
             self._completion_services(), uuid, task, -1, message, metrics
         )
 
-    def launch(self, uuid: str, task: Task) -> bool:
+    def _fail_node_delivery(
+        self,
+        uuid: str,
+        task: Task,
+        message: str,
+        *,
+        command_before_resume: str | None = None,
+    ) -> bool:
+        self._quota_gate.finish_run(task_uuid=uuid)
+        state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
+        self._report_gate_failure(uuid, task, message)
+        if (
+            command_before_resume is not None
+            and task.command != command_before_resume
+        ):
+            task.command = command_before_resume
+            task.annotations.pop("_command_without_resume", None)
+            task.annotations.pop("resumed_session_id", None)
+        return False
+
+    def launch(
+        self,
+        uuid: str,
+        task: Task,
+        deps: Sequence[Task] = (),
+    ) -> bool:
         """Start a subprocess for the given task and register it in _running."""
         cwd = str(self._config.cwd) if self._config.cwd else None
         launch_engine = task.engine
@@ -574,11 +604,47 @@ class TaskLauncher:
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
 
+        spawn_command = task.command
+        if spawn_host is not None and spawn_node_name is not None:
+            base_dir = cwd or os.getcwd()
+            dep_paths = [
+                dep.result_path or _extract_tee_target(dep.command) or ""
+                for dep in deps
+            ]
+            try:
+                inputs = plan_node_inputs(
+                    task.command,
+                    launch_engine,
+                    dep_paths,
+                    base_dir,
+                )
+            except NodeInputError as exc:
+                msg = (
+                    f"cannot deliver {exc.path} to node {spawn_node_name}: "
+                    f"{exc.reason}"
+                )
+                return self._fail_node_delivery(
+                    uuid,
+                    task,
+                    msg,
+                    command_before_resume=command_before_resume,
+                )
+            if isinstance(spawn_host, SshProcessHost):
+                push_err = spawn_host.push_inputs(uuid, inputs.files)
+                if push_err is not None:
+                    return self._fail_node_delivery(
+                        uuid,
+                        task,
+                        push_err,
+                        command_before_resume=command_before_resume,
+                    )
+            spawn_command = inputs.command
+
         try:
             rt = self._spawn(
                 uuid,
                 task,
-                task.command,
+                spawn_command,
                 launch_engine,
                 cwd,
                 previous_attempt=previous_attempt,
@@ -587,6 +653,8 @@ class TaskLauncher:
             )
         except Exception:
             self._quota_gate.finish_run(task_uuid=uuid)
+            if isinstance(spawn_host, SshProcessHost):
+                spawn_host.release_inputs(uuid)
             if task.command != command_before_resume:
                 task.command = command_before_resume
                 task.annotations.pop("_command_without_resume", None)
@@ -727,6 +795,8 @@ class TaskLauncher:
         del self._running[uuid]
         self._cancelled.discard(uuid)
         self._interrupting.discard(uuid)
+        if isinstance(rt.host, SshProcessHost):
+            rt.host.release_inputs(uuid)
         self._join_reader_threads(rt)
         stderr_bytes = rt.stderr_buf.getvalue()
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
