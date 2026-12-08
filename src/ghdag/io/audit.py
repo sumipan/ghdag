@@ -33,6 +33,7 @@ __all__ = [
     "write_task_exit_audit",
     "write_task_retry_audit",
     "write_repair_turn_audit",
+    "write_workflow_load_failed_audit",
     "_MAX_AUDIT_BYTES",
     "_do_rotate",
     "_maybe_rotate",
@@ -316,6 +317,36 @@ def write_quarantine_audit(
         append_audit_record(audit_path, record)
     except OSError as e:
         print(f"[audit] warning: failed to write quarantine audit: {e}", file=sys.stderr)
+
+
+def write_workflow_load_failed_audit(
+    audit_path: Path,
+    *,
+    file: str,
+    workflow: str | None,
+    code: str,
+    message: str,
+    hint: str | None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one workflow_load_failed event when a workflow file fails to load."""
+    record = {
+        "schema_version": 1,
+        "event_type": "workflow_load_failed",
+        "timestamp": now_ts(tz_name),
+        "file": file,
+        "workflow": workflow,
+        "code": code,
+        "message": message,
+        "hint": hint,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write workflow load failed audit: {e}",
+            file=sys.stderr,
+        )
 
 
 def write_repair_turn_audit(

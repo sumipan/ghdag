@@ -73,3 +73,56 @@ handlers:
         captured = capsys.readouterr()
         first_stderr = captured.err.splitlines()[0]
         assert first_stderr.startswith("error[WORKFLOWS_DIR_NOT_FOUND]:")
+
+
+_MIXED_GOOD_YAML = """\
+name: good
+template_dir: templates
+triggers:
+  - label: "good:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: shell
+"""
+
+_MIXED_BAD_YAML = """\
+name: bad
+template_dir: templates
+triggers:
+  - label: "bad:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: agy
+        model: sample-model
+"""
+
+
+def _write_mixed_workflows(directory: Path) -> None:
+    (directory / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
+    (directory / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
+    _make_templates(directory, "step")
+
+
+def test_validate_mixed_dir_reports_same_json(tmp_path, capsys) -> None:
+    """Refs Issue #9062 AC5 — validate reports all files when some fail to load."""
+    from ghdag.cli import main
+
+    _write_mixed_workflows(tmp_path)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["validate", str(tmp_path), "--json"])
+    assert exc.value.code == 3
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["valid"] is False
+    assert payload["files"] == 2
+    assert payload["workflows"] == ["good"]
+    assert len(payload["errors"]) == 1
+    assert payload["errors"][0]["file"] == "bad.yml"
+    assert payload["errors"][0]["code"] == "STEP_ENGINE_UNKNOWN"
+    assert payload["errors"][0]["hint"]

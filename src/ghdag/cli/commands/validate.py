@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import cast
 
 from ghdag.core.exceptions import CliUsageError
-from ghdag.workflow.loader import ValidationError, load_workflow_file
 
 
 def cmd_validate(args) -> None:
     """Load every workflow YAML in workflows_dir and report validation errors."""
+    from ghdag.workflow.loader import collect_workflows
+
     workflows_dir = Path(args.workflows_dir).resolve()
     if not workflows_dir.exists():
         raise CliUsageError(
@@ -21,26 +22,22 @@ def cmd_validate(args) -> None:
             hint="pass the path to a directory containing workflow YAML files",
         )
 
-    paths = sorted(workflows_dir.glob("*.yml")) + sorted(workflows_dir.glob("*.yaml"))
+    load_result = collect_workflows(workflows_dir)
     errors: list[dict[str, object]] = []
-    workflow_names: list[str] = []
+    workflow_names = [load_result.loaded[p].name for p in sorted(load_result.loaded)]
+    for failure in load_result.failures:
+        rel = failure.path.relative_to(workflows_dir)
+        err = failure.error
+        entry: dict[str, object] = {
+            "file": str(rel),
+            "code": err.code,
+            "message": err.message,
+        }
+        if err.hint is not None:
+            entry["hint"] = err.hint
+        errors.append(entry)
 
-    for path in paths:
-        rel = path.relative_to(workflows_dir)
-        try:
-            wf = load_workflow_file(path)
-            workflow_names.append(wf.name)
-        except ValidationError as exc:
-            entry: dict[str, object] = {
-                "file": str(rel),
-                "code": exc.code,
-                "message": exc.message,
-            }
-            if exc.hint is not None:
-                entry["hint"] = exc.hint
-            errors.append(entry)
-
-    n_files = len(paths)
+    n_files = len(load_result.loaded) + len(load_result.failures)
     n_errors = len(errors)
     valid = n_errors == 0
 
