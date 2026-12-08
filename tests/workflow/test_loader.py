@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,68 @@ from ghdag.core.models.workflow import (
     TriggerConfig,
     WorkflowConfig,
 )
-from ghdag.workflow.loader import ValidationError, load_workflows
+from ghdag.workflow.loader import (
+    ValidationError,
+    collect_workflows,
+    load_workflows,
+)
+
+_MIXED_GOOD_YAML = """\
+name: good
+template_dir: templates
+triggers:
+  - label: "good:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: shell
+"""
+
+_MIXED_BAD_YAML = """\
+name: bad
+template_dir: templates
+triggers:
+  - label: "bad:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: agy
+        model: sample-model
+"""
+
+
+def _write_mixed_good_bad_workflows(directory) -> None:
+    directory = Path(directory)
+    (directory / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
+    (directory / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
+    _make_templates(directory, "step")
+
+
+def test_load_workflows_still_raises_on_first_invalid_file(tmp_path) -> None:
+    """Refs Issue #9062 AC5 — public load_workflows fails on first invalid file."""
+    _write_mixed_good_bad_workflows(tmp_path)
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "STEP_ENGINE_UNKNOWN"
+
+
+def test_collect_workflows_splits_loaded_and_failures(tmp_path) -> None:
+    """Refs Issue #9062 AC6 — collect_workflows splits good and bad definitions."""
+    _write_mixed_good_bad_workflows(tmp_path)
+    result = collect_workflows(tmp_path)
+    assert len(result.loaded) == 1
+    good_path = (tmp_path / "good.yml").resolve()
+    assert good_path in result.loaded
+    assert result.loaded[good_path].name == "good"
+    assert len(result.failures) == 1
+    failure = result.failures[0]
+    assert failure.path == (tmp_path / "bad.yml").resolve()
+    assert failure.workflow_name == "bad"
+    assert failure.error.code == "STEP_ENGINE_UNKNOWN"
 
 
 def test_removed_agy_engine_is_unknown(tmp_path) -> None:
