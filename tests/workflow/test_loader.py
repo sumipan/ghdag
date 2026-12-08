@@ -429,8 +429,9 @@ handlers:
         "3",
         "[gpu]",
         '"${node"',
+        "null",
     ],
-    ids=["empty", "whitespace", "integer", "list", "unclosed_placeholder"],
+    ids=["empty", "whitespace", "integer", "list", "unclosed_placeholder", "null"],
 )
 def test_node_label_invalid_raises_with_code_and_hint(
     tmp_path, node_label_yaml: str
