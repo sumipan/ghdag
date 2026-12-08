@@ -66,6 +66,10 @@ class FanOutManager:
         parent_engine = parent_task.engine or metrics.engine
         parent_model = parent_task.model or metrics.model
 
+        parent_workflow_dir = parent_task.annotations.get("workflow_dir")
+        workflow_dir = (
+            parent_workflow_dir if isinstance(parent_workflow_dir, str) else None
+        )
         staged_children: list[tuple[str, str]] = []
         for child in spec.children:
             child_uuid = _sibling_uuid(parent_uuid, child.id)
@@ -77,6 +81,16 @@ class FanOutManager:
                     child=child,
                     child_uuid=child_uuid,
                     queue_dir=queue,
+                    workflow_dir=workflow_dir,
+                )
+            elif workflow_dir is not None:
+                line = build_child_record_json(
+                    {
+                        "uuid": child_uuid,
+                        "command": child.command or "",
+                        "depends": [],
+                        "annotations": {"workflow_dir": workflow_dir},
+                    }
                 )
             else:
                 line = build_child_jsonl_record(child_uuid, child.command or "")
@@ -264,6 +278,7 @@ class FanOutManager:
         child,
         child_uuid: str,
         queue_dir: Path,
+        workflow_dir: str | None = None,
     ) -> str:
         effective_engine = child.engine or parent_engine
         if not effective_engine:
@@ -325,6 +340,8 @@ class FanOutManager:
         annotations = dict(record.get("annotations") or {})
         annotations["fanout_parent"] = parent_uuid
         annotations["step_name"] = child.id
+        if workflow_dir is not None:
+            annotations["workflow_dir"] = workflow_dir
         record["annotations"] = annotations
         return build_child_record_json(record)
 
