@@ -262,9 +262,14 @@ def test_issue_get_state_reason_legacy_closed_is_completed(
 
 def test_issue_close_invalid_reason_raises_without_change(forge: LocalForge) -> None:
     """Issue #7952 AC4: invalid reason leaves issue open."""
+    from ghdag.core.exceptions import ConfigError
+
     number = forge.issue_create("x", "b")
-    with pytest.raises(ValueError):
-        forge.issue_close(number, reason="other")
+    with pytest.raises(ConfigError) as exc_info:
+        forge.issue_close(number, reason="bogus")
+    assert exc_info.value.code == "FORGE_CLOSE_REASON_INVALID"
+    assert isinstance(exc_info.value, ValueError)
+    assert exc_info.value.hint
     assert forge.issue_get(number, fields=["state"])["state"] == "OPEN"
 
 

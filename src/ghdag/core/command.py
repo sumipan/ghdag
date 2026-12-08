@@ -12,7 +12,7 @@ from typing import Protocol, cast
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.container import container_prefix
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import ConfigError, GhdagError
 
 __all__ = [
     "AdapterNotFoundError",
@@ -133,9 +133,14 @@ def _build_claude_flags(
     # Combining it with an explicit permission_mode is rejected because the meanings conflict.
     if permission.sandbox == "readonly":
         if permission.permission_mode != "default":
-            raise ValueError(
+            raise ConfigError(
                 "sandbox='readonly' conflicts with explicit permission_mode="
-                f"{permission.permission_mode!r}; use one or the other"
+                f"{permission.permission_mode!r}; use one or the other",
+                code="PERMISSION_INVALID",
+                hint=(
+                    "use sandbox='readonly' or set permission_mode, "
+                    "not both"
+                ),
             )
         flags = ["--permission-mode", "plan"]
     else:
@@ -170,8 +175,10 @@ def _build_cursor_flags(
     bypass = dangerously_skip_permissions or permission.permission_mode == "bypassPermissions"
     if permission.sandbox == "readonly":
         if bypass:
-            raise ValueError(
-                "sandbox='readonly' conflicts with --force (bypass permissions)"
+            raise ConfigError(
+                "sandbox='readonly' conflicts with --force (bypass permissions)",
+                code="PERMISSION_INVALID",
+                hint="use sandbox='readonly' or bypass permissions, not both",
             )
         flags += ["--sandbox", "enabled"]
     elif bypass:
@@ -196,8 +203,10 @@ def _build_codex_flags(
     bypass = dangerously_skip_permissions or permission.permission_mode == "bypassPermissions"
     if permission.sandbox == "readonly":
         if bypass:
-            raise ValueError(
-                "sandbox='readonly' conflicts with dangerously-bypass-sandbox"
+            raise ConfigError(
+                "sandbox='readonly' conflicts with dangerously-bypass-sandbox",
+                code="PERMISSION_INVALID",
+                hint="use sandbox='readonly' or bypass permissions, not both",
             )
         flags += ["-s", "read-only"]
     elif bypass:
@@ -213,16 +222,26 @@ def _resolve_permission_flag_builder(
         return None
     module_path, _, func_name = ref.partition(":")
     if not module_path or not func_name:
-        raise ValueError(f"invalid permission_flag_builder ref: {ref!r}")
+        raise ConfigError(
+            f"invalid permission_flag_builder ref: {ref!r}",
+            code="ENGINE_SPEC_INVALID",
+            hint="use module.path:callable_name for permission_flag_builder",
+        )
     try:
         module = importlib.import_module(module_path)
         builder = getattr(module, func_name)
     except (ImportError, AttributeError) as exc:
-        raise ValueError(
-            f"cannot resolve permission_flag_builder ref: {ref!r}"
+        raise ConfigError(
+            f"cannot resolve permission_flag_builder ref: {ref!r}",
+            code="ENGINE_SPEC_INVALID",
+            hint="check the module path and attribute name in the ref",
         ) from exc
     if not callable(builder):
-        raise ValueError(f"permission_flag_builder ref is not callable: {ref!r}")
+        raise ConfigError(
+            f"permission_flag_builder ref is not callable: {ref!r}",
+            code="ENGINE_SPEC_INVALID",
+            hint="permission_flag_builder must name a callable",
+        )
     return cast(Callable[[Permission, bool], list[str]], builder)
 
 
@@ -274,8 +293,10 @@ def render_exec_command(
 
     if spec.input_mode is InputMode.ARGV:
         if in_container:
-            raise ValueError(
-                f"sandbox='container' is not supported for ARGV engine {spec.name!r}"
+            raise ConfigError(
+                f"sandbox='container' is not supported for ARGV engine {spec.name!r}",
+                code="PERMISSION_INVALID",
+                hint="container sandbox is only supported for stdin-based engines",
             )
         pre_args = _capability_pre_subcommand_args(spec, permission)
         parts = [spec.cli, *pre_args, *spec.subcommand]
@@ -290,8 +311,10 @@ def render_exec_command(
     pre_args = _capability_pre_subcommand_args(spec, permission)
     if in_container:
         if spec.input_mode is InputMode.STDIN_NDJSON:
-            raise ValueError(
-                f"sandbox='container' is not supported for STDIN_NDJSON engine {spec.name!r}"
+            raise ConfigError(
+                f"sandbox='container' is not supported for STDIN_NDJSON engine {spec.name!r}",
+                code="PERMISSION_INVALID",
+                hint="container sandbox is only supported for stdin-based engines",
             )
         assert permission is not None
         parts = [*container_prefix(permission), spec.cli]

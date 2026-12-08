@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ghdag.core.exceptions import ConfigError
 from ghdag.quota import QuotaGate
 
 JST = timezone(timedelta(hours=9))
@@ -65,6 +66,27 @@ def test_begin_run_and_drain_race_never_creates_dual_registry(tmp_path: Path) ->
         snapshot = gate.snapshot(now=_dt(12, 2))
         if task_uuid in snapshot.running_tasks:
             gate.finish_run(task_uuid=task_uuid)
+
+
+def test_snapshot_rejects_unsupported_schema_version(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9153 AC2."""
+    state_path = tmp_path / "quota-gate.json"
+    state_path.write_text('{"schema_version": 2}', encoding="utf-8")
+    gate = QuotaGate(state_path)
+    with pytest.raises(ConfigError) as exc_info:
+        gate.snapshot()
+    assert exc_info.value.code == "QUOTA_INVALID_INPUT"
+    assert isinstance(exc_info.value, ValueError)
+    assert exc_info.value.hint
+
+
+def test_constructor_rejects_nonpositive_engine_limit(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9153 AC2."""
+    with pytest.raises(ConfigError) as exc_info:
+        QuotaGate(tmp_path / "quota-gate.json", limits={"claude": 0})
+    assert exc_info.value.code == "QUOTA_INVALID_INPUT"
+    assert isinstance(exc_info.value, ValueError)
+    assert exc_info.value.hint
 
 
 def test_corrupted_state_is_fail_closed(tmp_path: Path) -> None:

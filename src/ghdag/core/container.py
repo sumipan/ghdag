@@ -6,6 +6,7 @@ import os
 import shlex
 
 from ghdag.core.capabilities import Permission
+from ghdag.core.exceptions import ConfigError
 
 __all__ = ["CONTAINER_WORKDIR", "container_prefix"]
 
@@ -28,7 +29,11 @@ def container_prefix(
         ValueError: ``container_image`` is empty or an env entry is not a bare name.
     """
     if not permission.container_image:
-        raise ValueError("sandbox='container' requires a non-empty container_image")
+        raise ConfigError(
+            "sandbox='container' requires a non-empty container_image",
+            code="PERMISSION_INVALID",
+            hint="set container_image when using sandbox='container'",
+        )
 
     docker_bin = permission.docker_bin
     tokens: list[str] = []
@@ -50,8 +55,10 @@ def container_prefix(
         tokens += ["-v", shlex.quote(os.path.expanduser(mount))]
     for name in permission.container_env:
         if not name or "=" in name:
-            raise ValueError(
-                f"container_env entries must be variable names, got {name!r}"
+            raise ConfigError(
+                f"container_env entries must be variable names, got {name!r}",
+                code="PERMISSION_INVALID",
+                hint="list bare environment variable names in container_env",
             )
         tokens += ["-e", shlex.quote(name)]
 

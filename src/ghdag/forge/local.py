@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
-from ghdag.core.exceptions import GitHubApiError
+from ghdag.core.exceptions import ConfigError, GitHubApiError
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS
 
 
@@ -379,9 +379,11 @@ class LocalForge:
 
     def issue_close(self, number: int, *, reason: str = "completed") -> None:
         if reason not in ISSUE_CLOSE_REASONS:
-            raise ValueError(
+            raise ConfigError(
                 f"invalid issue close reason {reason!r}; "
-                f"expected one of {ISSUE_CLOSE_REASONS}"
+                f"expected one of {ISSUE_CLOSE_REASONS}",
+                code="FORGE_CLOSE_REASON_INVALID",
+                hint=f"use one of {sorted(ISSUE_CLOSE_REASONS)}",
             )
         data = self._load_issue(number)
         data["state"] = "closed"
