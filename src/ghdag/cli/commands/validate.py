@@ -50,12 +50,12 @@ def cmd_validate(args) -> None:
         }
         print(json.dumps(payload, ensure_ascii=False))
     else:
-        for err in errors:
-            file_name = err["file"]
-            code = err["code"]
-            message = err["message"]
+        for error_entry in errors:
+            file_name = error_entry["file"]
+            code = error_entry["code"]
+            message = error_entry["message"]
             print(f"{file_name}: error[{code}]: {message}")
-            hint = err.get("hint")
+            hint = error_entry.get("hint")
             if hint:
                 print(f"  hint: {hint}")
         print(f"validated {n_files} file(s), {n_errors} error(s)")
