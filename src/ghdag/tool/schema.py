@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from ghdag.core.exceptions import ConfigError
+
 TOOL_EXIT_CODES: frozenset[str] = frozenset({
     "success",
     "failure",
@@ -30,16 +32,34 @@ class ToolDef:
 
     def __post_init__(self) -> None:
         if not self.name:
-            raise ValueError("ToolDef.name must not be empty")
+            raise ConfigError(
+                "ToolDef.name must not be empty",
+                code="TOOL_REGISTRY_INVALID",
+                hint="set a non-empty tool name",
+            )
         if not self.engine:
-            raise ValueError("ToolDef.engine must not be empty")
+            raise ConfigError(
+                "ToolDef.engine must not be empty",
+                code="TOOL_REGISTRY_INVALID",
+                hint="set the engine that runs this tool",
+            )
         if not self.model:
-            raise ValueError("ToolDef.model must not be empty")
+            raise ConfigError(
+                "ToolDef.model must not be empty",
+                code="TOOL_REGISTRY_INVALID",
+                hint="set the model for this tool",
+            )
         if not self.exit_codes:
-            raise ValueError("ToolDef.exit_codes must not be empty")
+            raise ConfigError(
+                "ToolDef.exit_codes must not be empty",
+                code="TOOL_REGISTRY_INVALID",
+                hint="list at least one exit code mapping",
+            )
         invalid = [code for code in self.exit_codes if code not in TOOL_EXIT_CODES]
         if invalid:
-            raise ValueError(
+            raise ConfigError(
                 f"ToolDef has invalid exit_code(s): {invalid!r}; "
-                f"must be subset of {sorted(TOOL_EXIT_CODES)}"
+                f"must be subset of {sorted(TOOL_EXIT_CODES)}",
+                code="TOOL_REGISTRY_INVALID",
+                hint=f"use exit codes from {sorted(TOOL_EXIT_CODES)}",
             )

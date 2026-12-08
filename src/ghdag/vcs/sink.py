@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.io.audit import append_audit_record, now_ts
 
 __all__ = [
@@ -76,11 +76,23 @@ def _parse_push(push: str) -> tuple[str, float]:
         try:
             sec = float(raw)
         except ValueError:
-            raise ValueError(f"invalid push policy: {push!r}") from None
+            raise ConfigError(
+                f"invalid push policy: {push!r}",
+                code="VCS_CONFIG_INVALID",
+                hint="use immediate, manual, or debounce:<seconds> for push",
+            ) from None
         if sec < 0:
-            raise ValueError(f"invalid push policy: {push!r}")
+            raise ConfigError(
+                f"invalid push policy: {push!r}",
+                code="VCS_CONFIG_INVALID",
+                hint="debounce seconds must be non-negative",
+            )
         return "debounce", sec
-    raise ValueError(f"invalid push policy: {push!r} (expected immediate | debounce:<sec> | manual)")
+    raise ConfigError(
+        f"invalid push policy: {push!r} (expected immediate | debounce:<sec> | manual)",
+        code="VCS_CONFIG_INVALID",
+        hint="use immediate, manual, or debounce:<seconds> for push",
+    )
 
 
 def _first_line(text: str) -> str:

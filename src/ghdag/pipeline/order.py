@@ -106,8 +106,10 @@ class TemplateOrderBuilder:
         try:
             return tmpl.substitute(context)
         except ValueError as e:
-            raise ValueError(
-                f"template render error ({template_path}): {e}"
+            raise ConfigError(
+                f"template render error ({template_path}): {e}",
+                code="TEMPLATE_SYNTAX_INVALID",
+                hint="fix invalid $ placeholder syntax in the order template",
             ) from e
 
     def get_template_hash(self, step_id: str) -> str:

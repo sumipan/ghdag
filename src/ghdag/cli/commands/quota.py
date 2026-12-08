@@ -120,11 +120,18 @@ def cmd_quota_probe(args) -> None:
 
     gate = _build_gate(args.state_dir)
     observed_at = datetime.now(timezone.utc)
-    gate.observe(
-        engine=result.engine,
-        windows=result.windows,
-        observed_at=observed_at,
-    )
+    try:
+        gate.observe(
+            engine=result.engine,
+            windows=result.windows,
+            observed_at=observed_at,
+        )
+    except ValueError as exc:
+        raise GhdagError(
+            str(exc),
+            code="QUOTA_INVALID_INPUT",
+            hint=_quota_state_corruption_hint(args.state_dir),
+        ) from exc
     usage = EngineUsage(observed_at=observed_at, windows=result.windows)
     payload = {
         "engine": result.engine,

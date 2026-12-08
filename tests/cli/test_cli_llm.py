@@ -9,9 +9,18 @@ Test approach:
 from __future__ import annotations
 
 import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+
+def _worktree_src() -> Path:
+    return Path(__file__).resolve().parents[2] / "src"
 
 
 class TestLlmAuditPath:
@@ -123,3 +132,50 @@ class TestLlmStructuredOutput:
             main(["llm"])
         assert exc.value.code == 2
         assert capsys.readouterr().err.splitlines()[0].startswith("error[LLM_PROMPT_REQUIRED]:")
+
+
+def test_llm_invalid_output_adapter_ref_exits_without_traceback(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9153 AC3."""
+    module_name = "broken_output_adapter_engine_9153"
+    module_path = tmp_path / f"{module_name}.py"
+    module_path.write_text(
+        """
+from ghdag.core.engine_spec import EngineSpec, InputMode, PromptFlag
+from ghdag.llm.registry import register_engine
+
+register_engine(
+    EngineSpec(
+        name="broken-out-9153",
+        cli="broken-cli-9153",
+        input_mode=InputMode.STDIN,
+        prompt_flag=PromptFlag.FLAG_ONLY,
+        prompt_flag_token="-p",
+        model_flag="--model",
+        default_model="m",
+        output_adapter="no_colon",
+    )
+)
+""",
+        encoding="utf-8",
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    cli_script = bin_dir / "broken-cli-9153"
+    cli_script.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    cli_script.chmod(cli_script.stat().st_mode | stat.S_IXUSR)
+
+    env = os.environ.copy()
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
+    env["PYTHONPATH"] = f"{tmp_path}{os.pathsep}{_worktree_src()}"
+    env["GHDAG_ENGINE_MODULES"] = module_name
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "ghdag", "llm", "--engine", "broken-out-9153", "hello"],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    assert proc.returncode == 3, proc.stdout
+    assert "error[ENGINE_SPEC_INVALID]" in proc.stderr
+    assert "hint:" in proc.stderr
+    assert "Traceback" not in proc.stderr
