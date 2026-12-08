@@ -67,14 +67,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- declare merge version policy none in checks.yaml
+- Declare merge version policy `none` in the repository checks declaration
 - add trailing newline to checks config
 
 ## 0.160.9 - 2026-12-03
 
 ### Fixed
 
-- declare merge version policy none in checks.yaml
+- Declare merge version policy `none` in the repository checks declaration
 - add trailing newline to checks config
 
 ## 0.160.8 - 2026-12-02
@@ -736,12 +736,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 | `from ghdag.llm import LLMCapabilities, PRESETS` | `from ghdag.llm import Permission, PERMISSIONS` |
 | `ghdag.llm.call(..., capabilities=TEXT_ONLY)` | `ghdag.llm.call(..., permission=TEXT_ONLY)` |
 
-### Consumer migration (sumipan/nexus#6501)
-
-1. Ship this rename in ghdag **v0.130.0**; do not restore `LLMCapabilities` / `PRESETS` / `capabilities=` compatibility shims.
-2. Pinned consumers (sumipan/nexus#6493): each downstream consumer updates `Permission` / `PERMISSIONS` imports and the `permission` keyword together with the ghdag pin to **v0.130.0**.
-3. Record each per-consumer tracking Issue number on sumipan/nexus#6501 before any consumer pin exceeds v0.130.0.
-
 ### Regression test checklist (sumipan/nexus#6501)
 
 | Area | Test |
@@ -1358,7 +1352,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `TaskLauncher.check_completions()`: when a `shell` engine task exits non-zero, stdout (including stderr merged via `2>&1`) is now written to `result_path` with a trailing `EXIT_CODE: <n>` line. Previously the result file was not created on failure, so failure output such as `PIPELINE_STATUS:...` was lost. The done marker, `FailureClass`, and retry decisions are unchanged; successful shell results are unchanged (sumipan/nexus#3957).
+- `TaskLauncher.check_completions()`: when a `shell` engine task exits non-zero, stdout (including stderr merged via `2>&1`) is now written to `result_path` with a trailing `EXIT_CODE: <n>` line. Previously the result file was not created on failure, so failure output such as `PIPELINE_STATUS: ...` was lost. The done marker, `FailureClass`, and retry decisions are unchanged; successful shell results are unchanged (sumipan/nexus#3957).
 
 ## 0.82.0 - 2026-09-26
 
@@ -1438,7 +1432,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `cleanup_queue` Phase 3 (catch-all sweep) no longer archives state files such as `quota-gate-override.json`, `quota-gate.json.lock`, or `pipeline-brake.json.lock`. Phase 3 now only sweeps files whose name contains a 14-digit timestamp or 8-character hex token (UUID first group, short hex, or YYYYMMDD), which identifies them as one-shot artifacts. Additionally, Phase 3 now uses `st_mtime` instead of `st_birthtime` for age comparison, so files that are created once but updated in-place are not swept while they are still being modified. Sweep log lines now include `(token=…, age=…d)`. Resolves sumipan/nexus#3677.
+- `cleanup_queue` Phase 3 (catch-all sweep) no longer archives state files such as `quota-gate-override.json`, `quota-gate.json.lock`, or brake lock files. Phase 3 now only sweeps files whose name contains a 14-digit timestamp or 8-character hex token (UUID first group, short hex, or YYYYMMDD), which identifies them as one-shot artifacts. Additionally, Phase 3 now uses `st_mtime` instead of `st_birthtime` for age comparison, so files that are created once but updated in-place are not swept while they are still being modified. Sweep log lines now include `(token=…, age=…d)` (sumipan/nexus#3677).
 
 ## 0.73.0 - 2026-09-24
 
@@ -1461,7 +1455,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `ghdag dag recover` now archives existing result files to `<result>.prev-<ts>` before clearing the done marker (default behaviour). Use `--keep-results` to preserve the old result. Background: observed that 5 consecutive re-runs after a runner crash all read the same 20:10 result because the old file was never removed. `execute_recover` gains `keep_results: bool = False` and `now: datetime | None` parameters; `RecoverStepInfo` gains `result_path`; `RecoverResult` gains `archived: list[tuple[str, str]]` (sumipan/nexus#3259)
+- `ghdag dag recover` now archives existing result files to `<result>.prev-<ts>` before clearing the done marker (default behaviour). Use `--keep-results` to preserve the old result. Previously, 5 consecutive re-runs after a runner crash all read the same result because the old file was never removed. `execute_recover` gains `keep_results: bool = False` and `now: datetime | None` parameters; `RecoverStepInfo` gains `result_path`; `RecoverResult` gains `archived: list[tuple[str, str]]` (sumipan/nexus#3259)
 
 ## 0.70.0 - 2026-09-24
 
@@ -1479,7 +1473,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Launched tasks receive `GHDAG_TASK_UUID` and `GHDAG_RESULT_PATH` in their environment (`task_launcher._task_env`), so an external dispatcher can call `QuotaGate.defer(task_uuid,...)` before emitting `PIPELINE_STATUS: DEFERRED` (sumipan/nexus#3515 follow-up)
+- Launched tasks receive `GHDAG_TASK_UUID` and `GHDAG_RESULT_PATH` in their environment (`task_launcher._task_env`), so an external dispatcher can call `QuotaGate.defer(task_uuid, ...)` before emitting `PIPELINE_STATUS: DEFERRED` (sumipan/nexus#3515 follow-up)
 
 ## 0.67.0 - 2026-09-22
 
@@ -1493,7 +1487,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- cursor stream-json result / `call_text` body: changed from "only the final complete assistant text after the last tool_call" (v0.60.0, ) to turn reconstruction that joins each assistant turn with `"\n\n"`. The events JSONL stays raw (sumipan/nexus#3255 / sumipan/nexus#3260)
+- cursor stream-json result / `call_text` body: changed from "only the final complete assistant text after the last tool_call" (v0.60.0) to turn reconstruction that joins each assistant turn with `"\n\n"`. The events JSONL stays raw (sumipan/nexus#3255 / sumipan/nexus#3260)
 
 ### Fixed
 
@@ -1507,7 +1501,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Limit `FailureClass.INTERACTIVE_PROMPT` detection to exit ≠ 0, so a trailing `?` (ASCII or full-width) on a successful response is no longer a permanent failure. `looks_like_question` also detects the full-width question mark. `TaskMetrics.failure_class_reason` records the trailing line that triggered the detection (sumipan/nexus#3175)
-- Engine isolation is opt-in via `GHDAG_ENGINE_ISOLATION=1` : claude gets `--disable-slash-commands` only when isolation is on; codex `call()` sets `CODEX_HOME=/var/tmp/ghdag-dag-codex/` only when isolation is on **and** `auth.json` exists there (otherwise skips with a stderr warning). Default (env unset) restores pre-v0.50.0 behavior so host skills / `~/.codex` auth work. cursor still reports `supports_capability(..., "isolation") == False` (sumipan/nexus#3174)
+- Engine isolation is opt-in via `GHDAG_ENGINE_ISOLATION=1`: claude gets `--disable-slash-commands` only when isolation is on; codex `call()` sets `CODEX_HOME=/var/tmp/ghdag-dag-codex/` only when isolation is on **and** `auth.json` exists there (otherwise skips with a stderr warning). Default (env unset) restores pre-v0.50.0 behavior so host skills / `~/.codex` auth work. cursor still reports `supports_capability(..., "isolation") == False` (sumipan/nexus#3174)
 - Unify state resolution in `pipeline.status.task_status` / `dag.recover.plan_recover` on `ghdag.status._step_status_core` / `_read_step_records` (sumipan/nexus#3084)
 - Dead-code cleanup, mypy `ignore_errors` removal, env accessors consolidation, and CHANGELOG versioning for 0.35.0–0.48.0 (sumipan/nexus#3039)
 
@@ -1563,7 +1557,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `GitHubClient._paginate` now follows `Link: rel="next"` (sumipan/nexus#3034)
 - `GitHubClient()` / `_resolve_repo(None)` raise `GhdagError` when `GITHUB_REPOSITORIES` is unset (sumipan/nexus#3034)
-- Classify the codex usage limit as `QUOTA_EXHAUSTED` and extract `resume_at` () (sumipan/nexus#2959)
+- Classify the codex usage limit as `QUOTA_EXHAUSTED` and extract `resume_at` (sumipan/nexus#2959, sumipan/nexus#2961)
 
 ## 0.43.0 — 2026-09-09
 
@@ -1807,9 +1801,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `llm/engines.py`: fix `_build_codex_flags` ignoring `capabilities.permission_mode`, so `permission="dangerous_full_access"` did not add `--dangerously-bypass-approvals-and-sandbox` to the codex exec.jsonl command. `render_exec_command` always calls the builder with `dangerously_skip_permissions=False`, so without checking permission_mode the flag was dropped and codex started in the workspace-write sandbox (writable = cwd + /tmp only, network restricted) and could not write outside cwd. Now uses the same check as `_build_cursor_flags` (, PR #223) (sumipan/nexus#2627)
-- `github_client.py`: add bounded retries to `_request` for transient failures (RemoteDisconnected / BadStatusLine / ConnectionReset family / URLError / 502-504): at most 3 attempts, exponential backoff + jitter, Retry-After honored. Permanent errors such as 401/403/404 are not retried (, PR #222) (sumipan/nexus#2563)
-- `github_client.py`: replace DELETE+POST label handling in `issue_update` with `_converge_labels`. When a response is lost, it re-fetches the current labels and redoes only the remaining work to converge on the target state. DELETE 404 (already absent) counts as success (, PR #222) (sumipan/nexus#2563)
+- `llm/engines.py`: fix `_build_codex_flags` ignoring `capabilities.permission_mode`, so `permission="dangerous_full_access"` did not add `--dangerously-bypass-approvals-and-sandbox` to the codex exec.jsonl command. `render_exec_command` always calls the builder with `dangerously_skip_permissions=False`, so without checking permission_mode the flag was dropped and codex started in the workspace-write sandbox (writable = cwd + /tmp only, network restricted) and could not write outside cwd. Now uses the same check as `_build_cursor_flags` (PR #223) (sumipan/nexus#2627)
+- `github_client.py`: add bounded retries to `_request` for transient failures (RemoteDisconnected / BadStatusLine / ConnectionReset family / URLError / 502-504): at most 3 attempts, exponential backoff + jitter, Retry-After honored. Permanent errors such as 401/403/404 are not retried (PR #222) (sumipan/nexus#2563)
+- `github_client.py`: replace DELETE+POST label handling in `issue_update` with `_converge_labels`. When a response is lost, it re-fetches the current labels and redoes only the remaining work to converge on the target state. DELETE 404 (already absent) counts as success (PR #222) (sumipan/nexus#2563)
 
 ### Notes
 
@@ -1929,35 +1923,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `DagConfig.serialize_mutating`: mutual exclusion that serializes tasks with `annotations._mutates == "true"`. Works independently of `max_concurrency` ( #2079)
+- `DagConfig.serialize_mutating`: mutual exclusion that serializes tasks with `annotations._mutates == "true"`. Works independently of `max_concurrency` (sumipan/nexus#2079)
 
 ## 0.28.13 — 2026-06-13
 
 ### Added
 
-- `dashboard.py`: dashboard aggregation over audit.jsonl (task status, token usage per correlation_id, circuit breaker firing frequency) ( #2083)
-- Add `/api/dashboard/status`, `/api/dashboard/tokens`, `/api/dashboard/cb-firing` endpoints to `server.py` ( #2083)
+- `dashboard.py`: dashboard aggregation over audit.jsonl (task status, token usage per correlation_id, circuit breaker firing frequency) (sumipan/nexus#2083)
+- Add `/api/dashboard/status`, `/api/dashboard/tokens`, `/api/dashboard/cb-firing` endpoints to `server.py` (sumipan/nexus#2083)
 
 ## 0.28.11 — 2026-06-13
 
 ### Added
 
-- `DagEngine` circuit breaker: shuts the engine down when consecutive task failures reach `max_consecutive_failures`. Adds `max_consecutive_failures` / `failure_window_sec` to `DagConfig` ( #2082)
-- `ToolDef` / `FallbackEntry` dataclasses and `ToolRegistry.discover()`: Tool definition discovery by directory walk, file naming convention lint, and duplicate definition detection ( #2087)
+- `DagEngine` circuit breaker: shuts the engine down when consecutive task failures reach `max_consecutive_failures`. Adds `max_consecutive_failures` / `failure_window_sec` to `DagConfig` (sumipan/nexus#2082)
+- `ToolDef` / `FallbackEntry` dataclasses and `ToolRegistry.discover()`: Tool definition discovery by directory walk, file naming convention lint, and duplicate definition detection (sumipan/nexus#2087)
 
 ## 0.28.10 — 2026-06-13
 
 ### Added
 
-- `conditional_step.run_with_template()`: write diagnostic logs for LLM CLI runs (start, completion, elapsed time) to stderr ( #2070)
-- `engine._check_completions()`: persist stdout to `{result_path}.fail` on PROCESS_ERROR / TIMEOUT ( #2070)
+- `conditional_step.run_with_template()`: write diagnostic logs for LLM CLI runs (start, completion, elapsed time) to stderr (sumipan/nexus#2070)
+- `engine._check_completions()`: persist stdout to `{result_path}.fail` on PROCESS_ERROR / TIMEOUT (sumipan/nexus#2070)
 
 ## 0.28.7 — 2026-06-08
 
 ### Added
 
-- `detect_correlation_bursts()` / `get_correlation_top_n()`: helpers for detecting correlation_id bursts in audit.jsonl ( #2007)
-- `WorkflowDispatcher._observe_correlation_burst()`: detects correlation bursts inside the polling loop and logs a warning. A cooldown suppresses duplicates ( #2007)
+- `detect_correlation_bursts()` / `get_correlation_top_n()`: helpers for detecting correlation_id bursts in audit.jsonl (sumipan/nexus#2007)
+- `WorkflowDispatcher._observe_correlation_burst()`: detects correlation bursts inside the polling loop and logs a warning. A cooldown suppresses duplicates (sumipan/nexus#2007)
 
 ## 0.28.2 — 2026-05-30
 
@@ -2256,7 +2250,7 @@ def on_task_success(self, uuid: str, task: Task, metrics: TaskMetrics) -> None: 
 
 ### Fixed
 
-- `workflow/engine.py`: change the exec line of `CursorAdapter.build_exec_line()` from the `cat... | agent -p 'string'` form to the `agent -p --force < order_path` form (stdin redirect). The `agent` CLI ignores stdin when a string is passed to `-p 'string'`, so the order file contents were not read as the prompt (#43)
+- `workflow/engine.py`: change the exec line of `CursorAdapter.build_exec_line()` from the `cat ... | agent -p 'string'` form to the `agent -p --force < order_path` form (stdin redirect). The `agent` CLI ignores stdin when a string is passed to `-p 'string'`, so the order file contents were not read as the prompt (#43)
 
 ## [0.11.5] - 2026-05-03
 
