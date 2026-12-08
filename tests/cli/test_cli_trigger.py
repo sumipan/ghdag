@@ -215,3 +215,104 @@ class TestTriggerStructuredErrors:
         err = capsys.readouterr().err
         assert err.splitlines()[0].startswith("error[WORKFLOW_")
         assert "Traceback" not in err
+
+
+_MIXED_GOOD_YAML = """\
+name: good
+template_dir: templates
+triggers:
+  - label: "good:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        model: claude-sonnet-4-6
+"""
+
+_MIXED_BAD_YAML = """\
+name: bad
+template_dir: templates
+triggers:
+  - label: "bad:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: agy
+        model: sample-model
+"""
+
+
+def _write_mixed_workflows(workflows_dir: Path) -> None:
+    workflows_dir.mkdir(exist_ok=True)
+    (workflows_dir / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
+    (workflows_dir / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
+    tdir = workflows_dir / "templates"
+    tdir.mkdir(exist_ok=True)
+    (tdir / "step.md").write_text("# step\n", encoding="utf-8")
+
+
+class TestTriggerPartialLoad:
+    def test_trigger_valid_workflow_runs_when_another_is_invalid(self, tmp_path):
+        """Refs Issue #9062 AC3 — trigger targets a valid workflow beside an invalid one."""
+        workflows_dir = tmp_path / "workflows"
+        _write_mixed_workflows(workflows_dir)
+        exec_md = tmp_path / "exec.jsonl"
+        exec_md.write_text("")
+
+        mock_dispatch_result = MagicMock()
+        mock_dispatch_result.status = "dispatched"
+        mock_dispatch_result.reason = ""
+        mock_dispatch_result.exec_lines = ['{"uuid": "1", "command": "cat"}']
+        issue_data = {
+            "number": 10, "title": "T", "body": "", "labels": [], "url": "",
+        }
+        mock_github_client = MagicMock()
+        mock_github_client.issue_get.return_value = issue_data
+        trigger_state: dict[str, object] = {"dispatched": False}
+
+        class FakeDispatcher:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def dispatch(self, issue, *args, **kwargs):
+                trigger_state["dispatched"] = True
+                return mock_dispatch_result
+
+        with patch("ghdag.workflow.dispatcher.WorkflowDispatcher", FakeDispatcher), \
+             patch(
+                "ghdag.github_client.create_github_clients",
+                return_value=[mock_github_client],
+            ), \
+             patch("ghdag.pipeline.task_queue.TaskQueue"), \
+             patch("ghdag.pipeline.order.TemplateOrderBuilder"):
+            from ghdag.cli import main
+            main([
+                "trigger", "10",
+                "--handler", "run",
+                "--workflow", "good",
+                "--workflows-dir", str(workflows_dir),
+                "--exec-jsonl", str(exec_md),
+            ])
+
+        assert trigger_state["dispatched"] is True
+
+    def test_trigger_invalid_workflow_exits_with_its_error(self, tmp_path, capsys):
+        """Refs Issue #9062 AC3 — trigger on invalid workflow reports that workflow's error."""
+        workflows_dir = tmp_path / "workflows"
+        _write_mixed_workflows(workflows_dir)
+
+        from ghdag.cli import main
+        with pytest.raises(SystemExit) as exc:
+            main([
+                "trigger", "10",
+                "--handler", "run",
+                "--workflow", "bad",
+                "--workflows-dir", str(workflows_dir),
+            ])
+        assert exc.value.code == 3
+        err = capsys.readouterr().err
+        assert err.splitlines()[0].startswith("error[STEP_ENGINE_UNKNOWN]:")
+        assert any(line.startswith("  hint:") for line in err.splitlines())

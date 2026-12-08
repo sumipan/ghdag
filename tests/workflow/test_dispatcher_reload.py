@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -197,3 +198,106 @@ class TestHotReloadOrderBuilders:
         dispatcher._maybe_reload_workflows()
 
         assert task_queue.order_builder_for("wf").build_order("step", {}) == "from tpl_b"
+
+
+_WF_A = """\
+name: a
+template_dir: tpl_a
+triggers:
+  - label: "a:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+_WF_B_INITIAL = """\
+name: b
+template_dir: tpl_b
+triggers:
+  - label: "b:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+_WF_B_UPDATED = """\
+name: b
+template_dir: tpl_b
+triggers:
+  - label: "b:ready"
+    handler: h
+  - label: "b:extra-ready"
+    handler: extra
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+  extra:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+
+def test_reload_keeps_previous_definition_of_broken_file_and_applies_others(
+    tmp_path: Path,
+) -> None:
+    """Refs Issue #9062 AC4 — per-file reload keeps prior definition for broken files."""
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir(parents=True)
+    (workflows_dir / "a.yml").write_text(_WF_A)
+    (workflows_dir / "b.yml").write_text(_WF_B_INITIAL)
+    tpl_a = workflows_dir / "tpl_a"
+    tpl_a.mkdir()
+    (tpl_a / "step.md").write_text("a step\n")
+    tpl_b = workflows_dir / "tpl_b"
+    tpl_b.mkdir()
+    (tpl_b / "step.md").write_text("b step\n")
+
+    initial = load_workflows(workflows_dir)
+    task_queue = _make_real_pipeline(tmp_path, initial)
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    github = _make_github_mock()
+    dispatcher = WorkflowDispatcher(
+        workflows=initial,
+        workflows_dir=workflows_dir,
+        github_client=github,
+        task_queue=task_queue,
+        queue_dir=str(queue_dir),
+    )
+    assert len(dispatcher._workflows) == 2
+
+    (workflows_dir / "a.yml").write_text("invalid: yaml: {broken")
+    (workflows_dir / "b.yml").write_text(_WF_B_UPDATED)
+    _bump_mtime_ahead(workflows_dir / "a.yml")
+    _bump_mtime_ahead(workflows_dir / "b.yml")
+    dispatcher._maybe_reload_workflows()
+
+    by_name = {wf.name: wf for wf in dispatcher._workflows}
+    assert len(by_name["a"].triggers) == 1
+    assert by_name["a"].triggers[0].label == "a:ready"
+    assert len(by_name["b"].triggers) == 2
+    assert any(t.label == "b:extra-ready" for t in by_name["b"].triggers)
+
+    audit_path = queue_dir / "audit.jsonl"
+    records = [
+        json.loads(line)
+        for line in audit_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    a_failures = [
+        r for r in records
+        if r.get("event_type") == "workflow_load_failed" and r.get("file") == "a.yml"
+    ]
+    assert len(a_failures) == 1
