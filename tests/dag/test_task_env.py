@@ -4,6 +4,8 @@ from __future__ import annotations
 import io
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher, _task_env
@@ -54,3 +56,47 @@ def test_launch_passes_task_env_to_child(mock_popen, tmp_path, monkeypatch) -> N
     assert env["GHDAG_TASK_UUID"] == "u-launch"
     assert env["GHDAG_RESULT_PATH"] == "/tmp/out.md"
     assert env["PARENT_MARKER"] == "kept"
+
+
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"allow": "PATH"},
+        {"deny": "GHDAG_*"},
+    ],
+    ids=["allow_path", "deny_ghdag_prefix"],
+)
+def test_task_env_sets_workflow_dir_under_env_policy(monkeypatch, policy) -> None:
+    """Refs sumipan/ghdag#9063 AC6."""
+    monkeypatch.delenv("GHDAG_TASK_ENV_ALLOW", raising=False)
+    monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
+    if "allow" in policy:
+        monkeypatch.setenv("GHDAG_TASK_ENV_ALLOW", policy["allow"])
+    if "deny" in policy:
+        monkeypatch.setenv("GHDAG_TASK_ENV_DENY", policy["deny"])
+    monkeypatch.setenv("PATH", "/bin")
+    wf_dir = "/abs/workflow/templates"
+    task = Task(
+        uuid="u-wf",
+        command="true",
+        engine="shell",
+        model="bash",
+        result_path="/tmp/out.md",
+        annotations={"workflow_dir": wf_dir},
+    )
+    env = _task_env("u-wf", task)
+    assert env["GHDAG_WORKFLOW_DIR"] == wf_dir
+
+
+def test_task_env_drops_inherited_workflow_dir_without_annotation(monkeypatch) -> None:
+    """Refs sumipan/ghdag#9063 AC7."""
+    monkeypatch.setenv("GHDAG_WORKFLOW_DIR", "/inherited/workflow")
+    task = Task(
+        uuid="u-direct",
+        command="true",
+        engine="shell",
+        model="bash",
+        result_path="/tmp/out.md",
+    )
+    env = _task_env("u-direct", task)
+    assert "GHDAG_WORKFLOW_DIR" not in env

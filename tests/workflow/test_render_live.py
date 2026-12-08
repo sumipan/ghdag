@@ -160,6 +160,74 @@ handlers:
     (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
 
 
+def test_live_render_receives_workflow_dir(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9063 AC5."""
+    queue = tmp_path / "queue"
+    queue.mkdir()
+    tdir = tmp_path / "templates"
+    tdir.mkdir()
+    (tdir / "step.md").write_text("echo LIVE_DIR=${workflow_dir}\n", encoding="utf-8")
+    yaml_content = """\
+name: live-wf
+template_dir: templates
+triggers:
+  - label: "pipe:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - id: s1
+        template: step
+        model: bash
+        engine: shell
+        render: live
+"""
+    (tmp_path / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    workflow = load_workflows(tmp_path)[0]
+    expected_dir = str(tdir.resolve())
+    task_queue = TaskQueue(
+        state_dir=tmp_path / ".pipeline-state",
+        exec_jsonl_path=queue / "exec.jsonl",
+        order_builder=TemplateOrderBuilder(tdir),
+        queue_dir=str(queue),
+    )
+    github = MagicMock(spec=ForgePort)
+    dispatcher = WorkflowDispatcher(
+        workflows=[workflow],
+        github_client=github,
+        task_queue=task_queue,
+        queue_dir=str(queue),
+    )
+    issue = {
+        "number": 9,
+        "title": "t",
+        "body": "",
+        "labels": [{"name": "pipe:ready"}],
+        "url": "https://example/issues/9",
+    }
+    dispatcher.dispatch(
+        issue,
+        workflow,
+        workflow.handlers["run"],
+        trigger=workflow.triggers[0],
+        trigger_rank=0,
+    )
+    order_files = list(queue.glob("*-shell-order-*.md"))
+    assert len(order_files) == 1
+    order_text = order_files[0].read_text(encoding="utf-8")
+    assert expected_dir in order_text
+    repo_root = Path(__file__).resolve().parents[2]
+    rendered = subprocess.run(
+        ["bash", "-c", order_text],
+        capture_output=True,
+        text=True,
+        env={**__import__("os").environ, "PYTHONPATH": str(repo_root / "src")},
+        cwd=str(repo_root),
+    )
+    assert rendered.returncode == 0
+    assert rendered.stdout.strip() == f"LIVE_DIR={expected_dir}"
+
+
 def test_live_render_raises_when_template_dir_none_on_config(tmp_path: Path) -> None:
     """Refs #6803 — live render requires template_dir on WorkflowConfig."""
     workflow = WorkflowConfig(
