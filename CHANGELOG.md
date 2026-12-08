@@ -7,6 +7,40 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.163.0 - 2026-12-09
+
+### Added
+
+- workflow: skip invalid workflow files with audit warnings
+- workflow: pass workflow_dir through dispatch, tasks, and fan-out
+- workflow: load definitions from */workflow.yml folders
+- io: audit exec.jsonl lines skipped during parse
+- workflow: add step node_label for remote task routing
+- dag: push task inputs to SSH nodes before launch
+
+### Changed
+
+- testing: add flaky-test principle, T17, and guidance
+- readme: align public API and configuration with implementation
+- changelog: scrub downstream vocabulary from legacy entries
+- llms: rewrite llms.txt from README v0.162 layout
+
+### Fixed
+
+- repair: remove downstream vocabulary from test docstrings (#8987)
+- tests: align github_http fixture with designed interface, drop duplicated ETag tests (#8987)
+- repair: rename validate error loop variable for mypy (#9062)
+- keep yml-then-yaml workflow order in validate and watch (#9062)
+- key workflow files inside the directory and keep loader order on reload (#9062)
+- repair: loosen context_hook run_kwargs typing for mypy (#9063)
+- workflow: return no definition paths when workflows dir is missing
+- errors: map user-facing ValueError sites to ConfigError codes
+- repair: correct CHANGELOG scrub artifacts for cp2 review (#9156)
+- changelog: move inline tracking refs to entry end for cp2 review (#9156)
+- dag: close stdin on remote task signal ssh
+- workflow: reject explicit null step node_label
+- dag: resolve node inputs against base dir and keep launch callers compatible
+
 ## 0.162.0 - 2026-12-07
 
 ### Added
