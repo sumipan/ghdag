@@ -53,7 +53,7 @@ def test_add_sub_issue_created_returns_parent_with_summary(
     client: GitHubClient, github_http: Any
 ) -> None:
     """POST 201 → parent JSON; sub_issues_summary.total reflects the link."""
-    github_http.enqueue(_PARENT_AFTER_ADD, status=201)
+    github_http.reply(_PARENT_AFTER_ADD, status=201)
     result = client.add_sub_issue(_PARENT, _CHILD_ID)
     assert result is not None
     assert result["sub_issues_summary"]["total"] == 1
@@ -67,7 +67,7 @@ def test_add_sub_issue_duplicate_response_is_idempotent(
     client: GitHubClient, github_http: Any
 ) -> None:
     """Second link of the same child → 422, no exception (idempotent success)."""
-    github_http.enqueue({"message": _DUP_MSG}, status=422)
+    github_http.reply({"message": _DUP_MSG}, status=422)
     result = client.add_sub_issue(_PARENT, _CHILD_ID)
     assert result is None
 
@@ -76,7 +76,7 @@ def test_add_sub_issue_forbidden_when_child_is_issue_number(
     client: GitHubClient, github_http: Any
 ) -> None:
     """Passing issue ``number`` as child_id → 403 with an explicit error message."""
-    github_http.enqueue({"message": _FORBIDDEN_MSG}, status=403)
+    github_http.reply({"message": _FORBIDDEN_MSG}, status=403)
     with pytest.raises(PermissionDeniedError) as exc_info:
         client.add_sub_issue(_PARENT, _CHILD_NUMBER)
     msg = str(exc_info.value)
@@ -87,7 +87,7 @@ def test_add_sub_issue_forbidden_when_child_is_issue_number(
 def test_list_sub_issues_returns_number_state_id(
     client: GitHubClient, github_http: Any
 ) -> None:
-    github_http.enqueue(list(_SUB_ISSUES_LIST))
+    github_http.reply(list(_SUB_ISSUES_LIST))
     items = client.list_sub_issues(_PARENT)
     assert len(items) == 3
     for item in items:
@@ -100,21 +100,21 @@ def test_list_sub_issues_returns_number_state_id(
 def test_sub_issues_summary_unlinked_returns_zeros(
     client: GitHubClient, github_http: Any
 ) -> None:
-    github_http.enqueue({"number": 1, "state": "open", "body": "x"})
+    github_http.reply({"number": 1, "state": "open", "body": "x"})
     assert client.sub_issues_summary(1) == _EMPTY_SUMMARY
 
 
 def test_sub_issues_summary_linked_returns_probe_shape(
     client: GitHubClient, github_http: Any
 ) -> None:
-    github_http.enqueue({"number": _PARENT, "sub_issues_summary": dict(_REAL_SUMMARY)})
+    github_http.reply({"number": _PARENT, "sub_issues_summary": dict(_REAL_SUMMARY)})
     assert client.sub_issues_summary(_PARENT) == _REAL_SUMMARY
 
 
 def test_remove_sub_issue_deletes_with_child_id(
     client: GitHubClient, github_http: Any
 ) -> None:
-    github_http.enqueue(
+    github_http.reply(
         {"number": _PARENT, "sub_issues_summary": _EMPTY_SUMMARY},
     )
     client.remove_sub_issue(_PARENT, _CHILD_ID)
@@ -128,6 +128,6 @@ def test_issue_get_fields_sub_issues_summary_default(
     client: GitHubClient, github_http: Any
 ) -> None:
     """``issue view --json sub_issues_summary`` relies on issue_get field filtering."""
-    github_http.enqueue({"number": 1, "body": "x"})
+    github_http.reply({"number": 1, "body": "x"})
     data = client.issue_get(1, fields=["sub_issues_summary"])
     assert data == {"sub_issues_summary": _EMPTY_SUMMARY}

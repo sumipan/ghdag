@@ -1,4 +1,4 @@
-"""Shared urllib fakes for GitHubClient unit tests (#8987)."""
+"""Shared ``urlopen`` fake for GitHubClient unit tests."""
 
 from __future__ import annotations
 
@@ -13,91 +13,62 @@ import pytest
 
 import ghdag.github_client as gc_mod
 
-_DEFAULT_RATE_HEADERS = {
-    "X-RateLimit-Remaining": "5000",
-    "X-RateLimit-Limit": "5000",
-    "X-RateLimit-Reset": "0",
-}
+_RATE_HEADERS = {"X-RateLimit-Remaining": "5000", "X-RateLimit-Limit": "5000", "X-RateLimit-Reset": "0"}
 
 
-class GitHubHttp:
-    """Queue ``urllib.request.urlopen`` responses for GitHubClient tests."""
+class _Resp:
+    def __init__(self, data: bytes, headers: Message, status: int) -> None:
+        self._data, self.headers, self.status = data, headers, status
+
+    def read(self) -> bytes:
+        return self._data
+
+    def __enter__(self) -> _Resp:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+
+class FakeGitHubHttp:
+    """Replies queued responses to ``urlopen`` calls in order."""
 
     def __init__(self) -> None:
         self.requests: list[urllib.request.Request] = []
         self._queue: list[Any] = []
 
-    def enqueue(
-        self,
-        body: Any = None,
-        *,
-        status: int = 200,
-        headers: dict[str, str] | None = None,
-    ) -> None:
-        hdrs = {**_DEFAULT_RATE_HEADERS, **(headers or {})}
-        if status >= 300:
-            self._queue.append(("error", status, body, hdrs))
-            return
-        self._queue.append(("ok", body, hdrs))
+    def reply(self, body: object = None, *, status: int = 200, headers: dict[str, str] | None = None) -> None:
+        if isinstance(body, str):
+            data = body.encode("utf-8")
+        else:
+            data = body if isinstance(body, bytes) else b"" if body is None else json.dumps(body).encode()
+        msg = Message()
+        for key, value in {**_RATE_HEADERS, **(headers or {})}.items():
+            msg[key] = value
+        self._queue.append((status, data, msg))
 
-    def enqueue_raise(self, exc: BaseException) -> None:
+    def reply_raise(self, exc: BaseException) -> None:
+        """Make the next ``urlopen`` raise ``exc`` (transport faults HTTP replies cannot express)."""
         self._queue.append(exc)
 
-    @staticmethod
-    def _message(headers: dict[str, str]) -> Message:
-        msg = Message()
-        for key, value in headers.items():
-            msg[key] = value
-        return msg
+    def sent(self) -> list[tuple[str, str, object]]:
+        return [(r.get_method(), r.full_url, json.loads(r.data) if r.data else None) for r in self.requests]
 
-    @staticmethod
-    def _body_bytes(body: Any) -> bytes:
-        if body is None:
-            return b""
-        if isinstance(body, bytes):
-            return body
-        return json.dumps(body).encode("utf-8")
-
-    def _urlopen(self, req: urllib.request.Request, timeout: float = 120) -> Any:
+    def _urlopen(self, req: urllib.request.Request, timeout: float = 120) -> _Resp:
         self.requests.append(req)
         if not self._queue:
-            raise AssertionError("github_http response queue is empty")
+            raise AssertionError(f"unexpected request: {req.get_method()} {req.full_url}")
         item = self._queue.pop(0)
         if isinstance(item, BaseException):
             raise item
-        kind = item[0]
-        if kind == "error":
-            _, status, body, hdrs = item
-            raise urllib.error.HTTPError(
-                url=req.full_url,
-                code=status,
-                msg="error",
-                hdrs=self._message(hdrs),
-                fp=io.BytesIO(self._body_bytes(body)),
-            )
-
-        _, body, hdrs = item
-        data = self._body_bytes(body)
-
-        class _Resp:
-            def __init__(self, payload: bytes, message: Message) -> None:
-                self._payload = payload
-                self.headers = message
-
-            def read(self) -> bytes:
-                return self._payload
-
-            def __enter__(self) -> _Resp:
-                return self
-
-            def __exit__(self, *args: object) -> None:
-                pass
-
-        return _Resp(data, self._message(hdrs))
+        status, data, msg = item
+        if status >= 300:
+            raise urllib.error.HTTPError(req.full_url, status, "error", msg, io.BytesIO(data))
+        return _Resp(data, msg, status)
 
 
 @pytest.fixture
-def github_http(monkeypatch: pytest.MonkeyPatch) -> GitHubHttp:
-    helper = GitHubHttp()
-    monkeypatch.setattr(gc_mod.urllib.request, "urlopen", helper._urlopen)
-    return helper
+def github_http(monkeypatch: pytest.MonkeyPatch) -> FakeGitHubHttp:
+    fake = FakeGitHubHttp()
+    monkeypatch.setattr(gc_mod.urllib.request, "urlopen", fake._urlopen)
+    return fake

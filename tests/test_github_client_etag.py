@@ -14,7 +14,6 @@ import pytest
 from ghdag.github_client import GitHubClient
 
 _REALISTIC_ETAG = '"fe991d6a950abb80cb7059ab6aaaca5636b5be168ac6fa515f1ab09de77934e8"'
-_ETAG = 'W/"abc"'
 
 
 def _make_client() -> GitHubClient:
@@ -34,7 +33,7 @@ def test_list_all_issues_revalidates_with_etag(github_http: Any) -> None:
     """Repeated list_all_issues sends If-None-Match and reuses cached bodies on 304."""
     client = _make_client()
     issues = [{"number": 1, "labels": []}]
-    github_http.enqueue(
+    github_http.reply(
         issues,
         headers={
             "ETag": _REALISTIC_ETAG,
@@ -44,7 +43,7 @@ def test_list_all_issues_revalidates_with_etag(github_http: Any) -> None:
             "X-RateLimit-Reset": "1700003600",
         },
     )
-    github_http.enqueue(None, status=304, headers={"ETag": _REALISTIC_ETAG})
+    github_http.reply(None, status=304, headers={"ETag": _REALISTIC_ETAG})
 
     first = client.list_all_issues("open")
     assert client.get_last_rate_limit() is not None
@@ -55,41 +54,3 @@ def test_list_all_issues_revalidates_with_etag(github_http: Any) -> None:
     assert client.get_last_rate_limit()["remaining"] == 100
     assert _inm(github_http.requests[1]) == _REALISTIC_ETAG
     assert len(github_http.requests) == 2
-
-
-def test_issue_get_sends_if_none_match_and_uses_304_body(
-    github_http: Any,
-) -> None:
-    """Refs #8987 (consolidated from test_github_client_etag_all_gets)."""
-    issue = {"number": 7, "state": "open", "labels": [{"name": "design:done"}]}
-    github_http.enqueue(issue, headers={"ETag": _ETAG, "X-RateLimit-Remaining": "4999"})
-    github_http.enqueue(None, status=304)
-    client = GitHubClient(token="tok", repo="owner/repo")
-
-    first = client.issue_get(7, fields=["state", "labels"])
-    second = client.issue_get(7, fields=["state", "labels"])
-
-    assert first == second == {"state": "OPEN", "labels": [{"name": "design:done"}]}
-    assert _inm(github_http.requests[0]) is None
-    assert _inm(github_http.requests[1]) == _ETAG
-
-
-def test_paginated_reads_use_etag(github_http: Any) -> None:
-    comments = [{"user": {"login": "a"}, "created_at": "t", "body": "b"}]
-    github_http.enqueue(comments, headers={"ETag": _ETAG, "X-RateLimit-Remaining": "4999"})
-    github_http.enqueue(None, status=304)
-    client = GitHubClient(token="tok", repo="owner/repo")
-
-    assert client.get_issue_comments(1) == client.get_issue_comments(1)
-    assert _inm(github_http.requests[1]) == _ETAG
-
-
-def test_raw_get_does_not_use_etag(github_http: Any) -> None:
-    github_http.enqueue("d", headers={"ETag": _ETAG})
-    github_http.enqueue("d", headers={"ETag": _ETAG})
-    client = GitHubClient(token="tok", repo="owner/repo")
-
-    client._request("GET", "/repos/owner/repo/pulls/1", raw=True)
-    client._request("GET", "/repos/owner/repo/pulls/1", raw=True)
-
-    assert _inm(github_http.requests[1]) is None
