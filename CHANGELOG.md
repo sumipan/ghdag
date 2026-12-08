@@ -67,14 +67,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- issuesmith: declare merge version policy none in checks.yaml
+- Declare merge version policy `none` in the repository checks declaration
 - add trailing newline to checks config
 
 ## 0.160.9 - 2026-12-03
 
 ### Fixed
 
-- issuesmith: declare merge version policy none in checks.yaml
+- Declare merge version policy `none` in the repository checks declaration
 - add trailing newline to checks config
 
 ## 0.160.8 - 2026-12-02
@@ -156,7 +156,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- issuesmith: add checks declaration for ghdag
+- add checks declaration for ghdag
 
 ## 0.158.3 - 2026-11-29
 
@@ -736,13 +736,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 | `from ghdag.llm import LLMCapabilities, PRESETS` | `from ghdag.llm import Permission, PERMISSIONS` |
 | `ghdag.llm.call(..., capabilities=TEXT_ONLY)` | `ghdag.llm.call(..., permission=TEXT_ONLY)` |
 
-### Host consumer migration (sumipan/nexus#6501)
-
-1. Ship this rename in ghdag **v0.130.0**; do not restore `LLMCapabilities` / `PRESETS` / `capabilities=` compatibility shims.
-2. Pinned host consumers (sumipan/nexus#6493): file one tracking Issue per consumer repository (nexus host, issuesmith, mltgnt, slack-project). Each follow-up PR updates `Permission` / `PERMISSIONS` imports and the `permission` keyword together with the ghdag pin to **v0.130.0**.
-3. Record each per-consumer tracking Issue number on sumipan/nexus#6501 before any consumer pin exceeds v0.130.0.
-
-### Regression test checklist (sumipan/nexus#6501)
+### Regression test checklist
 
 | Area | Test |
 | --- | --- |
@@ -789,7 +783,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- Compatibility re-export modules (no new aliases; import from the one-segment package or canonical module instead): `ghdag.exceptions` → `ghdag.core.exceptions`; `ghdag.dag.stall_guard` → `ghdag.core.stall_guard` (and `read_ps` from `ghdag.llm.engines` where needed); `ghdag.dag.state` (internal done-directory helpers); `ghdag.files._rotate` (internal); `ghdag.files.models` → `ghdag.files`; `ghdag.llm.capabilities` → `ghdag.core.capabilities` / `ghdag.llm`; `ghdag.llm.spec` → `ghdag.core.engine_spec` / `ghdag.core.command`; `ghdag.metrics.models` → `ghdag.metrics`; `ghdag.pipeline.audit` → `ghdag.io.audit`; `ghdag.pipeline.audit_query` → `ghdag.io.audit_query`; `ghdag.pipeline.hooks` → `ghdag.dag` (`AuditHooks`); `ghdag.pipeline.result` → `ghdag` / `ghdag.io.queue`; `ghdag.workflow.engine` → `ghdag.core.command`; `ghdag.workflow.schema` → `ghdag.workflow` (sumipan/nexus#6439 / #6450 / #6451).
+- Compatibility re-export modules (no new aliases; import from the one-segment package or canonical module instead): `ghdag.exceptions` → `ghdag.core.exceptions`; `ghdag.dag.stall_guard` → `ghdag.core.stall_guard` (and `read_ps` from `ghdag.llm.engines` where needed); `ghdag.dag.state` (internal done-directory helpers); `ghdag.files._rotate` (internal); `ghdag.files.models` → `ghdag.files`; `ghdag.llm.capabilities` → `ghdag.core.capabilities` / `ghdag.llm`; `ghdag.llm.spec` → `ghdag.core.engine_spec` / `ghdag.core.command`; `ghdag.metrics.models` → `ghdag.metrics`; `ghdag.pipeline.audit` → `ghdag.io.audit`; `ghdag.pipeline.audit_query` → `ghdag.io.audit_query`; `ghdag.pipeline.hooks` → `ghdag.dag` (`AuditHooks`); `ghdag.pipeline.result` → `ghdag` / `ghdag.io.queue`; `ghdag.workflow.engine` → `ghdag.core.command`; `ghdag.workflow.schema` → `ghdag.workflow` (sumipan/nexus#6439, sumipan/nexus#6450, sumipan/nexus#6451).
 
 ### Changed
 
@@ -829,7 +823,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- ``ghdag.workflow.gates`` (including ``python -m ghdag.workflow.gates``), ``ghdag.markdown.body_editor``, ``ghdag.core.ports.gate`` (``GateRule`` / ``Violation``), and entry-point group ``ghdag.gates`` loading. Migrate gate rules and Issue body section editing to [issuesmith](https://github.com/sumipan/issuesmith) (sumipan/nexus#6317).
+- ``ghdag.workflow.gates`` (including ``python -m ghdag.workflow.gates``), ``ghdag.markdown.body_editor``, ``ghdag.core.ports.gate`` (``GateRule`` / ``Violation``), and entry-point group ``ghdag.gates`` loading. Remove in-repo gate rules and Issue body section editing; consumers migrate to external workflow tooling (sumipan/nexus#6317).
 
 ## 0.124.0 - 2026-11-11
 
@@ -855,7 +849,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Package-level exports for names used by downstream repos: ``ghdag.metrics`` (``FailureClass``, ``TokenUsage``), ``ghdag.pipeline`` (``AuditContext``, ``write_task_exit_audit``, ``TemplateVariableError``, ``build_idempotency_key``, ``get_adapter``), ``ghdag.workflow`` (``transition``, ``ConsumeEntry``, ``SkillIOSpec``, ``typecheck_dag``). Completes the seven-package one-segment import surface together with ``ghdag.dag``, ``ghdag.forge``, ``ghdag.io``, and ``ghdag.llm`` (sumipan/nexus#6319 / #6331).
+- Package-level exports for names used by downstream repos: ``ghdag.metrics`` (``FailureClass``, ``TokenUsage``), ``ghdag.pipeline`` (``AuditContext``, ``write_task_exit_audit``, ``TemplateVariableError``, ``build_idempotency_key``, ``get_adapter``), ``ghdag.workflow`` (``transition``, ``ConsumeEntry``, ``SkillIOSpec``, ``typecheck_dag``). Completes the seven-package one-segment import surface together with ``ghdag.dag``, ``ghdag.forge``, ``ghdag.io``, and ``ghdag.llm`` (sumipan/nexus#6319, sumipan/nexus#6331).
 
 ## 0.120.2 - 2026-11-10
 
@@ -1052,7 +1046,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `GitHubClient` sends conditional requests (`If-None-Match`) on every GET by default, not only `list_all_issues`. A 304 does not count against the PAT rate limit, so repeated reads of unchanged issues, comments, PRs and sub-issues (issuesmith tick, watchdog) stop draining the 5000/hour budget. Pass `etag=False` to opt out; non-GET and `raw=True` requests are never cached.
+- `GitHubClient` sends conditional requests (`If-None-Match`) on every GET by default, not only `list_all_issues`. A 304 does not count against the PAT rate limit, so repeated reads of unchanged issues, comments, PRs and sub-issues (queue polling, watchdog) stop draining the 5000/hour budget. Pass `etag=False` to opt out; non-GET and `raw=True` requests are never cached.
 - The `GHDAG_ETAG_CACHE` file is written at most every 5 seconds plus once at process exit, and each write merges into the current file contents so long-lived processes no longer drop entries other processes added.
 - Cached bodies are returned as copies, and the in-memory ETag cache is capped at 2000 entries.
 
@@ -1140,7 +1134,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `load_workflow_file(path)` loads and validates a single workflow YAML file (sumipan/nexus#5030). Breaking: workflow loading rejects unknown YAML keys at the workflow, trigger, handler, `on_trigger`, step, and `nonterminal_closed` levels instead of silently ignoring them (sumipan/nexus#5030).
+- `load_workflow_file(path)` loads and validates a single workflow YAML file. Breaking: workflow loading rejects unknown YAML keys at the workflow, trigger, handler, `on_trigger`, step, and `nonterminal_closed` levels instead of silently ignoring them (sumipan/nexus#5030).
 
 ### Fixed
 
@@ -1163,7 +1157,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `QuotaGate.read_state()` / `QuotaGate.modify(fn)`: public access to the raw quota state dict. `read_state()` reads under a shared lock (missing file → default state, no file created; invalid JSON / unknown schema → `ValueError`). `modify(fn)` runs `fn(state)` under an exclusive lock and writes the in-place-mutated state (when `fn` returns `None`) or the returned dict, then returns it; if `fn` raises, nothing is written. Unknown top-level keys (e.g. `resources`) are preserved. Replaces direct use of `_lock` / `_load_state_unlocked` / `_write_state_unlocked` (sumipan/nexus#5033). `GitHubClient.graphql(query, variables=None)`: POSTs to `GRAPHQL_URL` via `_request`, so auth headers, transient retries, rate-limit waits / `RateLimitError` and `AuthError` are shared with REST calls. Returns the response `data` (`{}` when absent); a non-empty `errors` raises `GitHubApiError` (sumipan/nexus#5033). `LocalForge.graphql()`: raises `NotImplementedError` (sumipan/nexus#5033). `DagEngine.get_task(uuid)`: the loaded `Task` for `uuid`, or `None` before load / for an unknown uuid (sumipan/nexus#5033). `ghdag.dag.default_check_rejected` is exported (in `ghdag.dag.__all__`) (sumipan/nexus#5033). `ForgePort.graphql`: new Protocol method `graphql(query, variables=None) -> dict`. Implementers of `ForgePort` must provide it (`GitHubClient` and `LocalForge` do) (sumipan/nexus#5033). `ghdag.forge.get_forge()`: `LocalForge` is imported directly instead of via `importlib` with a `ModuleNotFoundError` fallback; behaviour is unchanged (sumipan/nexus#5033).
+- `QuotaGate.read_state()` / `QuotaGate.modify(fn)`: public access to the raw quota state dict. `read_state()` reads under a shared lock (missing file → default state, no file created; invalid JSON / unknown schema → `ValueError`). `modify(fn)` runs `fn(state)` under an exclusive lock and writes the in-place-mutated state (when `fn` returns `None`) or the returned dict, then returns it; if `fn` raises, nothing is written. Unknown top-level keys (e.g. `resources`) are preserved. Replaces direct use of `_lock` / `_load_state_unlocked` / `_write_state_unlocked`. `GitHubClient.graphql(query, variables=None)`: POSTs to `GRAPHQL_URL` via `_request`, so auth headers, transient retries, rate-limit waits / `RateLimitError` and `AuthError` are shared with REST calls. Returns the response `data` (`{}` when absent); a non-empty `errors` raises `GitHubApiError`. `LocalForge.graphql()`: raises `NotImplementedError`. `DagEngine.get_task(uuid)`: the loaded `Task` for `uuid`, or `None` before load / for an unknown uuid. `ghdag.dag.default_check_rejected` is exported (in `ghdag.dag.__all__`). `ForgePort.graphql`: new Protocol method `graphql(query, variables=None) -> dict`. Implementers of `ForgePort` must provide it (`GitHubClient` and `LocalForge` do). `ghdag.forge.get_forge()`: `LocalForge` is imported directly instead of via `importlib` with a `ModuleNotFoundError` fallback; behaviour is unchanged (sumipan/nexus#5033).
 
 ## 0.101.1 - 2026-10-09
 
@@ -1265,7 +1259,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### BREAKING
 
-- `ghdag.config.language`: language packs for state labels and Web UI strings (sumipan/nexus#4454). `LanguagePack(state_labels, ui)`, the bundled English pack `EN` (the only pack shipped), `STATE_IDS` (10 keys) / `UI_KEYS` (12 keys), `load_language_pack(path)` and `get_language_pack()` (process-cached). `GHDAG_LANGUAGE_PACK` (`config.env.ghdag_language_pack()`) points at a YAML pack that replaces every field; missing / unknown keys, empty values, invalid YAML or an unreadable file raise `GhdagError`. See README "Language pack". `ghdag.pipeline.state_label(state_id, pack=None)`: display label for a state identifier from `pack` (default: the active language pack); unknown identifiers are returned unchanged (sumipan/nexus#4456). `ghdag.ui.monitor.Row.state_id`: the state identifier of a row; `Row.state` is now `state_label(state_id)`. `/api/rows` returns both, and accepts `?state=<name>` (repeatable or comma-separated identifiers / `STATE_ALIASES` names) to filter rows (sumipan/nexus#4456). `/api/config` gains `i18n` (`ui` 12 keys, `state_labels` 10 keys) from the active language pack. `run_server()` loads the pack once at startup, so an invalid `GHDAG_LANGUAGE_PACK` fails `ghdag ui` with `GhdagError` before the server binds (sumipan/nexus#4456). Task state values are language-neutral identifiers (sumipan/nexus#4456): `STATE_PENDING_DEPS` / `STATE_PENDING_RUN` / `STATE_RUNNING` / `STATE_DEFERRED` / `STATE_OK` / `STATE_FAIL` / `STATE_REJECTED` / `STATE_EMPTY` / `STATE_ENGINE_ERROR` / `STATE_UNKNOWN_DONE` are now `pending_deps` / `pending_run` / `running` / `deferred` / `ok` / `fail` / `rejected` / `empty` / `engine_error` / `unknown` (previously Japanese display strings), and `pipeline.task_status()`, `ui.monitor.task_state()` and `label_for_done()` return these identifiers. Use `state_label()` for the display string. `ui.monitor.STATE_ALIASES` maps filter names to identifiers and `filter_rows` matches `Row.state_id`. `/api/rows` keeps `state` as the display label, so a host that sets `GHDAG_LANGUAGE_PACK` to a pack with its previous labels sees the same values as before; without a pack the labels are English.
+- `ghdag.config.language`: language packs for state labels and Web UI strings. `LanguagePack(state_labels, ui)`, the bundled English pack `EN` (the only pack shipped), `STATE_IDS` (10 keys) / `UI_KEYS` (12 keys), `load_language_pack(path)` and `get_language_pack()` (process-cached). `GHDAG_LANGUAGE_PACK` (`config.env.ghdag_language_pack()`) points at a YAML pack that replaces every field; missing / unknown keys, empty values, invalid YAML or an unreadable file raise `GhdagError`. See README "Language pack". `ghdag.pipeline.state_label(state_id, pack=None)`: display label for a state identifier from `pack` (default: the active language pack); unknown identifiers are returned unchanged. `ghdag.ui.monitor.Row.state_id`: the state identifier of a row; `Row.state` is now `state_label(state_id)`. `/api/rows` returns both, and accepts `?state=<name>` (repeatable or comma-separated identifiers / `STATE_ALIASES` names) to filter rows. `/api/config` gains `i18n` (`ui` 12 keys, `state_labels` 10 keys) from the active language pack. `run_server()` loads the pack once at startup, so an invalid `GHDAG_LANGUAGE_PACK` fails `ghdag ui` with `GhdagError` before the server binds. Task state values are language-neutral identifiers: `STATE_PENDING_DEPS` / `STATE_PENDING_RUN` / `STATE_RUNNING` / `STATE_DEFERRED` / `STATE_OK` / `STATE_FAIL` / `STATE_REJECTED` / `STATE_EMPTY` / `STATE_ENGINE_ERROR` / `STATE_UNKNOWN_DONE` are now `pending_deps` / `pending_run` / `running` / `deferred` / `ok` / `fail` / `rejected` / `empty` / `engine_error` / `unknown` (previously Japanese display strings), and `pipeline.task_status()`, `ui.monitor.task_state()` and `label_for_done()` return these identifiers. Use `state_label()` for the display string. `ui.monitor.STATE_ALIASES` maps filter names to identifiers and `filter_rows` matches `Row.state_id`. `/api/rows` keeps `state` as the display label, so a host that sets `GHDAG_LANGUAGE_PACK` to a pack with its previous labels sees the same values as before; without a pack the labels are English (sumipan/nexus#4454, sumipan/nexus#4456).
 
 ### Changed
 
@@ -1328,7 +1322,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `engines.call()` no longer raises `subprocess.TimeoutExpired`. When the engine process outlives `timeout` it is killed (as before) and an `LLMResult(returncode=124, failure_class=FailureClass.TIMEOUT)` is returned with the partial stdout / stderr captured before the kill plus a trailing `TIMEOUT: <cli> timed out after <n>s` line on stderr. `LLMResult` gains `failure_class` (`None` unless `call()` itself classified the failure) and `timed_out`; `engines.TIMEOUT_RETURNCODE` (124) is exported. `call_managed` honours `LLMResult.failure_class` before asking the output adapter, so a timeout is reported as `failure_class="TIMEOUT"` instead of `None`, and the new `fallback_on_timeout=False` argument lets a caller opt the one-shot fallback in for timeouts (no quota report is made for a timeout). `ghdag llm` therefore exits 124 with the partial output instead of a traceback. Until now the exception unwound `call_managed` and every caller above it, so e.g. issuesmith's `FailureClass.TIMEOUT` branch was unreachable and a cursor `agent -p` that had already committed but never exited turned a finished implementation into an andon (sumipan/nexus#4304).
+- `engines.call()` no longer raises `subprocess.TimeoutExpired`. When the engine process outlives `timeout` it is killed (as before) and an `LLMResult(returncode=124, failure_class=FailureClass.TIMEOUT)` is returned with the partial stdout / stderr captured before the kill plus a trailing `TIMEOUT: <cli> timed out after <n>s` line on stderr. `LLMResult` gains `failure_class` (`None` unless `call()` itself classified the failure) and `timed_out`; `engines.TIMEOUT_RETURNCODE` (124) is exported. `call_managed` honours `LLMResult.failure_class` before asking the output adapter, so a timeout is reported as `failure_class="TIMEOUT"` instead of `None`, and the new `fallback_on_timeout=False` argument lets a caller opt the one-shot fallback in for timeouts (no quota report is made for a timeout). `ghdag llm` therefore exits 124 with the partial output instead of a traceback. Until now the exception unwound `call_managed` and every caller above it, so e.g. callers' `FailureClass.TIMEOUT` branch was unreachable and a cursor `agent -p` that had already committed but never exited turned a finished implementation into an andon (sumipan/nexus#4304).
 
 ## 0.86.0 - 2026-09-27
 
@@ -1368,7 +1362,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `ghdag.vcs`: single git sink for upper layers (sumipan/nexus#3831). `GitSink.commit(paths, message, trailers=...)` stages only the given paths (ownership-checked against `allow_prefixes` and the `<owner>(` subject prefix), commits with `Layer:` / `Host:` trailers, then `fetch` → `rebase` → `push` under an `flock` on `<git-common-dir>/ghdag-vcs.lock`. Push policies `immediate` / `debounce:<sec>` / `manual` (+ `flush()`). Rebase conflicts save the local version to `inbox/`, reset to the remote with `--keep`, and raise `ConflictError`. Audit events `vcs_commit` / `vcs_skipped` / `vcs_conflict`. `get_sink(name)` returns a `NullSink` unless `ENABLE_GIT` is on and `GHDAG_VCS_CONFIG` names the sink. `LocalGitSink.create()` builds a throwaway bare remote + clone for tests. `ghdag.config.env`: `enable_git()` (`ENABLE_GIT`), `ghdag_vcs_config()` (`GHDAG_VCS_CONFIG`), `ghdag_state_dir()` / `state_dir(default)` (`GHDAG_STATE_DIR`) (sumipan/nexus#3831). Runtime state paths honour `GHDAG_STATE_DIR` (sumipan/nexus#3831): `DagConfig.exec_done_dir` default is now `None` (resolved to `state_dir("jobs")/"done"`), `DagConfig.quota_state_path`, `TaskLauncher` `running/` `events/` `.sessions/` `cancel/`, `PipelineState` quota state and `from_repo_root` `.pipeline-state`, and the `watch` / `trigger` / `status` / `dag recover` / `dag cancel` / `quota` CLI defaults. `--state-dir` (status / recover), `--state-path` (quota) and `--queue-dir` (dag cancel) now default to `None` and resolve in the command. With the variable unset every resolved path is unchanged; explicit arguments always win. `TaskLauncher`'s fallback `QuotaGate` now uses `config.quota_state_path` / `quota_audit_path`.
+- `ghdag.vcs`: single git sink for upper layers. `GitSink.commit(paths, message, trailers=...)` stages only the given paths (ownership-checked against `allow_prefixes` and the `<owner>(` subject prefix), commits with `Layer:` / `Host:` trailers, then `fetch` → `rebase` → `push` under an `flock` on `<git-common-dir>/ghdag-vcs.lock`. Push policies `immediate` / `debounce:<sec>` / `manual` (+ `flush()`). Rebase conflicts save the local version to `inbox/`, reset to the remote with `--keep`, and raise `ConflictError`. Audit events `vcs_commit` / `vcs_skipped` / `vcs_conflict`. `get_sink(name)` returns a `NullSink` unless `ENABLE_GIT` is on and `GHDAG_VCS_CONFIG` names the sink. `LocalGitSink.create()` builds a throwaway bare remote + clone for tests. `ghdag.config.env`: `enable_git()` (`ENABLE_GIT`), `ghdag_vcs_config()` (`GHDAG_VCS_CONFIG`), `ghdag_state_dir()` / `state_dir(default)` (`GHDAG_STATE_DIR`). Runtime state paths honour `GHDAG_STATE_DIR`: `DagConfig.exec_done_dir` default is now `None` (resolved to `state_dir("jobs")/"done"`), `DagConfig.quota_state_path`, `TaskLauncher` `running/` `events/` `.sessions/` `cancel/`, `PipelineState` quota state and `from_repo_root` `.pipeline-state`, and the `watch` / `trigger` / `status` / `dag recover` / `dag cancel` / `quota` CLI defaults. `--state-dir` (status / recover), `--state-path` (quota) and `--queue-dir` (dag cancel) now default to `None` and resolve in the command. With the variable unset every resolved path is unchanged; explicit arguments always win. `TaskLauncher`'s fallback `QuotaGate` now uses `config.quota_state_path` / `quota_audit_path` (sumipan/nexus#3831).
 
 ### Changed
 
@@ -1396,13 +1390,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `GitHubClient(rate_limit_max_wait_sec=...)` / `GHDAG_RATE_LIMIT_MAX_WAIT_SEC`: per-caller cap on the synchronous sleep until rate-limit reset (403 + `X-RateLimit-Remaining: 0`). When the reset is further away than the cap, `RateLimitError(reset_at=...)` is raised immediately instead of sleeping. Precedence: constructor argument > env var > default 900 s (unchanged behaviour); a non-integer env value falls back to the default (sumipan/nexus#3752). `WorkflowDispatcher` (`ghdag watch`): when `list_all_issues` raises `RateLimitError` with `reset_at`, the reset time is kept and polls are skipped (log line `rate limited: skip poll until <ISO8601>`) until it passes; the first iteration after reset polls normally. Previously the watcher logged a failure every cycle and could miss triggers for minutes after the reset (sumipan/nexus#3752).
+- `GitHubClient(rate_limit_max_wait_sec=...)` / `GHDAG_RATE_LIMIT_MAX_WAIT_SEC`: per-caller cap on the synchronous sleep until rate-limit reset (403 + `X-RateLimit-Remaining: 0`). When the reset is further away than the cap, `RateLimitError(reset_at=...)` is raised immediately instead of sleeping. Precedence: constructor argument > env var > default 900 s (unchanged behaviour); a non-integer env value falls back to the default. `WorkflowDispatcher` (`ghdag watch`): when `list_all_issues` raises `RateLimitError` with `reset_at`, the reset time is kept and polls are skipped (log line `rate limited: skip poll until <ISO8601>`) until it passes; the first iteration after reset polls normally. Previously the watcher logged a failure every cycle and could miss triggers for minutes after the reset (sumipan/nexus#3752).
 
 ## 0.78.0 - 2026-09-25
 
 ### Added
 
-- `GitHubClient(etag_cache_path=...)` / `GHDAG_ETAG_CACHE`: disk-persistent ETag cache so conditional requests (`If-None-Match` → 304, no rate-limit consumption) work across processes (e.g. issuesmith queue ticks, `ghdag watch --once`). Single JSON file keyed by `{sha256(token)[:8]}:{url}`, capped at 2000 entries with LRU eviction by last access, written atomically via `<path>.tmp.<pid>` + `os.replace`. A corrupt cache file is ignored (falls back to normal 200 fetches). When neither the argument nor the env var is set, behaviour is unchanged (in-memory only, no file I/O) (sumipan/nexus#3761).
+- `GitHubClient(etag_cache_path=...)` / `GHDAG_ETAG_CACHE`: disk-persistent ETag cache so conditional requests (`If-None-Match` → 304, no rate-limit consumption) work across processes (e.g. queue ticks, `ghdag watch --once`). Single JSON file keyed by `{sha256(token)[:8]}:{url}`, capped at 2000 entries with LRU eviction by last access, written atomically via `<path>.tmp.<pid>` + `os.replace`. A corrupt cache file is ignored (falls back to normal 200 fetches). When neither the argument nor the env var is set, behaviour is unchanged (in-memory only, no file I/O) (sumipan/nexus#3761).
 
 ## 0.77.0 - 2026-09-25
 
@@ -1424,7 +1418,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `TaskLauncher.mark_interrupted_all()`: atomically writes `interrupted_at` (ISO8601) to `jobs/running/<uuid>.json` for all currently running tasks. Called by the SIGTERM handler before entering drain mode, so a subsequent SIGKILL cannot lose the interrupt record. Returns a list of successfully recorded uuids; missing or corrupt running files are skipped with a warning (sumipan/nexus#3666). `TaskLauncher.terminate_all()`: sends SIGTERM to all running task process groups and registers them in `_interrupting`. Called when the drain deadline is exceeded so that the engine can exit after kill-grace (sumipan/nexus#3666). `GHDAG_PREVIOUS_ATTEMPT` environment variable: set to `"interrupted"` when a task is relaunched after a SIGTERM-interrupted run, allowing the task command to detect and resume from a prior partial execution (sumipan/nexus#3666). `DagEngine` SIGTERM handler is now two-stage: first SIGTERM enters drain mode (`_draining = True`, calls `mark_interrupted_all`, sets `_drain_deadline = now + task_timeout`); a second SIGTERM while draining sets `_shutdown = True` for immediate exit. `task_timeout is None` sets the deadline to now (no drain: running tasks are terminated immediately and rerun after restart) (sumipan/nexus#3666). `DagEngine.run()` drain loop: while `_draining`, new task launches and dependency resolution are skipped; only `check_completions` and `_apply_pending_cancels` run. Exits when `running_count == 0` or `_shutdown`. When `_drain_deadline` is exceeded, calls `terminate_all()` to force-stop remaining tasks (sumipan/nexus#3666). `TaskLauncher.adopt_orphans()`: running files with `interrupted_at` are now treated as interrupted restarts instead of plain orphans. Live processes are killed (SIGTERM + kill_grace + SIGKILL); the running file is consumed and the task is queued for same-uuid rerun via `_pending_reruns`, up to `_MAX_INTERRUPTED_RERUNS = 1`. Tasks at the rerun limit fall back to `DONE_ORPHANED_ON_RESTART` with result `ORPHANED_ON_RESTART: interrupted rerun limit reached` (sumipan/nexus#3666). `TaskLauncher.check_completions()`: tasks in `_interrupting` (stopped by `terminate_all`) skip done-marker writing and `on_task_failure`; the running file is preserved so the next restart can detect and rerun them (sumipan/nexus#3666). `jobs/running/<uuid>.json` gains two optional fields: `interrupted_at` (ISO8601, written by `mark_interrupted_all`) and `interrupted_reruns` (int, written by `launch` when relaunching an interrupted task) (sumipan/nexus#3666).
+- `TaskLauncher.mark_interrupted_all()`: atomically writes `interrupted_at` (ISO8601) to `jobs/running/<uuid>.json` for all currently running tasks. Called by the SIGTERM handler before entering drain mode, so a subsequent SIGKILL cannot lose the interrupt record. Returns a list of successfully recorded uuids; missing or corrupt running files are skipped with a warning. `TaskLauncher.terminate_all()`: sends SIGTERM to all running task process groups and registers them in `_interrupting`. Called when the drain deadline is exceeded so that the engine can exit after kill-grace. `GHDAG_PREVIOUS_ATTEMPT` environment variable: set to `"interrupted"` when a task is relaunched after a SIGTERM-interrupted run, allowing the task command to detect and resume from a prior partial execution. `DagEngine` SIGTERM handler is now two-stage: first SIGTERM enters drain mode (`_draining = True`, calls `mark_interrupted_all`, sets `_drain_deadline = now + task_timeout`); a second SIGTERM while draining sets `_shutdown = True` for immediate exit. `task_timeout is None` sets the deadline to now (no drain: running tasks are terminated immediately and rerun after restart). `DagEngine.run()` drain loop: while `_draining`, new task launches and dependency resolution are skipped; only `check_completions` and `_apply_pending_cancels` run. Exits when `running_count == 0` or `_shutdown`. When `_drain_deadline` is exceeded, calls `terminate_all()` to force-stop remaining tasks. `TaskLauncher.adopt_orphans()`: running files with `interrupted_at` are now treated as interrupted restarts instead of plain orphans. Live processes are killed (SIGTERM + kill_grace + SIGKILL); the running file is consumed and the task is queued for same-uuid rerun via `_pending_reruns`, up to `_MAX_INTERRUPTED_RERUNS = 1`. Tasks at the rerun limit fall back to `DONE_ORPHANED_ON_RESTART` with result `ORPHANED_ON_RESTART: interrupted rerun limit reached`. `TaskLauncher.check_completions()`: tasks in `_interrupting` (stopped by `terminate_all`) skip done-marker writing and `on_task_failure`; the running file is preserved so the next restart can detect and rerun them. `jobs/running/<uuid>.json` gains two optional fields: `interrupted_at` (ISO8601, written by `mark_interrupted_all`) and `interrupted_reruns` (int, written by `launch` when relaunching an interrupted task) (sumipan/nexus#3666).
 
 ### Fixed
 
@@ -1438,7 +1432,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `cleanup_queue` Phase 3 (catch-all sweep) no longer archives state files such as `quota-gate-override.json`, `quota-gate.json.lock`, or `issuesmith-brake.json.lock`. Phase 3 now only sweeps files whose name contains a 14-digit timestamp or 8-character hex token (UUID first group, short hex, or YYYYMMDD), which identifies them as one-shot artifacts. Additionally, Phase 3 now uses `st_mtime` instead of `st_birthtime` for age comparison, so files that are created once but updated in-place are not swept while they are still being modified. Sweep log lines now include `(token=…, age=…d)`. Resolves sumipan/nexus#3677.
+- `cleanup_queue` Phase 3 (catch-all sweep) no longer archives state files such as `quota-gate-override.json`, `quota-gate.json.lock`, or brake lock files. Phase 3 now only sweeps files whose name contains a 14-digit timestamp or 8-character hex token (UUID first group, short hex, or YYYYMMDD), which identifies them as one-shot artifacts. Additionally, Phase 3 now uses `st_mtime` instead of `st_birthtime` for age comparison, so files that are created once but updated in-place are not swept while they are still being modified. Sweep log lines now include `(token=…, age=…d)` (sumipan/nexus#3677).
 
 ## 0.73.0 - 2026-09-24
 
@@ -1450,7 +1444,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `GitHubClient.get_issue_comments`, `issue_get(fields=["comments"])`, `milestone_list`, `list_issues`, `pr_checks`, and `run_logs_failed` now fetch all pages via `_paginate` instead of stopping at the first page. Previously `get_issue_comments` was capped at 30 (no `per_page` set), and the others at 100. Resolves sumipan/nexus#3696. `GitHubClient.pr_list` and `ForgePort.pr_list` default `limit` changed from `30` to `None` (fetch all matching PRs). Callers that pass an explicit `limit` value are unaffected. `LocalForge.pr_list` now only truncates when `limit` is explicitly provided. `GitHubClient._paginate` gains two new optional keyword arguments: `items_key` (extracts a nested list from dict-wrapped responses such as check-runs and jobs) and `max_items` (stops pagination early once the cumulative count reaches the limit).
+- `GitHubClient.get_issue_comments`, `issue_get(fields=["comments"])`, `milestone_list`, `list_issues`, `pr_checks`, and `run_logs_failed` now fetch all pages via `_paginate` instead of stopping at the first page. Previously `get_issue_comments` was capped at 30 (no `per_page` set), and the others at 100. `GitHubClient.pr_list` and `ForgePort.pr_list` default `limit` changed from `30` to `None` (fetch all matching PRs). Callers that pass an explicit `limit` value are unaffected. `LocalForge.pr_list` now only truncates when `limit` is explicitly provided. `GitHubClient._paginate` gains two new optional keyword arguments: `items_key` (extracts a nested list from dict-wrapped responses such as check-runs and jobs) and `max_items` (stops pagination early once the cumulative count reaches the limit) (sumipan/nexus#3696).
 
 ## 0.71.0 - 2026-09-24
 
@@ -1461,7 +1455,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `ghdag dag recover` now archives existing result files to `<result>.prev-<ts>` before clearing the done marker (default behaviour). Use `--keep-results` to preserve the old result. Background: nexus #3259 observed that 5 consecutive re-runs after a runner crash all read the same 20:10 result because the old file was never removed. `execute_recover` gains `keep_results: bool = False` and `now: datetime | None` parameters; `RecoverStepInfo` gains `result_path`; `RecoverResult` gains `archived: list[tuple[str, str]]`
+- `ghdag dag recover` now archives existing result files to `<result>.prev-<ts>` before clearing the done marker (default behaviour). Use `--keep-results` to preserve the old result. Previously, 5 consecutive re-runs after a runner crash all read the same result because the old file was never removed. `execute_recover` gains `keep_results: bool = False` and `now: datetime | None` parameters; `RecoverStepInfo` gains `result_path`; `RecoverResult` gains `archived: list[tuple[str, str]]` (sumipan/nexus#3259)
 
 ## 0.70.0 - 2026-09-24
 
@@ -1479,7 +1473,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- Launched tasks receive `GHDAG_TASK_UUID` and `GHDAG_RESULT_PATH` in their environment (`task_launcher._task_env`), so an external dispatcher can call `QuotaGate.defer(task_uuid, ...)` before emitting `PIPELINE_STATUS: DEFERRED` (sumipan/nexus#3515 follow-up)
+- Launched tasks receive `GHDAG_TASK_UUID` and `GHDAG_RESULT_PATH` in their environment (`task_launcher._task_env`), so an external dispatcher can call `QuotaGate.defer(task_uuid, ...)` before emitting `PIPELINE_STATUS: DEFERRED` (sumipan/nexus#3515)
 
 ## 0.67.0 - 2026-09-22
 
@@ -1489,81 +1483,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `QuotaGate.defer(task_uuid, *, engine, after=None, role_engines=None, reason=None)` public API, `brake_state_path` secondary gate, `DONE_DEFERRED` (`PIPELINE_STATUS: DEFERRED`) handling in the task launcher and DAG engine requeue on release (sumipan/nexus#3515)
 
-- `ghdag.audit.span` public API (`emit_span` / `make_span_id`). Moves the one-span-per-line `jobs/latency_span.jsonl` format and `LATENCY_SPAN_PATH` into the audit envelope unchanged from the host implementation (nexus #3323 / #3301 sub 8)
+- `ghdag.audit.span` public API (`emit_span` / `make_span_id`). Moves the one-span-per-line `jobs/latency_span.jsonl` format and `LATENCY_SPAN_PATH` into the ghdag audit envelope unchanged (sumipan/nexus#3323, sumipan/nexus#3301)
 
 ### Changed
 
-- cursor stream-json result / `call_text` body: changed from "only the final complete assistant text after the last tool_call" (v0.60.0, nexus #3255) to turn reconstruction that joins each assistant turn with `"\n\n"` (nexus #3260). The events JSONL stays raw
+- cursor stream-json result / `call_text` body: changed from "only the final complete assistant text after the last tool_call" (v0.60.0) to turn reconstruction that joins each assistant turn with `"\n\n"`. The events JSONL stays raw (sumipan/nexus#3255, sumipan/nexus#3260)
 
 ### Fixed
 
-- DAG timeout / cancel now sends SIGTERM→SIGKILL to the per-task process group (`start_new_session=True`), preventing descendant processes from being orphaned after the shell leader exits (nexus #3257)
+- DAG timeout / cancel now sends SIGTERM→SIGKILL to the per-task process group (`start_new_session=True`), preventing descendant processes from being orphaned after the shell leader exits (sumipan/nexus#3257)
 
 ### Added
 
-- `ghdag.status` public API (`issue_status` / `running_tasks` with `IssueStatus` / `StepStatus` / `RunningTask`) and CLI `ghdag status --issue N --json` / `ghdag status --running --json` (nexus #3084)
-- Add `FailureClass.INTERACTIVE_PROMPT` (cause `permanent` / retry_policy `forbidden`). Detects output where claude / cursor / codex ended with a question; the DAG does not retry and records the done marker `INTERACTIVE_PROMPT` and the question text (first 200 characters) in audit (nexus #3046)
+- `ghdag.status` public API (`issue_status` / `running_tasks` with `IssueStatus` / `StepStatus` / `RunningTask`) and CLI `ghdag status --issue N --json` / `ghdag status --running --json` (sumipan/nexus#3084)
+- Add `FailureClass.INTERACTIVE_PROMPT` (cause `permanent` / retry_policy `forbidden`). Detects output where claude / cursor / codex ended with a question; the DAG does not retry and records the done marker `INTERACTIVE_PROMPT` and the question text (first 200 characters) in audit (sumipan/nexus#3046)
 
 ### Changed
 
-- Limit `FailureClass.INTERACTIVE_PROMPT` detection to exit ≠ 0, so a trailing `?` (ASCII or full-width) on a successful response is no longer a permanent failure. `looks_like_question` also detects the full-width question mark. `TaskMetrics.failure_class_reason` records the trailing line that triggered the detection (nexus #3175)
-- Engine isolation is opt-in via `GHDAG_ENGINE_ISOLATION=1` (nexus #3174): claude gets `--disable-slash-commands` only when isolation is on; codex `call()` sets `CODEX_HOME=/var/tmp/ghdag-dag-codex/` only when isolation is on **and** `auth.json` exists there (otherwise skips with a stderr warning). Default (env unset) restores pre-v0.50.0 behavior so host skills / `~/.codex` auth work. cursor still reports `supports_capability(..., "isolation") == False`
-- Unify state resolution in `pipeline.status.task_status` / `dag.recover.plan_recover` on `ghdag.status._step_status_core` / `_read_step_records` (nexus #3084)
-- Dead-code cleanup, mypy `ignore_errors` removal, env accessors consolidation, and CHANGELOG versioning for 0.35.0–0.48.0 (nexus #3039)
+- Limit `FailureClass.INTERACTIVE_PROMPT` detection to exit ≠ 0, so a trailing `?` (ASCII or full-width) on a successful response is no longer a permanent failure. `looks_like_question` also detects the full-width question mark. `TaskMetrics.failure_class_reason` records the trailing line that triggered the detection (sumipan/nexus#3175)
+- Engine isolation is opt-in via `GHDAG_ENGINE_ISOLATION=1`: claude gets `--disable-slash-commands` only when isolation is on; codex `call()` sets `CODEX_HOME=/var/tmp/ghdag-dag-codex/` only when isolation is on **and** `auth.json` exists there (otherwise skips with a stderr warning). Default (env unset) restores pre-v0.50.0 behavior so host skills / `~/.codex` auth work. cursor still reports `supports_capability(..., "isolation") == False` (sumipan/nexus#3174)
+- Unify state resolution in `pipeline.status.task_status` / `dag.recover.plan_recover` on `ghdag.status._step_status_core` / `_read_step_records` (sumipan/nexus#3084)
+- Dead-code cleanup, mypy `ignore_errors` removal, env accessors consolidation, and CHANGELOG versioning for 0.35.0–0.48.0 (sumipan/nexus#3039)
 
 ## 0.48.0 — 2026-09-10
 
 ### Added
 
-- `GitHubClient.list_all_issues(state)` / `get_last_rate_limit()`, and the same methods on `GitHubIssuePort`. Used for dispatcher batch polling and header-based rate limit observation (nexus #3070)
-- Add tests for ETag / rate-limit retry / batch poll / rate observe (nexus #3070)
+- `GitHubClient.list_all_issues(state)` / `get_last_rate_limit()`, and the same methods on `GitHubIssuePort`. Used for dispatcher batch polling and header-based rate limit observation (sumipan/nexus#3070)
+- Add tests for ETag / rate-limit retry / batch poll / rate observe (sumipan/nexus#3070)
 
 ### Changed
 
-- `WorkflowDispatcher.poll_once` / `_poll_nonterminal_closed` now fetch in bulk via `list_all_issues` and filter labels locally. `_observe_rate_limit` uses `get_last_rate_limit()` from response headers and temporarily doubles `polling_interval` when remaining is low (nexus #3070)
-- `GitHubClient._request` gains ETag conditional requests and wait-then-retry-once on rate limit 403. `RateLimitError` gains `reset_at` (nexus #3070)
+- `WorkflowDispatcher.poll_once` / `_poll_nonterminal_closed` now fetch in bulk via `list_all_issues` and filter labels locally. `_observe_rate_limit` uses `get_last_rate_limit()` from response headers and temporarily doubles `polling_interval` when remaining is low (sumipan/nexus#3070)
+- `GitHubClient._request` gains ETag conditional requests and wait-then-retry-once on rate limit 403. `RateLimitError` gains `reset_at` (sumipan/nexus#3070)
 
 ## 0.47.0 — 2026-09-10
 
 ### Changed
 
-- `workflow/loader.py` now reads `label_namespace` / `transitions` / `reset_label` / `roles` / `step.role`, and `load_workflows()` calls `validate_workflow_roles` (nexus #3029)
-- Add public arguments `order_builder` / `workflow_roles` to `LLMPipelineAPI.submit()`. The dispatcher no longer swaps the builder temporarily and goes through `submit(order_builder=...)` (nexus #3029)
-- Switch the `dag.audit_hooks` import to `ghdag.io.audit` (nexus #3029)
+- `workflow/loader.py` now reads `label_namespace` / `transitions` / `reset_label` / `roles` / `step.role`, and `load_workflows()` calls `validate_workflow_roles` (sumipan/nexus#3029)
+- Add public arguments `order_builder` / `workflow_roles` to `LLMPipelineAPI.submit()`. The dispatcher no longer swaps the builder temporarily and goes through `submit(order_builder=...)` (sumipan/nexus#3029)
+- Switch the `dag.audit_hooks` import to `ghdag.io.audit` (sumipan/nexus#3029)
 
 ## 0.46.0 — 2026-09-10
 
 ### Fixed
 
-- `ghdag dag recover` collects running uuids from `jobs/running/*.json` and passes them as `running_uuids`, so the done markers of running steps are not removed (nexus #3035)
-- Resume fallback now restarts asynchronously via `Popen` and no longer blocks the main loop (nexus #3035)
-- `PipelineState` creates `QuotaGate` once at construction and reuses it (nexus #3035)
-- `md_read` gains the same path traversal check as write (nexus #3035)
-- UI running detection is now based on `jobs/running/<uuid>.json` (nexus #3035)
-- Remove the unreachable `default_permission_applied` branch in `llm_pipeline` (nexus #3035)
+- `ghdag dag recover` collects running uuids from `jobs/running/*.json` and passes them as `running_uuids`, so the done markers of running steps are not removed (sumipan/nexus#3035)
+- Resume fallback now restarts asynchronously via `Popen` and no longer blocks the main loop (sumipan/nexus#3035)
+- `PipelineState` creates `QuotaGate` once at construction and reuses it (sumipan/nexus#3035)
+- `md_read` gains the same path traversal check as write (sumipan/nexus#3035)
+- UI running detection is now based on `jobs/running/<uuid>.json` (sumipan/nexus#3035)
+- Remove the unreachable `default_permission_applied` branch in `llm_pipeline` (sumipan/nexus#3035)
 
 ## 0.45.0 — 2026-09-10
 
 ### Changed
 
-- **Breaking:** the default time zone for audit / metrics timestamps changes from JST to UTC. Consolidated into `now_ts()` / `epoch_ts()`, which read `DagConfig.timezone` (default `"UTC"`) (nexus #3028)
+- **Breaking:** the default time zone for audit / metrics timestamps changes from JST to UTC. Consolidated into `now_ts()` / `epoch_ts()`, which read `DagConfig.timezone` (default `"UTC"`) (sumipan/nexus#3028)
 
 ### Added
 
-- Add `DagConfig.audit_path` and make `config.audit_path` the default audit path for `ghdag run` (nexus #3028)
-- UI `aggregate_task_status` counts `task_dep_failed` / `task_cancelled` as terminal events (nexus #3028)
+- Add `DagConfig.audit_path` and make `config.audit_path` the default audit path for `ghdag run` (sumipan/nexus#3028)
+- UI `aggregate_task_status` counts `task_dep_failed` / `task_cancelled` as terminal events (sumipan/nexus#3028)
 
 ## 0.44.0 — 2026-09-10
 
 ### Added
 
-- Publish `ghdag.llm.engines.supports_capability(engine, capability)` (nexus #3034)
+- Publish `ghdag.llm.engines.supports_capability(engine, capability)` (sumipan/nexus#3034)
 
 ### Fixed
 
-- `GitHubClient._paginate` now follows `Link: rel="next"` (nexus #3034)
-- `GitHubClient()` / `_resolve_repo(None)` raise `GhdagError` when `GITHUB_REPOSITORIES` is unset (nexus #3034)
-- Classify the codex usage limit as `QUOTA_EXHAUSTED` and extract `resume_at` (nexus #2959 / #2961)
+- `GitHubClient._paginate` now follows `Link: rel="next"` (sumipan/nexus#3034)
+- `GitHubClient()` / `_resolve_repo(None)` raise `GhdagError` when `GITHUB_REPOSITORIES` is unset (sumipan/nexus#3034)
+- Classify the codex usage limit as `QUOTA_EXHAUSTED` and extract `resume_at` (sumipan/nexus#2959, sumipan/nexus#2961)
 
 ## 0.43.0 — 2026-09-09
 
@@ -1728,7 +1722,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Centralize done marker / queue scanning I/O in `ghdag.io.done` / `ghdag.io.queue`. `dag.state` / `pipeline.result` are re-export shims; `pipeline.status` / `wait` / `ui.monitor` / `maintenance` delegate (public API stays compatible) (nexus #2675)
+- Centralize done marker / queue scanning I/O in `ghdag.io.done` / `ghdag.io.queue`. `dag.state` / `pipeline.result` are re-export shims; `pipeline.status` / `wait` / `ui.monitor` / `maintenance` delegate (public API stays compatible) (sumipan/nexus#2675)
 
 ### Added
 
@@ -1739,7 +1733,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Centralize exec.jsonl reads and writes in `ghdag.io.exec_jsonl`. `dag` / `pipeline` / `cleanup` / `maintenance` / `ui` become delegating facades (public API stays compatible, `parse_jsonl` is a shim) (nexus #2674)
+- Centralize exec.jsonl reads and writes in `ghdag.io.exec_jsonl`. `dag` / `pipeline` / `cleanup` / `maintenance` / `ui` become delegating facades (public API stays compatible, `parse_jsonl` is a shim) (sumipan/nexus#2674)
 - Add `fcntl.LOCK_EX` to the rewrite equivalent to `ExecJsonlPruner.prune` (previously no lock was taken)
 - Extend the `FanOutManager.append_task_fn` signature to `(line, parent_uuid)` (**breaking** for direct FanOutManager constructors)
 
@@ -1753,7 +1747,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Centralize audit I/O in `ghdag.io.audit` / `ghdag.io.audit_query` / `ghdag.io._rotate`. `pipeline.audit`, `pipeline.audit_query`, and `files._rotate` stay compatible as re-export shims (nexus #2673)
+- Centralize audit I/O in `ghdag.io.audit` / `ghdag.io.audit_query` / `ghdag.io._rotate`. `pipeline.audit`, `pipeline.audit_query`, and `files._rotate` stay compatible as re-export shims (sumipan/nexus#2673)
 - Route JSON append + rotate in `files/writer.py` / `files/promote.py` / `tool/audit.py` through `io.audit.append_audit_record`
 - Move read API imports in `ui/dashboard.py` / `ui/server.py` / `pipeline/__init__.py` to `io.audit_query`
 
@@ -1766,23 +1760,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- New `core/command.py`: consolidates `render_exec_command` / flag builders / `build_llm_cmd` / `EngineAdapter` / `get_adapter`. Removes the `pipeline ⇄ workflow` and `llm.spec ⇄ llm.engines` cycles. Old paths stay compatible as re-export shims (nexus #2656)
-- `dag/audit_hooks.py`: `AuditHooks` moves to its canonical location. `pipeline/hooks.py` is a shim (allowed by import-linter) (nexus #2656)
-- `llm/engines.py`: remove module-level `ENGINE_MODELS = load_engine_models()` in favor of lazy initialization via `get_engine_models()` (**breaking**: the `ENGINE_MODELS` variable is no longer public) (nexus #2656)
-- `tool/audit.py`: import `_maybe_rotate` from `files._rotate` (removes the `tool → pipeline` reverse dependency) (nexus #2656)
-- `pyproject.toml`: add five import-linter contracts (core independence, two-tower separation, io/ops isolation) (nexus #2656)
-- `maintenance.py`: replace the `dag.state` dependency with a local helper for the ops contract (no behavior change) (nexus #2656)
+- New `core/command.py`: consolidates `render_exec_command` / flag builders / `build_llm_cmd` / `EngineAdapter` / `get_adapter`. Removes the `pipeline ⇄ workflow` and `llm.spec ⇄ llm.engines` cycles. Old paths stay compatible as re-export shims (sumipan/nexus#2656)
+- `dag/audit_hooks.py`: `AuditHooks` moves to its canonical location. `pipeline/hooks.py` is a shim (allowed by import-linter) (sumipan/nexus#2656)
+- `llm/engines.py`: remove module-level `ENGINE_MODELS = load_engine_models()` in favor of lazy initialization via `get_engine_models()` (**breaking**: the `ENGINE_MODELS` variable is no longer public) (sumipan/nexus#2656)
+- `tool/audit.py`: import `_maybe_rotate` from `files._rotate` (removes the `tool → pipeline` reverse dependency) (sumipan/nexus#2656)
+- `pyproject.toml`: add five import-linter contracts (core independence, two-tower separation, io/ops isolation) (sumipan/nexus#2656)
+- `maintenance.py`: replace the `dag.state` dependency with a local helper for the ops contract (no behavior change) (sumipan/nexus#2656)
 
 ### Added
 
-- `tests/core/test_purity.py` / `test_no_import_side_effects.py`: core purity guard and tests pinning the absence of import side effects (nexus #2656)
-- `ghdag.io`: placeholder package for Step 2 (referenced by import-linter contracts) (nexus #2656)
+- `tests/core/test_purity.py` / `test_no_import_side_effects.py`: core purity guard and tests pinning the absence of import side effects (sumipan/nexus#2656)
+- `ghdag.io`: placeholder package for Step 2 (referenced by import-linter contracts) (sumipan/nexus#2656)
 
 ## 0.30.16 — 2026-08-31
 
 ### Changed
 
-- New `core/` package: consolidates types, Protocols, and engine declaration data (exceptions, models, ports, capabilities, engine_spec, parsers) and removes the `llm ⇄ metrics` circular dependency. Old import paths stay fully compatible as re-export shims (nexus #2655)
+- New `core/` package: consolidates types, Protocols, and engine declaration data (exceptions, models, ports, capabilities, engine_spec, parsers) and removes the `llm ⇄ metrics` circular dependency. Old import paths stay fully compatible as re-export shims (sumipan/nexus#2655)
 - `metrics/parsers.py`: move `parse_token_count` / `parse_token_usage_json` to `core/parsers.py` (the old path still works through a shim)
 - `llm/adapters/*`: import `TokenUsage` / parser functions via `core`
 
@@ -1790,26 +1784,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `core/vocabulary.py`: consolidates done markers, `QUEUE_FILE_RE`, `PIPELINE_STATUS_RE`, and fan-out conventions as shared vocabulary. Hard-coded strings in cleanup / pipeline / dag are replaced with constant references (no behavior change). Remove `ghdag.workflow.github` from mypy overrides (nexus #2654)
+- `core/vocabulary.py`: consolidates done markers, `QUEUE_FILE_RE`, `PIPELINE_STATUS_RE`, and fan-out conventions as shared vocabulary. Hard-coded strings in cleanup / pipeline / dag are replaced with constant references (no behavior change). Remove `ghdag.workflow.github` from mypy overrides (sumipan/nexus#2654)
 
 ## 0.30.14 — 2026-08-30
 
 ### Added
 
-- `llm/capabilities.py`: add the `LLMCapabilities.sandbox` field (`"off"` / `"readonly"`, default `"off"`) and the `READONLY_OBSERVE` preset (`sandbox="readonly"` + `disallowed_tools` for editing tools). Allows observational Bash while the sandbox guarantees non-destructiveness (nexus #2640)
-- `llm/engines.py`: the claude / codex / cursor flag builders map `sandbox="readonly"` to `--permission-mode plan` / `-s read-only` / `--sandbox enabled` respectively. Combining it with a bypass mode raises `ValueError`. gemini / shell are unsupported and raise `NotImplementedError` (nexus #2640)
+- `llm/capabilities.py`: add the `LLMCapabilities.sandbox` field (`"off"` / `"readonly"`, default `"off"`) and the `READONLY_OBSERVE` preset (`sandbox="readonly"` + `disallowed_tools` for editing tools). Allows observational Bash while the sandbox guarantees non-destructiveness (sumipan/nexus#2640)
+- `llm/engines.py`: the claude / codex / cursor flag builders map `sandbox="readonly"` to `--permission-mode plan` / `-s read-only` / `--sandbox enabled` respectively. Combining it with a bypass mode raises `ValueError`. gemini / shell are unsupported and raise `NotImplementedError` (sumipan/nexus#2640)
 
 ### Fixed
 
-- `llm/engines.py`: declare cursor's `disallowed_tools` in `_IGNORED_CAPABILITIES`, turning a silent ignore (there is no CLI flag) into a documented noop (nexus #2640)
+- `llm/engines.py`: declare cursor's `disallowed_tools` in `_IGNORED_CAPABILITIES`, turning a silent ignore (there is no CLI flag) into a documented noop (sumipan/nexus#2640)
 
 ## 0.30.13 — 2026-08-30
 
 ### Fixed
 
-- `llm/engines.py`: fix `_build_codex_flags` ignoring `capabilities.permission_mode`, so `permission="dangerous_full_access"` did not add `--dangerously-bypass-approvals-and-sandbox` to the codex exec.jsonl command. `render_exec_command` always calls the builder with `dangerously_skip_permissions=False`, so without checking permission_mode the flag was dropped and codex started in the workspace-write sandbox (writable = cwd + /tmp only, network restricted) and could not write outside cwd. Now uses the same check as `_build_cursor_flags` (nexus #2627, PR #223)
-- `github_client.py`: add bounded retries to `_request` for transient failures (RemoteDisconnected / BadStatusLine / ConnectionReset family / URLError / 502-504): at most 3 attempts, exponential backoff + jitter, Retry-After honored. Permanent errors such as 401/403/404 are not retried (nexus #2563, PR #222)
-- `github_client.py`: replace DELETE+POST label handling in `issue_update` with `_converge_labels`. When a response is lost, it re-fetches the current labels and redoes only the remaining work to converge on the target state. DELETE 404 (already absent) counts as success (nexus #2563, PR #222)
+- `llm/engines.py`: fix `_build_codex_flags` ignoring `capabilities.permission_mode`, so `permission="dangerous_full_access"` did not add `--dangerously-bypass-approvals-and-sandbox` to the codex exec.jsonl command. `render_exec_command` always calls the builder with `dangerously_skip_permissions=False`, so without checking permission_mode the flag was dropped and codex started in the workspace-write sandbox (writable = cwd + /tmp only, network restricted) and could not write outside cwd. Now uses the same check as `_build_cursor_flags` (PR #223) (sumipan/nexus#2627)
+- `github_client.py`: add bounded retries to `_request` for transient failures (RemoteDisconnected / BadStatusLine / ConnectionReset family / URLError / 502-504): at most 3 attempts, exponential backoff + jitter, Retry-After honored. Permanent errors such as 401/403/404 are not retried (PR #222) (sumipan/nexus#2563)
+- `github_client.py`: replace DELETE+POST label handling in `issue_update` with `_converge_labels`. When a response is lost, it re-fetches the current labels and redoes only the remaining work to converge on the target state. DELETE 404 (already absent) counts as success (PR #222) (sumipan/nexus#2563)
 
 ### Notes
 
@@ -1819,7 +1813,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- `CHANGELOG.md`: add a `### Notes` section to the `## 0.30.10` entry, stating that `call_text` / `TextResult` are the prerequisite API for sumipan/nexus#2459 (nexus #2464)
+- `CHANGELOG.md`: add a `### Notes` section to the `## 0.30.10` entry, stating that `call_text` / `TextResult` are a prerequisite API (sumipan/nexus#2459, sumipan/nexus#2464)
 
 ## 0.30.11 — 2026-08-14
 
@@ -1838,7 +1832,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Notes
 
-- `call_text` / `TextResult` are the prerequisite API for sumipan/nexus#2459. Hosts can start migrating to `call_text` from this release onward.
+- `call_text` / `TextResult` are a prerequisite API. Hosts can start migrating to `call_text` from this release onward (sumipan/nexus#2459).
 
 ## 0.30.9 — 2026-08-11
 
@@ -1929,35 +1923,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- `DagConfig.serialize_mutating`: mutual exclusion that serializes tasks with `annotations._mutates == "true"`. Works independently of `max_concurrency` (issuesmith #2079)
+- `DagConfig.serialize_mutating`: mutual exclusion that serializes tasks with `annotations._mutates == "true"`. Works independently of `max_concurrency` (sumipan/nexus#2079)
 
 ## 0.28.13 — 2026-06-13
 
 ### Added
 
-- `dashboard.py`: dashboard aggregation over audit.jsonl (task status, token usage per correlation_id, circuit breaker firing frequency) (issuesmith #2083)
-- Add `/api/dashboard/status`, `/api/dashboard/tokens`, `/api/dashboard/cb-firing` endpoints to `server.py` (issuesmith #2083)
+- `dashboard.py`: dashboard aggregation over audit.jsonl (task status, token usage per correlation_id, circuit breaker firing frequency) (sumipan/nexus#2083)
+- Add `/api/dashboard/status`, `/api/dashboard/tokens`, `/api/dashboard/cb-firing` endpoints to `server.py` (sumipan/nexus#2083)
 
 ## 0.28.11 — 2026-06-13
 
 ### Added
 
-- `DagEngine` circuit breaker: shuts the engine down when consecutive task failures reach `max_consecutive_failures`. Adds `max_consecutive_failures` / `failure_window_sec` to `DagConfig` (issuesmith #2082)
-- `ToolDef` / `FallbackEntry` dataclasses and `ToolRegistry.discover()`: Tool definition discovery by directory walk, file naming convention lint, and duplicate definition detection (issuesmith #2087)
+- `DagEngine` circuit breaker: shuts the engine down when consecutive task failures reach `max_consecutive_failures`. Adds `max_consecutive_failures` / `failure_window_sec` to `DagConfig` (sumipan/nexus#2082)
+- `ToolDef` / `FallbackEntry` dataclasses and `ToolRegistry.discover()`: Tool definition discovery by directory walk, file naming convention lint, and duplicate definition detection (sumipan/nexus#2087)
 
 ## 0.28.10 — 2026-06-13
 
 ### Added
 
-- `conditional_step.run_with_template()`: write diagnostic logs for LLM CLI runs (start, completion, elapsed time) to stderr (issuesmith #2070)
-- `engine._check_completions()`: persist stdout to `{result_path}.fail` on PROCESS_ERROR / TIMEOUT (issuesmith #2070)
+- `conditional_step.run_with_template()`: write diagnostic logs for LLM CLI runs (start, completion, elapsed time) to stderr (sumipan/nexus#2070)
+- `engine._check_completions()`: persist stdout to `{result_path}.fail` on PROCESS_ERROR / TIMEOUT (sumipan/nexus#2070)
 
 ## 0.28.7 — 2026-06-08
 
 ### Added
 
-- `detect_correlation_bursts()` / `get_correlation_top_n()`: helpers for detecting correlation_id bursts in audit.jsonl (issuesmith #2007)
-- `WorkflowDispatcher._observe_correlation_burst()`: detects correlation bursts inside the polling loop and logs a warning. A cooldown suppresses duplicates (issuesmith #2007)
+- `detect_correlation_bursts()` / `get_correlation_top_n()`: helpers for detecting correlation_id bursts in audit.jsonl (sumipan/nexus#2007)
+- `WorkflowDispatcher._observe_correlation_burst()`: detects correlation bursts inside the polling loop and logs a warning. A cooldown suppresses duplicates (sumipan/nexus#2007)
 
 ## 0.28.2 — 2026-05-30
 
@@ -2000,7 +1994,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- `ui`: fix a TypeError crash in `_ISSUESMITH_KEY_RE.match(None)` when `idempotency_key` in `exec.jsonl` is null. Double protection: normalization at the entry with `or ""` in `_parse_exec_jsonl`, and a None guard in `cmd_preview` (#141)
+- `ui`: fix a TypeError crash when `idempotency_key` in `exec.jsonl` is null and the idempotency-key regex was invoked with a null value. Double protection: normalization at the entry with `or ""` in `_parse_exec_jsonl`, and a None guard in `cmd_preview` (#141)
 
 ## 0.25.3 — 2026-05-26
 
