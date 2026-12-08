@@ -21,11 +21,11 @@ def _make_config(tmp_path):
     )
 
 
-def _make_running_task(uuid="cb-uuid", returncode=1, stderr=b""):
+def _make_running_task(uuid="cb-uuid", returncode=1, stderr=b"", command="echo test"):
     proc = MagicMock()
     proc.poll.return_value = returncode
     proc.returncode = returncode
-    task = Task(uuid=uuid, command="echo test")
+    task = Task(uuid=uuid, command=command)
     return _RunningProcess(
         uuid=uuid,
         task=task,
@@ -79,8 +79,7 @@ class TestTaskLauncherCircuitBreakerIntegration:
 
 
     @patch("ghdag.dag.completion_apply.state_mark_done")
-    @patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
-    def test_timeout_increments_circuit_breaker(self, mock_tee, mock_mark_done, tmp_path, fake_clock):
+    def test_timeout_increments_circuit_breaker(self, mock_mark_done, tmp_path, fake_clock):
         engine, hooks = _make_engine(tmp_path)
         rt = _make_running_task(returncode=-15)
         fake_clock.advance(1.0)
@@ -97,18 +96,19 @@ class TestTaskLauncherCircuitBreakerIntegration:
         engine, hooks = _make_engine(tmp_path)
         result_file = tmp_path / "result.md"
         result_file.write_text("")
-        rt = _make_running_task(returncode=0)
+        rt = _make_running_task(
+            returncode=0,
+            command=f"echo test | tee {result_file}",
+        )
         engine._launcher._running[rt.uuid] = rt
 
-        with patch("ghdag.dag.completion_facts._extract_tee_target", return_value=str(result_file)):
-            engine._launcher.check_completions()
+        engine._launcher.check_completions()
 
         assert engine._circuit_breaker._consecutive_failures == 0
 
     @patch("ghdag.dag.completion_apply.state_mark_done")
-    @patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
     def test_single_circuit_breaker_trip_audit_per_completion_pass(
-        self, mock_tee, mock_mark_done, tmp_path
+        self, mock_mark_done, tmp_path
     ):
         """Refs #6936 AC5."""
         config = DagConfig(
