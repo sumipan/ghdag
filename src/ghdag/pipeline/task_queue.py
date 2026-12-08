@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import json
 import os
+import string
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
@@ -18,7 +19,7 @@ from ghdag.core.exceptions import ConfigError
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, file_ts
 from ghdag.pipeline.llm_pipeline import validate_depends
-from ghdag.pipeline.order import OrderBuilder
+from ghdag.pipeline.order import OrderBuilder, _check_missing_vars
 from ghdag.quota import QuotaGate
 
 if TYPE_CHECKING:
@@ -298,6 +299,14 @@ class TaskQueue:
                 else:
                     context[f"{dep_id}_result_content"] = ""
 
+            resolved_node_label: str | None = None
+            if step.node_label is not None:
+                label_tmpl = string.Template(step.node_label)
+                _check_missing_vars(label_tmpl, context, "node_label")
+                stripped = label_tmpl.substitute(context).strip()
+                if stripped:
+                    resolved_node_label = stripped
+
             order_content = order_builder.build_order(step.template, context)
             order_filename = self.write_order(
                 ts, step_uuid, order_content, self._queue_dir, engine=engine,
@@ -331,6 +340,8 @@ class TaskQueue:
             else:
                 record = _record(engine, step.model)
             record.setdefault("annotations", {})["step_name"] = step_id
+            if resolved_node_label is not None:
+                record.setdefault("annotations", {})["node_label"] = resolved_node_label
             if step.resume_from:
                 record.setdefault("annotations", {})["resume_from_uuid"] = step_uuid_map[
                     step.resume_from
