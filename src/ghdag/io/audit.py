@@ -34,6 +34,7 @@ __all__ = [
     "write_task_retry_audit",
     "write_repair_turn_audit",
     "write_workflow_load_failed_audit",
+    "write_exec_line_skipped_audit",
     "_MAX_AUDIT_BYTES",
     "_do_rotate",
     "_maybe_rotate",
@@ -317,6 +318,36 @@ def write_quarantine_audit(
         append_audit_record(audit_path, record)
     except OSError as e:
         print(f"[audit] warning: failed to write quarantine audit: {e}", file=sys.stderr)
+
+
+def write_exec_line_skipped_audit(
+    audit_path: Path,
+    *,
+    file: str,
+    line: int,
+    code: str,
+    message: str,
+    head: str,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one exec_line_skipped event when a line in exec.jsonl is skipped."""
+    record = {
+        "schema_version": 1,
+        "event_type": "exec_line_skipped",
+        "timestamp": now_ts(tz_name),
+        "file": file,
+        "line": line,
+        "code": code,
+        "message": message,
+        "head": head,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write exec line skipped audit: {e}",
+            file=sys.stderr,
+        )
 
 
 def write_workflow_load_failed_audit(

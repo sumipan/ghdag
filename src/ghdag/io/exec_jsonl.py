@@ -7,6 +7,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from ghdag.config.env import resolve_runtime_paths
@@ -24,6 +25,22 @@ class DuplicateTaskError(GhdagError, ValueError):
 
     code = "EXEC_DUPLICATE_TASK"
     exit_code = 3
+
+
+@dataclass(frozen=True)
+class SkippedLine:
+    """One exec.jsonl line skipped during parse."""
+
+    lineno: int
+    code: str
+    message: str
+    text: str
+
+
+_EXEC_LINE_INVALID_JSON = "EXEC_LINE_INVALID_JSON"
+_EXEC_LINE_NOT_OBJECT = "EXEC_LINE_NOT_OBJECT"
+_EXEC_LINE_MISSING_UUID = "EXEC_LINE_MISSING_UUID"
+_EXEC_LINE_MISSING_COMMAND = "EXEC_LINE_MISSING_COMMAND"
 
 
 def _uuids_in_jsonl_text(text: str) -> set[str]:
@@ -115,12 +132,14 @@ def get_generation(
 
 __all__ = [
     "DuplicateTaskError",
+    "SkippedLine",
     "build_idempotency_key",
     "parse_idempotency_key",
     "handler_generation_key",
     "get_generation",
     "read",
     "parse",
+    "parse_with_skipped",
     "parse_as_dict",
     "check_idempotency",
     "find_records_by_idempotency_key",
@@ -146,27 +165,68 @@ def read(exec_jsonl_path: Path) -> str:
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def parse(text: str) -> list[Task]:
-    """Parse JSONL text into a Task list (duplicate uuid → last line wins)."""
+def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
+    """Parse JSONL text into tasks and skipped-line records (duplicate uuid → last wins)."""
     tasks: list[Task] = []
+    skipped: list[SkippedLine] = []
     seen: set[str] = set()
 
-    for line in text.splitlines():
-        line = line.strip()
+    for lineno, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
         if not line:
             continue
 
         try:
             data = json.loads(line)
         except json.JSONDecodeError:
-            logger.warning("Skipping invalid JSON line: %s", line)
+            message = f"Skipping invalid JSON line: {line}"
+            logger.warning(message)
+            skipped.append(
+                SkippedLine(
+                    lineno=lineno,
+                    code=_EXEC_LINE_INVALID_JSON,
+                    message=message,
+                    text=line,
+                )
+            )
+            continue
+
+        if not isinstance(data, dict):
+            message = f"Skipping line that is not a JSON object: {line}"
+            logger.warning(message)
+            skipped.append(
+                SkippedLine(
+                    lineno=lineno,
+                    code=_EXEC_LINE_NOT_OBJECT,
+                    message=message,
+                    text=line,
+                )
+            )
             continue
 
         if "uuid" not in data:
-            logger.warning("Skipping line missing 'uuid': %s", line)
+            message = f"Skipping line missing 'uuid': {line}"
+            logger.warning(message)
+            skipped.append(
+                SkippedLine(
+                    lineno=lineno,
+                    code=_EXEC_LINE_MISSING_UUID,
+                    message=message,
+                    text=line,
+                )
+            )
             continue
         if "command" not in data:
-            logger.warning("Skipping line missing 'command': %s", line)
+            message = f"Skipping line missing 'command': {line}"
+            logger.warning(message)
+            skipped.append(
+                SkippedLine(
+                    lineno=lineno,
+                    code=_EXEC_LINE_MISSING_COMMAND,
+                    message=message,
+                    text=line,
+                )
+            )
             continue
 
         uuid = data["uuid"]
@@ -189,6 +249,12 @@ def parse(text: str) -> list[Task]:
             )
         )
 
+    return tasks, skipped
+
+
+def parse(text: str) -> list[Task]:
+    """Parse JSONL text into a Task list (duplicate uuid → last line wins)."""
+    tasks, _skipped = parse_with_skipped(text)
     return tasks
 
 
