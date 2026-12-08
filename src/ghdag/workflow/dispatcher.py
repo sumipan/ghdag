@@ -926,7 +926,7 @@ class WorkflowDispatcher:
         """
         full_cmd = f"{hook_cmd} {shlex.quote(str(issue_number))}"
         logger.info("Running context_hook: %s", full_cmd)
-        run_kwargs: dict[str, object] = {
+        run_kwargs: dict = {
             "shell": True,
             "capture_output": True,
             "text": True,
