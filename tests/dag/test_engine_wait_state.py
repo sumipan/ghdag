@@ -156,6 +156,7 @@ def test_wait_quota_task_is_not_relaunched_while_its_engines_are_paused(
     with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
         for _ in range(3):
             assert engine._launcher.launch("task-1", task) is False
+        assert "task-1" not in engine._launcher._running
 
 
 def test_wait_quota_task_relaunches_when_one_engine_becomes_available(
