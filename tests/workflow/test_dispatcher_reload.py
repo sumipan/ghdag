@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -434,3 +435,27 @@ def test_reload_duplicate_name_keeps_running_definition(tmp_path: Path) -> None:
         and r.get("code") == "WORKFLOW_NAME_DUPLICATE"
     ]
     assert len(dup_failures) == 2
+
+
+def test_reload_skips_when_workflows_dir_is_missing(tmp_path: Path) -> None:
+    """Refs Issue #9064 — a removed workflows dir keeps the running definitions."""
+    workflows_dir = tmp_path / "workflows"
+    review = workflows_dir / "review"
+    review.mkdir(parents=True)
+    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
+    (review / "step.md").write_text("step\n", encoding="utf-8")
+
+    initial = load_workflows(workflows_dir)
+    task_queue = _make_real_pipeline(tmp_path, initial)
+    dispatcher = WorkflowDispatcher(
+        workflows=initial,
+        workflows_dir=workflows_dir,
+        github_client=_make_github_mock(),
+        task_queue=task_queue,
+        queue_dir=str(tmp_path),
+    )
+
+    shutil.rmtree(workflows_dir)
+    dispatcher._maybe_reload_workflows()
+
+    assert [wf.name for wf in dispatcher._workflows] == ["review"]
