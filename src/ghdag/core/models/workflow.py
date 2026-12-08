@@ -35,6 +35,7 @@ STEP_KEYS = frozenset(
         "skill_name",
         "render",
         "env_passthrough",
+        "node_label",
     }
 )
 NONTERMINAL_CLOSED_KEYS = frozenset({"action", "terminal_labels", "trigger"})
@@ -53,6 +54,7 @@ class StepConfig:
     skill_name: str | None = None  # skill name invoked by this step
     render: str = "frozen"  # "frozen" (expanded at enqueue) | "live" (re-expanded at run time via trampoline)
     env_passthrough: list[str] = field(default_factory=list)  # env var names exempt from deny
+    node_label: str | None = None  # remote node label (before template expansion)
     exclusive: bool = False  # Python API / MCP only — marks the exec record _exclusive
 
 

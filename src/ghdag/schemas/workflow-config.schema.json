@@ -180,6 +180,11 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Environment variable names exempt from the deny list."
+        },
+        "node_label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote node label copied to task annotations after context expansion."
         }
       }
     },
