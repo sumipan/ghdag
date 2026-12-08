@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ghdag_dag_conftest_helpers import MemoryHooks
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import (
@@ -166,6 +167,15 @@ def test_apply_completion_success_preserves_effect_order(tmp_path: Path) -> None
     assert order == ["success", "circuit_reset", "promote"]
 
 
+class _FailureMatrixHooks(MemoryHooks):
+    def __init__(self) -> None:
+        super().__init__()
+        self.cancelled: list[tuple] = []
+
+    def on_task_cancelled(self, uuid, task) -> None:
+        self.cancelled.append((uuid, task))
+
+
 @pytest.mark.parametrize(
     ("facts", "max_retry", "task_timeout", "expect_done", "expect_hook", "unlink_result"),
     [
@@ -251,8 +261,7 @@ def test_apply_completion_failure_matrix(
     unlink_result: bool,
 ) -> None:
     """Refs #8985 AC2."""
-    hooks = MagicMock(spec=DagHooks)
-    hooks.on_task_cancelled = MagicMock()
+    hooks = _FailureMatrixHooks()
     services = _make_services(tmp_path, hooks=hooks)
     result = tmp_path / "jobs" / "result.md"
     result.write_text("body\n", encoding="utf-8")
@@ -278,16 +287,15 @@ def test_apply_completion_failure_matrix(
     )
     assert result.exists() is not unlink_result
     if expect_hook == HookKind.FAILURE:
-        hooks.on_task_failure.assert_called_once()
-        _args, _kwargs = hooks.on_task_failure.call_args
-        metrics = _args[4]
+        assert len(hooks.failures) == 1
+        _uuid, _task, _rc, _msg, metrics = hooks.failures[0]
         assert metrics.status == "failure"
     elif expect_hook == HookKind.CANCELLED:
-        hooks.on_task_cancelled.assert_called_once()
+        assert len(hooks.cancelled) == 1
     elif expect_hook == HookKind.REJECTED:
-        hooks.on_task_rejected.assert_called_once()
+        assert len(hooks.rejected_events) == 1
     elif expect_hook == HookKind.EMPTY_RESULT:
-        hooks.on_task_empty_result.assert_called_once()
+        assert len(hooks.empty_results) == 1
 
 
 def test_apply_completion_wait_quota_records_pause_without_done(tmp_path: Path) -> None:
