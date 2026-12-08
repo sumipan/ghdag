@@ -11,6 +11,7 @@ import pytest
 from ghdag.core.capabilities import TEXT_ONLY, WEB_RESEARCH, Permission
 from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+from ghdag.core.exceptions import ConfigError
 from ghdag.llm.engines import _validate_permission_for_engine
 from ghdag.llm.registry import register_engine
 
@@ -122,6 +123,76 @@ class TestBuildLlmCmdPromptViaStdin:
     def test_unknown_engine_keeps_prompt_in_argv(self) -> None:
         cmd = build_llm_cmd("some-cli", "m1", "hello")
         assert cmd == ["some-cli", "--model", "m1", "-p", "hello"]
+
+
+class TestPermissionConfigErrors:
+    """Refs sumipan/ghdag#9153 AC4–AC5."""
+
+    def test_empty_container_image_is_permission_invalid(self) -> None:
+        permission = dataclasses.replace(_CONTAINER, container_image="")
+        with pytest.raises(ConfigError) as exc_info:
+            render_exec_command(
+                ENGINE_SPECS["claude"],
+                order_path="order.md",
+                model="m",
+                permission=permission,
+            )
+        assert exc_info.value.code == "PERMISSION_INVALID"
+        assert isinstance(exc_info.value, ValueError)
+        assert exc_info.value.hint
+
+    def test_argv_engine_rejects_container_sandbox(self) -> None:
+        with pytest.raises(ConfigError) as exc_info:
+            render_exec_command(
+                ENGINE_SPECS["shell"],
+                order_path="o.sh",
+                model=None,
+                permission=_CONTAINER,
+            )
+        assert exc_info.value.code == "PERMISSION_INVALID"
+        assert exc_info.value.hint
+
+    def test_readonly_with_explicit_permission_mode_conflicts(self) -> None:
+        permission = Permission(sandbox="readonly", permission_mode="plan")
+        with pytest.raises(ConfigError) as exc_info:
+            render_exec_command(
+                ENGINE_SPECS["claude"],
+                order_path="order.md",
+                model="m",
+                permission=permission,
+            )
+        assert exc_info.value.code == "PERMISSION_INVALID"
+        assert exc_info.value.hint
+
+    def test_invalid_permission_flag_builder_ref(self) -> None:
+        spec = dataclasses.replace(
+            ENGINE_SPECS["claude"],
+            permission_flag_builder="no_colon",
+        )
+        with pytest.raises(ConfigError) as exc_info:
+            render_exec_command(
+                spec,
+                order_path="order.md",
+                model="m",
+                permission=TEXT_ONLY,
+            )
+        assert exc_info.value.code == "ENGINE_SPEC_INVALID"
+        assert exc_info.value.hint
+
+    def test_missing_permission_flag_builder_module(self) -> None:
+        spec = dataclasses.replace(
+            ENGINE_SPECS["claude"],
+            permission_flag_builder="missing.module:fn",
+        )
+        with pytest.raises(ConfigError) as exc_info:
+            render_exec_command(
+                spec,
+                order_path="order.md",
+                model="m",
+                permission=TEXT_ONLY,
+            )
+        assert exc_info.value.code == "ENGINE_SPEC_INVALID"
+        assert exc_info.value.hint
 
 
 class TestRenderExecCommandContainer:

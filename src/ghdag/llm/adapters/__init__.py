@@ -10,6 +10,7 @@ import importlib
 from typing import cast
 
 from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import FailureClass, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineOutputAdapter
 
@@ -47,7 +48,11 @@ _DEFAULT_ADAPTER = _PassthroughAdapter()
 def _load_output_adapter(ref: str) -> EngineOutputAdapter:
     module_path, _, class_name = ref.partition(":")
     if not module_path or not class_name:
-        raise ValueError(f"invalid output_adapter ref: {ref!r}")
+        raise ConfigError(
+            f"invalid output_adapter ref: {ref!r}",
+            code="ENGINE_SPEC_INVALID",
+            hint="use module.path:ClassName for output_adapter",
+        )
     module = importlib.import_module(module_path)
     adapter_cls = getattr(module, class_name)
     return cast(EngineOutputAdapter, adapter_cls())

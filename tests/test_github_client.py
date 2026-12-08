@@ -53,6 +53,14 @@ def test_user_agent_header() -> None:
 
 
 def test_resolve_repo_invalid_format() -> None:
+    from ghdag.core.exceptions import ConfigError
+
+    with pytest.raises(ConfigError) as exc_info:
+        GitHubClient(token="x", repo="no-slash")
+    assert exc_info.value.code == "FORGE_REPO_INVALID"
+    assert isinstance(exc_info.value, ValueError)
+    assert exc_info.value.hint
+
     with pytest.raises(ValueError, match="Invalid repo format"):
         _resolve_repo("not-a-repo")
 
@@ -342,9 +350,14 @@ def test_issue_close_sends_state_reason(github_http: Any) -> None:
 
 def test_issue_close_invalid_reason_raises_without_request(github_http: Any) -> None:
     """Issue #7952 AC6: invalid reason does not call _request."""
+    from ghdag.core.exceptions import ConfigError
+
     client = GitHubClient(token="tok", repo="o/r")
-    with pytest.raises(ValueError):
-        client.issue_close(1, reason="other")
+    with pytest.raises(ConfigError) as exc_info:
+        client.issue_close(1, reason="bogus")
+    assert exc_info.value.code == "FORGE_CLOSE_REASON_INVALID"
+    assert isinstance(exc_info.value, ValueError)
+    assert exc_info.value.hint
     assert github_http.requests == []
 
 
