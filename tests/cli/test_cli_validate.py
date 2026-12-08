@@ -126,3 +126,20 @@ def test_validate_mixed_dir_reports_same_json(tmp_path, capsys) -> None:
     assert payload["errors"][0]["file"] == "bad.yml"
     assert payload["errors"][0]["code"] == "STEP_ENGINE_UNKNOWN"
     assert payload["errors"][0]["hint"]
+
+
+def test_validate_lists_yml_before_yaml(tmp_path, capsys) -> None:
+    """Workflow names keep the loader order: *.yml first, then *.yaml."""
+    from ghdag.cli import main
+
+    (tmp_path / "a.yaml").write_text(
+        _MIXED_GOOD_YAML.replace("name: good", "name: from-yaml"), encoding="utf-8"
+    )
+    (tmp_path / "b.yml").write_text(
+        _MIXED_GOOD_YAML.replace("name: good", "name: from-yml"), encoding="utf-8"
+    )
+    _make_templates(tmp_path, "step")
+
+    main(["validate", str(tmp_path), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["workflows"] == ["from-yml", "from-yaml"]

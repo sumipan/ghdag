@@ -24,7 +24,7 @@ def cmd_validate(args) -> None:
 
     load_result = collect_workflows(workflows_dir)
     errors: list[dict[str, object]] = []
-    workflow_names = [load_result.loaded[p].name for p in sorted(load_result.loaded)]
+    workflow_names = [wf.name for wf in load_result.loaded.values()]
     for failure in load_result.failures:
         rel = failure.path.relative_to(workflows_dir)
         err = failure.error
