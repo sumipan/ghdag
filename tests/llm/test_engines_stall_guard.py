@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import signal
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -45,7 +45,11 @@ class FakeProc:
         self._remaining = timeouts_before_done
         self._result = result
         self.calls: list[dict] = []
-        self.kill = MagicMock(side_effect=self._on_kill)
+        self.kill_invocations = 0
+
+    def kill(self) -> None:
+        self.kill_invocations += 1
+        self._on_kill()
 
     def _on_kill(self) -> None:
         self._remaining = 0
@@ -94,10 +98,16 @@ def test_guard_fires_and_kills_cat_once(guard_env: list[tuple[int, int]]) -> Non
     popen, holder = _patch_popen(
         lambda cmd: FakeProc(cmd, timeouts_before_done=2, returncode=3)
     )
-    with popen, patch("ghdag.llm.engines.subprocess.run") as mock_run:
+    ps_runs: list = []
+
+    def forbid_ps(*args, **kwargs):
+        ps_runs.append((args, kwargs))
+        raise AssertionError("stall guard must not shell out to ps")
+
+    with popen, patch("ghdag.llm.engines.subprocess.run", side_effect=forbid_ps):
         r = call("p", timeout=600, route=[("cursor", None)])
 
-    mock_run.assert_not_called()
+    assert ps_runs == []
     assert guard_env == [(CAT_PID, signal.SIGTERM)]
     assert r.returncode == 3
     assert r.stdout == "out"
@@ -117,7 +127,7 @@ def test_timeout_kills_process_and_maps_to_124(
         r = call("p", timeout=1, route=[("cursor", None)])
 
     proc = holder["proc"]
-    assert proc.kill.call_count == 1
+    assert proc.kill_invocations == 1
     assert r.returncode == 124
     assert r.failure_class == FailureClass.TIMEOUT
     assert r.stdout == "partial"

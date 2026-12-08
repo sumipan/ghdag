@@ -69,11 +69,11 @@ def test_retry_after_preferred_over_reset(
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
 
-    call_count = {"n": 0}
+    http_attempts = {"n": 0}
 
     def fake_urlopen(req, timeout=120):
-        call_count["n"] += 1
-        if call_count["n"] == 1:
+        http_attempts["n"] += 1
+        if http_attempts["n"] == 1:
             raise _http_error(
                 403,
                 headers={
@@ -88,6 +88,6 @@ def test_retry_after_preferred_over_reset(
     result = client._request("GET", "/repos/owner/repo/issues/1")
     assert result == {"ok": True}
     assert slept == [30.0]
-    assert call_count["n"] == 2
+    assert http_attempts["n"] == 2
 
 

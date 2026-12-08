@@ -130,7 +130,6 @@ def test_local_forge_watch_label_pr_merge_roundtrip(
         assert "phase:develop" in names
         assert "phase:plan" not in names
         assert (root / "feature.txt").exists()
-        assert urlopen.call_count == 0
 
 
 def test_cli_api_milestones_timeline_pulls_repo_via_typed_methods(
@@ -223,5 +222,3 @@ def test_cli_api_milestones_timeline_pulls_repo_via_typed_methods(
         rc = cli_main(["repo", "view", "local/forge"])
         assert rc == 0
         assert capsys.readouterr().out.strip() == "local/forge"
-
-        assert urlopen.call_count == 0

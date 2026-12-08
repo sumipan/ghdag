@@ -6,10 +6,11 @@ import io
 import json
 from unittest.mock import MagicMock, patch
 
+from ghdag_dag_conftest_helpers import MemoryHooks
+
 from ghdag.core.vocabulary import DONE_UNKNOWN_FAILURE
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.engine import DagEngine
-from ghdag.dag.hooks import DagHooks
 from ghdag.dag.models import DagConfig, Task, _RunningProcess
 
 
@@ -51,10 +52,8 @@ def _make_running_task(
     )
 
 
-def _make_engine(tmp_path) -> tuple[DagEngine, MagicMock]:
-    hooks = MagicMock(spec=DagHooks)
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
+def _make_engine(tmp_path) -> tuple[DagEngine, MemoryHooks]:
+    hooks = MemoryHooks()
     engine = DagEngine(_make_config(tmp_path), hooks)
     return engine, hooks
 
@@ -83,9 +82,9 @@ def _postprocess_failures(tmp_path) -> list[dict]:
 
 
 def test_circuit_breaker_reset_exception_still_promotes(tmp_path) -> None:
-    engine, hooks = _make_engine(tmp_path)
-    promote = MagicMock()
-    engine._launcher._promote_fn = promote
+    engine, _hooks = _make_engine(tmp_path)
+    promoted: list[str] = []
+    engine._launcher._promote_fn = lambda path: promoted.append(path)
     engine._launcher._circuit_breaker = MagicMock(spec=CircuitBreakerPolicy)
     engine._launcher._circuit_breaker.reset.side_effect = RuntimeError("cb boom")
 
@@ -94,7 +93,7 @@ def test_circuit_breaker_reset_exception_still_promotes(tmp_path) -> None:
     engine._launcher.check_completions()
 
     assert _done_value(tmp_path, rt.uuid) == "0"
-    promote.assert_called_once()
+    assert len(promoted) == 1
     failures = _postprocess_failures(tmp_path)
     assert len(failures) == 1
     assert failures[0]["component"] == "circuit_breaker.reset"
@@ -105,17 +104,21 @@ def test_circuit_breaker_reset_exception_still_promotes(tmp_path) -> None:
 
 
 @patch("ghdag.dag.completion_apply.append_audit_record", side_effect=OSError("disk full"))
-def test_audit_write_failure_keeps_success(mock_append, tmp_path) -> None:
+def test_audit_write_failure_keeps_success(mock_append, tmp_path, monkeypatch) -> None:
     engine, hooks = _make_engine(tmp_path)
     engine._launcher._promote_fn = MagicMock()
-    hooks.on_task_success.side_effect = RuntimeError("hook boom")
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("hook boom")
+
+    monkeypatch.setattr(hooks, "on_task_success", boom)
 
     rt = _make_running_task(tmp_path)
     engine._launcher._running[rt.uuid] = rt
     engine._launcher.check_completions()
 
     assert _done_value(tmp_path, rt.uuid) == "0"
-    hooks.on_task_failure.assert_not_called()
+    assert hooks.failures == []
 
 
 @patch("ghdag.dag.task_launcher.get_output_adapter")
@@ -136,5 +139,5 @@ def test_pre_success_exception_marks_unknown_failure(
     engine._launcher.check_completions()
 
     assert _done_value(tmp_path, rt.uuid) == DONE_UNKNOWN_FAILURE
-    hooks.on_task_failure.assert_called_once()
+    assert len(hooks.failures) == 1
     assert _postprocess_failures(tmp_path) == []

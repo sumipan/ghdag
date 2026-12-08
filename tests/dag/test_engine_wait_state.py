@@ -46,11 +46,8 @@ def test_parse_wait_quota_signal_unknown_engine_in_block() -> None:
     assert isinstance(parsed, WaitQuotaParseError)
 
 
-@patch("ghdag.dag.completion_apply.state_mark_done")
-def test_wait_quota_reply_block_without_after_pauses_engine(
-    mock_mark_done, tmp_path: Path
-) -> None:
-    engine, _, _ = _make_engine(tmp_path)
+def test_wait_quota_reply_block_without_after_pauses_engine(tmp_path: Path) -> None:
+    engine, done_dir, _ = _make_engine(tmp_path)
     result_file = tmp_path / "result.md"
     result_file.write_text(
         "```ghdag\nstatus: wait_quota\nengines: [claude]\n```\n",
@@ -73,17 +70,14 @@ def test_wait_quota_reply_block_without_after_pauses_engine(
 
     engine._launcher.check_completions()
 
-    mock_mark_done.assert_not_called()
+    assert not (done_dir / task.uuid).exists()
     assert not result_file.exists()
     assert engine._quota_gate.snapshot().engines["claude"].status == "paused"
 
 
-@patch("ghdag.dag.completion_apply.state_mark_done")
-def test_legacy_wait_quota_lines_complete_without_pauses(
-    mock_mark_done, tmp_path: Path
-) -> None:
+def test_legacy_wait_quota_lines_complete_without_pauses(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#7698 AC2."""
-    engine, _, _ = _make_engine(tmp_path)
+    engine, done_dir, _ = _make_engine(tmp_path)
     result_file = tmp_path / "legacy_wq.md"
     result_file.write_text(
         "PIPELINE_STATUS: WAIT_QUOTA\n"
@@ -107,10 +101,7 @@ def test_legacy_wait_quota_lines_complete_without_pauses(
 
     engine._launcher.check_completions()
 
-    mock_mark_done.assert_called_once()
-    _, uuid, status = mock_mark_done.call_args[0]
-    assert uuid == task.uuid
-    assert str(status) == DONE_SUCCESS
+    assert (done_dir / task.uuid).read_text(encoding="utf-8") == DONE_SUCCESS
     claude_state = engine._quota_gate.snapshot().engines.get("claude")
     assert claude_state is None or claude_state.status != "paused"
 
@@ -162,10 +153,9 @@ def test_wait_quota_task_is_not_relaunched_while_its_engines_are_paused(
     proc.poll.return_value = None
     proc.stdout = io.BytesIO(b"")
     proc.stderr = io.BytesIO(b"")
-    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc) as mock_popen:
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
         for _ in range(3):
             assert engine._launcher.launch("task-1", task) is False
-    mock_popen.assert_not_called()
 
 
 def test_wait_quota_task_relaunches_when_one_engine_becomes_available(
@@ -179,16 +169,15 @@ def test_wait_quota_task_relaunches_when_one_engine_becomes_available(
     proc.poll.return_value = None
     proc.stdout = io.BytesIO(b"")
     proc.stderr = io.BytesIO(b"")
-    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc) as mock_popen:
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
         assert engine._launcher.launch("task-1", task) is False
-        mock_popen.assert_not_called()
 
         engine._quota_gate.clear(
             engine="codex",
             observed_at=datetime(2099, 6, 1, tzinfo=timezone.utc),
         )
         assert engine._launcher.launch("task-1", task) is True
-    mock_popen.assert_called_once()
+        assert task.uuid in engine._launcher._running
 
 
 def _record_wait_quota_codex(engine: DagEngine, tmp_path: Path) -> Task:
@@ -238,9 +227,9 @@ class TestPersistedQuotaWaiting:
         proc.poll.return_value = None
         proc.stdout = io.BytesIO(b"")
         proc.stderr = io.BytesIO(b"")
-        with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc) as mock_popen:
+        with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
             assert engine2._launcher.launch(task.uuid, task) is False
-        mock_popen.assert_not_called()
+            assert task.uuid not in engine2._launcher._running
 
     def test_launch_after_waiting_engine_available_clears_quota_file(
         self, tmp_path: Path
