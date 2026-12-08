@@ -13,10 +13,14 @@ import pytest
 
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag._process_host import (
+    NodeInputError,
     SshProcessHost,
+    _encode_push_payload,
+    build_push_receiver_script,
     build_remote_signal_argv,
     build_ssh_argv,
     build_wrapper_script,
+    plan_node_inputs,
     split_stdin_redirect,
 )
 
@@ -163,3 +167,153 @@ def test_wrapper_pgid_file_lifecycle_and_term_stops_children(tmp_path: Path) -> 
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_plan_node_inputs_rejects_path_outside_base(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9179 — paths outside the base dir raise NodeInputError."""
+    base = tmp_path / "ctrl"
+    base.mkdir()
+    outside = tmp_path / "outside.md"
+    outside.write_text("payload\n", encoding="utf-8")
+    with pytest.raises(NodeInputError) as exc_info:
+        plan_node_inputs("echo hi", None, [str(outside)], str(base))
+    assert str(outside) in exc_info.value.path
+
+
+def test_release_inputs_keeps_files_held_by_other_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — shared rel files survive until the last holder exits."""
+    node_workdir = tmp_path / "node"
+    node_workdir.mkdir()
+    ssh_log = tmp_path / "ssh-log.txt"
+    ssh_bin = tmp_path / "ssh"
+    ssh_bin.write_text(
+        f"""#!/usr/bin/env bash
+LOG={shlex.quote(str(ssh_log))}
+echo "CALL $*" >> "$LOG"
+if [[ "$*" == *ghdag-push* ]]; then
+  workdir=$(printf '%s\\n' "${{@: -1}}" | awk '{{print $NF}}')
+  cd "$workdir" || exit 1
+  while IFS= read -r p; do
+    [ -z "$p" ] && break
+    case "$p" in /*|*..*) exit 1;; esac
+    IFS= read -r n || exit 1
+    d="${{p%/*}}"
+    if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi
+    dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1
+  done
+  exit 0
+fi
+last="${{@: -1}}"
+exec /bin/bash -c "$last"
+""",
+        encoding="utf-8",
+    )
+    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv(
+        "PATH",
+        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+
+    node = NodeSpec("n1", ("linux",), "remote-host", str(node_workdir), max_parallel=2)
+    host = SshProcessHost(node)
+    ctrl = tmp_path / "ctrl"
+    ctrl.mkdir()
+    shared = ctrl / "queue" / "shared.md"
+    shared.parent.mkdir(parents=True)
+    shared.write_text("shared-bytes\n", encoding="utf-8")
+    inputs = plan_node_inputs(
+        "echo hi",
+        None,
+        [str(shared)],
+        str(ctrl),
+    )
+    assert host.push_inputs("u1", inputs.files) is None
+    assert host.push_inputs("u2", inputs.files) is None
+    delivered = node_workdir / "queue" / "shared.md"
+    assert delivered.read_bytes() == shared.read_bytes()
+
+    host.release_inputs("u1")
+    assert delivered.is_file()
+
+    host.release_inputs("u2")
+    assert not delivered.exists()
+
+
+def test_plan_node_inputs_resolves_relative_paths_against_base(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relative dep/order paths resolve against base_dir, not the process cwd."""
+    base = tmp_path / "ctrl"
+    (base / "queue").mkdir(parents=True)
+    (base / "queue" / "a-result.md").write_text("dep\n", encoding="utf-8")
+    (base / "queue" / "b-order.md").write_text("echo hi\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    inputs = plan_node_inputs(
+        "bash -o pipefail queue/b-order.md",
+        "shell",
+        ["queue/a-result.md"],
+        str(base),
+    )
+    assert [rel for _path, rel in inputs.files] == [
+        "queue/a-result.md",
+        "queue/b-order.md",
+    ]
+    assert inputs.command == "bash -o pipefail queue/b-order.md"
+
+
+def _bash_supports_read_n() -> bool:
+    try:
+        out = subprocess.run(
+            ["bash", "-c", "echo ${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return (int(out[0]), int(out[1])) >= (4, 1)
+
+
+@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
+def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
+    """The real receiver script writes each framed file byte-for-byte."""
+    src = tmp_path / "src"
+    (src / "queue").mkdir(parents=True)
+    one = src / "queue" / "a-result.md"
+    one.write_bytes("line1\n\nutf8: \u00e9\u3042\ntrailing\n\n".encode())
+    two = src / "top.md"
+    two.write_bytes(b"no newline at end \\ backslash")
+    node = tmp_path / "node"
+    node.mkdir()
+    payload = _encode_push_payload([(one, "queue/a-result.md"), (two, "top.md")])
+    completed = subprocess.run(
+        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert (node / "queue" / "a-result.md").read_bytes() == one.read_bytes()
+    assert (node / "top.md").read_bytes() == two.read_bytes()
+
+
+@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
+def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
+    """The receiver refuses absolute paths and parent-directory escapes."""
+    node = tmp_path / "node"
+    node.mkdir()
+    for rel in ("../evil.md", "/tmp/evil.md"):
+        completed = subprocess.run(
+            ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+            input=f"{rel}\n1\nx".encode(),
+            capture_output=True,
+            check=False,
+        )
+        assert completed.returncode == 1
+    assert not (tmp_path / "evil.md").exists()

@@ -216,7 +216,15 @@ class DagEngine:
                 if launched > 0:
                     time.sleep(self._config.launch_stagger)
 
-                if self._launcher.launch(uuid, task):
+                dep_tasks = [
+                    self._tasks[d] for d in task.depends if d in self._tasks
+                ]
+                launched_ok = (
+                    self._launcher.launch(uuid, task, deps=dep_tasks)
+                    if dep_tasks
+                    else self._launcher.launch(uuid, task)
+                )
+                if launched_ok:
                     launched += 1
 
             time.sleep(self._config.poll_interval)

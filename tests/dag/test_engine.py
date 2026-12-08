@@ -1,10 +1,13 @@
 """Tests for ghdag.dag.engine — §5.4 acceptance criteria."""
 
 import json
+import os
+import stat
 import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
 from ghdag_dag_conftest_helpers import (
     FakeClock,
     MemoryHooks,
@@ -318,3 +321,84 @@ def test_audit_hooks_none_uses_machine_timezone(tmp_path, monkeypatch) -> None:
 
     record = json.loads(audit_path.read_text(encoding="utf-8").strip())
     assert record["timestamp"].endswith("+13:00")
+
+
+def test_engine_delivers_dep_result_to_node_task(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — DagEngine pushes dependency results to node tasks."""
+    ctrl = tmp_path / "ctrl"
+    node_workdir = tmp_path / "node"
+    ctrl.mkdir()
+    node_workdir.mkdir()
+    queue = ctrl / "queue"
+    queue.mkdir()
+    a_result = queue / "a-result.md"
+    b_result = queue / "b-result.md"
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [linux]\n"
+        "    ssh: build-1\n"
+        f"    workdir: {node_workdir}\n"
+        "    max_parallel: 2\n",
+        encoding="utf-8",
+    )
+    ssh_bin = tmp_path / "ssh"
+    ssh_bin.write_text(
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-push* ]]; then
+  workdir=$(printf '%s\n' "${@: -1}" | awk '{print $NF}')
+  cd "$workdir" || exit 1
+  while IFS= read -r p; do
+    [ -z "$p" ] && break
+    case "$p" in /*|*..*) exit 1;; esac
+    IFS= read -r n || exit 1
+    d="${p%/*}"
+    if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi
+    dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1
+  done
+  exit 0
+fi
+last="${@: -1}"
+exec /bin/bash -c "$last"
+""",
+        encoding="utf-8",
+    )
+    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv(
+        "PATH",
+        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+    config = _make_jsonl_config(
+        tmp_path,
+        [
+            {
+                "uuid": "a",
+                "command": "echo ok",
+                "depends": [],
+                "result_path": str(a_result),
+                "retry": 0,
+                "annotations": {},
+            },
+            {
+                "uuid": "b",
+                "command": "cat queue/a-result.md",
+                "depends": ["a"],
+                "result_path": str(b_result),
+                "retry": 0,
+                "annotations": {"node_label": "linux"},
+            },
+        ],
+        cwd=ctrl,
+        nodes_path=str(nodes_path),
+    )
+    hooks = MemoryHooks()
+    engine = DagEngine(config, hooks)
+    _run_engine_with_timeout(engine, timeout=5.0)
+    succeeded = load_succeeded_from_dir(config.exec_done_dir)
+    assert "a" in succeeded
+    assert "b" in succeeded
+    assert "ok" in b_result.read_text(encoding="utf-8")
