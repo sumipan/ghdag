@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shlex
 import subprocess
@@ -310,22 +311,35 @@ class WorkflowDispatcher:
             self._write_design_md(issue, github)
 
         # 4b. Run context_hook
+        workflow_dir = workflow.template_dir
         base_context: dict[str, str] = {
             "issue_number": str(issue_number),
             "workflow_name": workflow.name,
             "handler_name": handler_name,
         }
         if handler.context_hook:
-            base_context.update(self._run_context_hook(handler.context_hook, issue_number))
+            base_context.update(
+                self._run_context_hook(
+                    handler.context_hook,
+                    issue_number,
+                    workflow_dir=workflow_dir,
+                )
+            )
+        if workflow_dir is not None:
+            base_context["workflow_dir"] = workflow_dir
 
         # 5. Enqueue to the pipeline (render: live passes the trampoline as an inline order)
         audit_ctx = AuditContext(source=workflow.name, correlation_id=idempotency_key)
+        enqueue_metadata = (
+            {"workflow_dir": workflow_dir} if workflow_dir is not None else None
+        )
         exec_lines = self._submit_steps(
             workflow=workflow,
             steps=handler.steps,
             base_context=base_context,
             idempotency_key=idempotency_key,
             audit_ctx=audit_ctx,
+            enqueue_metadata=enqueue_metadata,
         )
 
         # 6. Label transition (*-ready / *:ready -> *-running / *:running)
@@ -345,6 +359,7 @@ class WorkflowDispatcher:
         base_context: dict[str, str],
         idempotency_key: str,
         audit_ctx: AuditContext,
+        enqueue_metadata: dict[str, str] | None = None,
     ) -> list[str]:
         """Submit steps, wrapping the order builder when any step uses render: live."""
         live_templates = {s.template for s in steps if s.render == "live"}
@@ -354,6 +369,7 @@ class WorkflowDispatcher:
                 base_context=base_context,
                 idempotency_key=idempotency_key,
                 audit_context=audit_ctx,
+                metadata=enqueue_metadata,
             )
 
         if workflow.template_dir is None:
@@ -375,6 +391,7 @@ class WorkflowDispatcher:
             idempotency_key=idempotency_key,
             audit_context=audit_ctx,
             order_builder=wrapped,
+            metadata=enqueue_metadata,
         )
 
     def run(self, max_iterations: int | None = None) -> None:
@@ -888,7 +905,12 @@ class WorkflowDispatcher:
                     github.remove_label(issue_number, label)
 
     def _run_context_hook(
-        self, hook_cmd: str, issue_number: int, *, timeout: int = 30
+        self,
+        hook_cmd: str,
+        issue_number: int,
+        *,
+        timeout: int = 30,
+        workflow_dir: str | None = None,
     ) -> dict[str, str]:
         """Run the context_hook command and return its stdout JSON as a dict.
 
@@ -904,13 +926,15 @@ class WorkflowDispatcher:
         """
         full_cmd = f"{hook_cmd} {shlex.quote(str(issue_number))}"
         logger.info("Running context_hook: %s", full_cmd)
-        result = subprocess.run(
-            full_cmd,
-            shell=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        run_kwargs: dict = {
+            "shell": True,
+            "capture_output": True,
+            "text": True,
+            "timeout": timeout,
+        }
+        if workflow_dir is not None:
+            run_kwargs["env"] = {**os.environ, "GHDAG_WORKFLOW_DIR": workflow_dir}
+        result = subprocess.run(full_cmd, **run_kwargs)
         if result.returncode != 0:
             stderr_tail = result.stderr.strip()[-_CONTEXT_HOOK_STDERR_TAIL:]
             logger.warning(

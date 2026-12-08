@@ -16,8 +16,10 @@ from ghdag.core.models.workflow import (
     WorkflowConfig,
 )
 from ghdag.core.ports.forge import ForgePort
+from ghdag.pipeline.order import TemplateOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.dispatcher import WorkflowDispatcher
+from ghdag.workflow.loader import load_workflows
 
 _FIXED_WALL_EPOCH = 1_700_000_000
 
@@ -157,6 +159,86 @@ def test_dispatch_rate_limit_without_reset_continues(tmp_path):
 
     assert dispatcher.dispatch.call_count == 2
     assert dispatcher._rate_limited_until is None
+
+
+def _write_workflow_dir_fixture(wf_dir: Path, *, order_marker: str) -> str:
+    """Write a minimal workflow; return resolved template_dir path."""
+    tdir = wf_dir / "templates"
+    tdir.mkdir(parents=True)
+    (tdir / "step.md").write_text(order_marker, encoding="utf-8")
+    yaml_content = """\
+name: wf-dir
+template_dir: templates
+triggers:
+  - label: "wf:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        model: bash
+        engine: shell
+"""
+    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    return str(tdir.resolve())
+
+
+def _dispatch_loaded_workflow(tmp_path: Path, workflow) -> None:
+    queue = tmp_path / "queue"
+    queue.mkdir()
+    task_queue = TaskQueue(
+        state_dir=tmp_path / ".pipeline-state",
+        exec_jsonl_path=queue / "exec.jsonl",
+        order_builder=TemplateOrderBuilder(tmp_path / "templates"),
+        queue_dir=str(queue),
+    )
+    github = MagicMock(spec=ForgePort)
+    dispatcher = WorkflowDispatcher(
+        workflows=[workflow],
+        github_client=github,
+        task_queue=task_queue,
+        queue_dir=str(queue),
+    )
+    issue = {
+        "number": 42,
+        "title": "t",
+        "body": "",
+        "labels": [{"name": "wf:ready"}],
+        "url": "https://example/issues/42",
+    }
+    dispatcher.dispatch(
+        issue,
+        workflow,
+        workflow.handlers["run"],
+        trigger=workflow.triggers[0],
+        trigger_rank=0,
+    )
+
+
+def test_dispatch_expands_workflow_dir_in_order(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9063 AC1."""
+    expected_dir = _write_workflow_dir_fixture(
+        tmp_path, order_marker="ORDER_DIR=${workflow_dir}\n",
+    )
+    workflow = load_workflows(tmp_path)[0]
+    _dispatch_loaded_workflow(tmp_path, workflow)
+    order_files = list((tmp_path / "queue").glob("*-shell-order-*.md"))
+    assert len(order_files) == 1
+    assert order_files[0].read_text(encoding="utf-8") == f"ORDER_DIR={expected_dir}\n"
+
+
+def test_dispatch_records_workflow_dir_annotation(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9063 AC2."""
+    expected_dir = _write_workflow_dir_fixture(
+        tmp_path, order_marker="true\n",
+    )
+    workflow = load_workflows(tmp_path)[0]
+    _dispatch_loaded_workflow(tmp_path, workflow)
+    exec_path = tmp_path / "queue" / "exec.jsonl"
+    lines = [json.loads(line) for line in exec_path.read_text().splitlines() if line.strip()]
+    assert lines
+    for record in lines:
+        assert record["annotations"]["workflow_dir"] == expected_dir
 
 
 def _write_workflow_without_template_dir(wf_dir: Path, *, marker: str) -> None:
