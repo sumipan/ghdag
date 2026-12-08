@@ -5,11 +5,15 @@ from __future__ import annotations
 import os
 import shlex
 import signal
+import stat
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag._process_host import (
+    SshProcessHost,
     build_remote_signal_argv,
     build_ssh_argv,
     build_wrapper_script,
@@ -44,6 +48,46 @@ def test_build_remote_signal_argv() -> None:
     remote = argv[-1]
     assert "/srv/w/.ghdag/u-1.pgid" in remote
     assert "kill -TERM" in remote
+
+
+def test_signal_remote_closes_ssh_stdin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9177 — signal ssh must not inherit unread parent stdin."""
+    ssh_script = tmp_path / "ssh"
+    ssh_script.write_text(
+        """#!/bin/sh
+if read -r -n 1 _ 2>/dev/null; then
+  exit 1
+fi
+exit 0
+""",
+        encoding="utf-8",
+    )
+    ssh_script.chmod(ssh_script.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+
+    node = NodeSpec("n1", ("linux",), "host", "/srv/w", max_parallel=1)
+    host = SshProcessHost(node)
+
+    saved_stdin = os.dup(0)
+    read_fd, write_fd = os.pipe()
+    try:
+        os.write(write_fd, b"unread\n")
+        os.close(write_fd)
+        write_fd = -1
+        os.dup2(read_fd, 0)
+        os.close(read_fd)
+        read_fd = -1
+        assert host.signal_remote("u-1", signal.SIGTERM) is True
+    finally:
+        os.dup2(saved_stdin, 0)
+        os.close(saved_stdin)
+        if read_fd >= 0:
+            os.close(read_fd)
+        if write_fd >= 0:
+            os.close(write_fd)
 
 
 def _invoke_wrapper(
