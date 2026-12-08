@@ -13,7 +13,7 @@ from typing import IO
 
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
 from ghdag.io import exec_jsonl
-from ghdag.io.audit import AuditContext
+from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
 from ghdag.io.done import (
     load_done_from_dir,
     load_succeeded_from_dir,
@@ -70,6 +70,7 @@ class DagEngine:
             ),
         )
         self._quota_gate = self._launcher.quota_gate
+        self._recorded_skips: set[tuple[str, str]] = set()
 
     def run(self) -> None:
         """Main loop (blocking). Graceful shutdown on SIGINT/SIGTERM."""
@@ -103,7 +104,22 @@ class DagEngine:
             if mtime != last_mtime:
                 last_mtime = mtime
                 text = exec_jsonl.read(Path(exec_jsonl_path))
-                task_list = exec_jsonl.parse(text)
+                task_list, skipped = exec_jsonl.parse_with_skipped(text)
+                audit_path = self._config.audit_path
+                if audit_path is not None:
+                    for s in skipped:
+                        key = (s.code, s.text)
+                        if key in self._recorded_skips:
+                            continue
+                        write_exec_line_skipped_audit(
+                            audit_path,
+                            file=exec_jsonl_path,
+                            line=s.lineno,
+                            code=s.code,
+                            message=s.message,
+                            head=s.text[:200],
+                        )
+                        self._recorded_skips.add(key)
                 self._tasks = {t.uuid: t for t in task_list}
                 logger.info("Loaded exec file (%d tasks)", len(self._tasks))
                 if not self._adopt_done:
