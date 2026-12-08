@@ -234,6 +234,7 @@ class SshProcessHost:
                 build_remote_signal_argv(self._node, uuid, sig),
                 timeout=10,
                 capture_output=True,
+                stdin=subprocess.DEVNULL,
                 env=dict(os.environ),
             )
         except (subprocess.TimeoutExpired, OSError):
