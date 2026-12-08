@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import patch
 
 import pytest
 
@@ -98,11 +97,11 @@ def make_engine(tmp_path):
 
 
 
-@patch("ghdag.dag.completion_facts._extract_tee_target", return_value="result.md")
-def test_rejected_path(mock_tee, tmp_path, fake_task_clock):
+def test_rejected_path(tmp_path, fake_task_clock):
     engine, hooks = make_engine(tmp_path)
     hooks.rejected = True
-    rt = make_running_task()
+    result_path = tmp_path / "result.md"
+    rt = make_running_task(command=f"echo hello | tee {result_path}")
     engine._launcher._running[rt.uuid] = rt
 
     engine._launcher.check_completions()
@@ -117,12 +116,12 @@ def test_rejected_path(mock_tee, tmp_path, fake_task_clock):
 
 
 
-@patch("ghdag.dag.completion_facts._extract_tee_target", return_value="result.md")
-def test_pipeline_failed_failure_class(mock_tee, tmp_path, fake_task_clock):
+def test_pipeline_failed_failure_class(tmp_path, fake_task_clock):
     """PIPELINE_STATUS: *_FAILED path → metrics.failure_class == \"PIPELINE_FAILED\"."""
     engine, hooks = make_engine(tmp_path)
     hooks.pipeline_status = "IMPL_FAILED"
-    rt = make_running_task()
+    result_path = tmp_path / "result.md"
+    rt = make_running_task(command=f"echo hello | tee {result_path}")
     engine._launcher._running[rt.uuid] = rt
 
     engine._launcher.check_completions()
