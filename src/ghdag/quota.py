@@ -10,8 +10,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Literal, cast
+from typing import Any, Callable, Literal, NoReturn, cast
 
+from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.io.audit import append_audit_record
 
@@ -21,6 +22,20 @@ PauseKind = Literal["budget", "failure", "manual", "drain"]
 
 _PAUSE_KIND_ORDER: tuple[PauseKind, ...] = ("budget", "failure", "manual", "drain")
 _DEFAULT_REPORT_KIND: PauseKind = "failure"
+_QUOTA_STATE_CORRUPT_HINT = (
+    "check or remove the corrupt quota state file to start from an empty quota state"
+)
+
+
+def _quota_state_file_hint(state_path: Path) -> str:
+    return (
+        f"check or remove corrupt state file {state_path} "
+        "to start from an empty quota state"
+    )
+
+
+def _raise_quota_invalid(message: str, *, hint: str | None = None) -> NoReturn:
+    raise ConfigError(message, code="QUOTA_INVALID_INPUT", hint=hint)
 
 
 @dataclass(frozen=True)
@@ -101,11 +116,17 @@ class QuotaGate:
         limits: Mapping[str, int] | None = None,
     ):
         if pause_ttl_seconds is not None and pause_ttl_seconds <= 0:
-            raise ValueError("pause_ttl_seconds must be positive when set")
+            _raise_quota_invalid(
+                "pause_ttl_seconds must be positive when set",
+                hint="set pause_ttl_seconds to a positive integer or omit it",
+            )
         if limits is not None:
             for engine_name, limit in limits.items():
                 if not isinstance(limit, int) or limit <= 0:
-                    raise ValueError("limits values must be positive integers")
+                    _raise_quota_invalid(
+                        "limits values must be positive integers",
+                        hint="set each engine limit to a positive integer",
+                    )
                 _require_non_empty(str(engine_name), "limits engine name")
         self._state_path = Path(state_path)
         self._lock_path = self._state_path.with_suffix(self._state_path.suffix + ".lock")
@@ -672,10 +693,16 @@ class QuotaGate:
             payload = cast(dict[str, Any], json.loads(self._state_path.read_text(encoding="utf-8")))
         except json.JSONDecodeError as exc:
             self._audit_state_error(f"invalid_json: {exc}")
-            raise ValueError("quota state file is corrupted") from exc
+            _raise_quota_invalid(
+                "quota state file is corrupted",
+                hint=_quota_state_file_hint(self._state_path),
+            )
         if payload.get("schema_version") != 1:
             self._audit_state_error("unknown_schema_version")
-            raise ValueError("unsupported quota state schema version")
+            _raise_quota_invalid(
+                "unsupported quota state schema version",
+                hint=_quota_state_file_hint(self._state_path),
+            )
         payload.setdefault("engines", {})
         payload.setdefault("draining_engines", {})
         payload.setdefault("running_tasks", {})
@@ -939,8 +966,11 @@ def _iso(value: datetime | None) -> str | None:
 def _parse_dt(raw: str, field_name: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(raw)
-    except ValueError as exc:
-        raise ValueError(f"invalid datetime in {field_name}") from exc
+    except ValueError:
+        _raise_quota_invalid(
+            f"invalid datetime in {field_name}",
+            hint=_QUOTA_STATE_CORRUPT_HINT,
+        )
     return _require_aware(parsed, field_name)
 
 
@@ -1042,7 +1072,10 @@ def _sources_from_engine_payload(payload: dict | None) -> list[PauseSource]:
 def _parse_pause_source(raw: dict) -> PauseSource:
     kind = raw.get("kind")
     if kind not in _PAUSE_KIND_ORDER:
-        raise ValueError("invalid pause source kind in quota state")
+        _raise_quota_invalid(
+            "invalid pause source kind in quota state",
+            hint=_QUOTA_STATE_CORRUPT_HINT,
+        )
     observed = _parse_dt(str(raw.get("observed_at")), "observed_at")
     until_raw = raw.get("until")
     until = (
@@ -1055,7 +1088,10 @@ def _parse_pause_source(raw: dict) -> PauseSource:
     set_by = str(raw.get("set_by", "ghdag"))
     available = bool(raw.get("available", False))
     if available and kind != "manual":
-        raise ValueError("available pause source requires kind=manual")
+        _raise_quota_invalid(
+            "available pause source requires kind=manual",
+            hint=_QUOTA_STATE_CORRUPT_HINT,
+        )
     return PauseSource(
         kind=kind,
         reason=reason_str,
@@ -1177,7 +1213,10 @@ def _to_drain_state(payload: dict | None) -> DrainState | None:
 
 def _to_running_state(payload: dict | None) -> RunningTaskState:
     if payload is None:
-        raise ValueError("running task payload must not be null")
+        _raise_quota_invalid(
+            "running task payload must not be null",
+            hint=_QUOTA_STATE_CORRUPT_HINT,
+        )
     engine_raw = payload.get("engine")
     engine = str(engine_raw) if engine_raw is not None else ""
     started_at = _parse_dt(str(payload.get("started_at")), "started_at")

@@ -31,6 +31,7 @@ from ghdag.config.env import (
 )
 from ghdag.core.exceptions import (
     AuthError,
+    ConfigError,
     GhdagError,
     GitHubApiError,
     NetworkError,
@@ -148,7 +149,11 @@ def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
     if repo:
         repo = repo.strip()
         if "/" not in repo:
-            raise ValueError(f"Invalid repo format: {repo!r}")
+            raise ConfigError(
+                f"Invalid repo format: {repo!r}",
+                code="FORGE_REPO_INVALID",
+                hint="use owner/name for the GitHub repository",
+            )
         owner, name = (p.strip() for p in repo.split("/", 1))
         return owner, name
 
@@ -724,9 +729,11 @@ class GitHubClient:
 
     def issue_close(self, number: int, *, reason: str = "completed") -> None:
         if reason not in ISSUE_CLOSE_REASONS:
-            raise ValueError(
+            raise ConfigError(
                 f"invalid issue close reason {reason!r}; "
-                f"expected one of {ISSUE_CLOSE_REASONS}"
+                f"expected one of {ISSUE_CLOSE_REASONS}",
+                code="FORGE_CLOSE_REASON_INVALID",
+                hint=f"use one of {sorted(ISSUE_CLOSE_REASONS)}",
             )
         self._request(
             "PATCH",

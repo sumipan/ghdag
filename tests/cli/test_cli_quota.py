@@ -554,6 +554,28 @@ exit 1
         assert payload["usage"] is None
         assert gate.read_state()["usage"]["claude"] == before_usage
 
+    def test_quota_probe_corrupt_state_stderr_has_code_and_hint(self, tmp_path: Path) -> None:
+        """Refs sumipan/ghdag#9153 AC1."""
+        state_dir = tmp_path / "state"
+        state_dir.mkdir()
+        (state_dir / "quota-gate.json").write_text("{", encoding="utf-8")
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        _install_claude_script(
+            bin_dir,
+            f"""#!/bin/sh
+cat <<'EOF'
+{_rate_limit_line()}
+EOF
+exit 0
+""",
+        )
+        proc = _run_quota_probe(state_dir=state_dir, bin_dir=bin_dir)
+        assert proc.returncode == 1, proc.stdout
+        assert "error[QUOTA_INVALID_INPUT]" in proc.stderr
+        assert "hint:" in proc.stderr
+        assert "Traceback" not in proc.stderr
+
     def test_quota_probe_help_lists_arguments(self) -> None:
         """Refs sumipan/ghdag#8087 AC11."""
         proc = subprocess.run(

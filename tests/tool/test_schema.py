@@ -2,13 +2,18 @@
 
 import pytest
 
+from ghdag.core.exceptions import ConfigError
 from ghdag.tool.schema import TOOL_EXIT_CODES, FallbackEntry, ToolDef
 
 
 class TestToolDef:
-    def test_empty_name_raises(self) -> None:
-        with pytest.raises(ValueError, match="ToolDef.name must not be empty"):
+    def test_empty_name_raises_with_tool_registry_code(self) -> None:
+        """Refs sumipan/ghdag#9153 AC7."""
+        with pytest.raises(ConfigError) as exc_info:
             ToolDef(name="", engine="claude-code", model="claude-opus-4-7")
+        assert exc_info.value.code == "TOOL_REGISTRY_INVALID"
+        assert isinstance(exc_info.value, ValueError)
+        assert exc_info.value.hint
 
     def test_empty_engine_raises(self) -> None:
         with pytest.raises(ValueError, match="ToolDef.engine must not be empty"):
@@ -22,9 +27,13 @@ class TestToolDef:
         tool = ToolDef(name="x", engine="claude-code", model="claude-opus-4-7")
         assert tool.exit_codes == ["success", "failure"]
 
-    def test_invalid_exit_code_raises(self) -> None:
-        with pytest.raises(ValueError, match="invalid exit_code"):
-            ToolDef(name="x", engine="e", model="m", exit_codes=["invalid_code"])
+    def test_invalid_exit_code_raises_with_tool_registry_code(self) -> None:
+        """Refs sumipan/ghdag#9153 AC7."""
+        with pytest.raises(ConfigError) as exc_info:
+            ToolDef(name="x", engine="e", model="m", exit_codes=[99])
+        assert exc_info.value.code == "TOOL_REGISTRY_INVALID"
+        assert isinstance(exc_info.value, ValueError)
+        assert exc_info.value.hint
 
     def test_empty_exit_codes_raises(self) -> None:
         with pytest.raises(ValueError, match="exit_codes must not be empty"):
