@@ -492,10 +492,9 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].render must be 'frozen' or 'live' "
                     f"(got {render!r}): {filename}"
                 )
-            node_label = step.get("node_label")
-            if node_label is not None:
+            if "node_label" in step:
                 _validate_step_node_label(
-                    node_label,
+                    step["node_label"],
                     handler_name=handler_name,
                     step_index=i,
                     filename=filename,
