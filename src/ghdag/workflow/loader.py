@@ -100,8 +100,82 @@ def _peek_workflow_name(path: Path) -> str | None:
     return None
 
 
-def _workflow_yaml_paths(directory: Path) -> list[Path]:
-    return sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
+def workflow_file_paths(directory: Path) -> list[Path]:
+    """Return workflow definition paths under directory in loader order."""
+    directory = Path(directory)
+    if not directory.is_dir():
+        return []
+    top_level = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
+    nested: list[Path] = []
+    for child in sorted(directory.iterdir()):
+        if not child.is_dir():
+            continue
+        candidate = child / "workflow.yml"
+        if candidate.is_file():
+            nested.append(candidate)
+    return top_level + nested
+
+
+def _workflow_relative_key(base: Path, path: Path, directory: Path) -> Path:
+    return base / path.relative_to(directory)
+
+
+def _is_folder_workflow_definition(path: Path, *, directory: Path) -> bool:
+    rel = path.relative_to(directory.resolve())
+    return len(rel.parts) == 2 and rel.name == "workflow.yml"
+
+
+def _duplicate_workflow_names(
+    loaded: dict[Path, WorkflowConfig],
+    *,
+    directory: Path,
+) -> dict[str, list[Path]]:
+    by_name: dict[str, list[Path]] = {}
+    for path, config in loaded.items():
+        by_name.setdefault(config.name, []).append(path)
+    duplicates: dict[str, list[Path]] = {}
+    for name, paths in by_name.items():
+        if len(paths) < 2:
+            continue
+        if any(_is_folder_workflow_definition(p, directory=directory) for p in paths):
+            duplicates[name] = sorted(paths)
+    return duplicates
+
+
+def _duplicate_name_error(
+    name: str,
+    paths: list[Path],
+    *,
+    directory: Path,
+) -> ValidationError:
+    base = directory.resolve()
+    rel_paths = [
+        str(p.relative_to(base)) for p in sorted(paths, key=lambda p: str(p.relative_to(base)))
+    ]
+    joined = ", ".join(rel_paths)
+    return ValidationError(
+        f"workflow name {name!r} is defined in more than one file: {joined}",
+        code="WORKFLOW_NAME_DUPLICATE",
+        hint=(
+            "keep one definition per workflow name; "
+            f"remove or rename all but one of: {joined}"
+        ),
+    )
+
+
+def _apply_duplicate_name_failures(
+    loaded: dict[Path, WorkflowConfig],
+    failures: list[WorkflowLoadFailure],
+    *,
+    directory: Path,
+) -> None:
+    for name, paths in _duplicate_workflow_names(loaded, directory=directory).items():
+        err = _duplicate_name_error(name, paths, directory=directory)
+        for path in paths:
+            loaded.pop(path, None)
+            failures.append(
+                WorkflowLoadFailure(path=path, workflow_name=name, error=err)
+            )
 
 
 def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
@@ -113,10 +187,8 @@ def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
     base = directory.resolve()
     loaded: dict[Path, WorkflowConfig] = {}
     failures: list[WorkflowLoadFailure] = []
-    for path in _workflow_yaml_paths(directory):
-        # Key by the entry inside the directory; do not follow file symlinks,
-        # so callers can always express the path relative to the directory.
-        resolved_path = base / path.name
+    for path in workflow_file_paths(directory):
+        resolved_path = _workflow_relative_key(base, path, directory)
         try:
             loaded[resolved_path] = load_workflow_file(path)
         except ValidationError as exc:
@@ -127,6 +199,7 @@ def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
                     error=exc,
                 )
             )
+    _apply_duplicate_name_failures(loaded, failures, directory=directory)
     return WorkflowLoadResult(loaded=loaded, failures=failures)
 
 
@@ -173,7 +246,27 @@ def load_workflows(directory: str | Path) -> list[WorkflowConfig]:
     if not directory.exists():
         raise FileNotFoundError(f"Directory not found: {directory}")
 
-    return [load_workflow_file(path) for path in _workflow_yaml_paths(directory)]
+    base = directory.resolve()
+    loaded: dict[Path, WorkflowConfig] = {}
+    for path in workflow_file_paths(directory):
+        resolved_path = _workflow_relative_key(base, path, directory)
+        loaded[resolved_path] = load_workflow_file(path)
+    duplicates = _duplicate_workflow_names(loaded, directory=directory)
+    if duplicates:
+        for path in workflow_file_paths(directory):
+            resolved_path = _workflow_relative_key(base, path, directory)
+            config = loaded.get(resolved_path)
+            if config is not None and config.name in duplicates:
+                raise _duplicate_name_error(
+                    config.name,
+                    duplicates[config.name],
+                    directory=directory,
+                )
+    return [
+        loaded[_workflow_relative_key(base, path, directory)]
+        for path in workflow_file_paths(directory)
+        if _workflow_relative_key(base, path, directory) in loaded
+    ]
 
 
 def load_workflow_file(path: str | Path) -> WorkflowConfig:
@@ -193,7 +286,7 @@ def load_workflow_file(path: str | Path) -> WorkflowConfig:
     workflow_dir = path.parent.resolve()
     filename = path.name
     _validate(data, filename)
-    config = _parse(data, workflow_dir=workflow_dir)
+    config = _parse(data, workflow_dir=workflow_dir, filename=filename)
     _validate_handler_depends(config, filename)
     _validate_references(config, workflow_dir=workflow_dir)
     return config
@@ -486,7 +579,12 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
                 step_ids_so_far.add(step.id)
 
 
-def _parse(data: dict, *, workflow_dir: Path | None = None) -> WorkflowConfig:
+def _parse(
+    data: dict,
+    *,
+    workflow_dir: Path | None = None,
+    filename: str = "workflow.yml",
+) -> WorkflowConfig:
     """Convert validated dict to WorkflowConfig."""
     triggers = [
         TriggerConfig(label=t["label"], handler=t["handler"])
@@ -561,9 +659,12 @@ def _parse(data: dict, *, workflow_dir: Path | None = None) -> WorkflowConfig:
         td = Path(raw_template_dir)
         if not td.is_absolute() and workflow_dir is not None:
             td = workflow_dir / td
-        resolved_template_dir = str(td)
+        resolved_template_dir = str(td.resolve())
     elif workflow_dir is not None:
-        resolved_template_dir = str(workflow_dir / "templates")
+        if filename == "workflow.yml":
+            resolved_template_dir = str(workflow_dir)
+        else:
+            resolved_template_dir = str(workflow_dir / "templates")
 
     nonterminal_closed_data = data.get("nonterminal_closed")
     nonterminal_closed: NonterminalClosedConfig | None = None
