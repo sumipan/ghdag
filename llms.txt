@@ -1,39 +1,102 @@
 # ghdag
 
-> ghdag is a local workflow foundation: intake from labelled Issues, `ghdag trigger`, append-only `exec.jsonl`, or MCP enqueue; dependency-ordered execution on your machine (`ghdag run` with claude, cursor, codex, gemini, or shell); file-based recording in `jobs/exec.jsonl`, `done/<uuid>`, `audit.jsonl`, and per-task result files.
+> ghdag is a local workflow foundation for agent work. **Intake** turns labelled Issues (or a file-backed forge), `ghdag trigger`, and MCP `ghdag_enqueue` into append-only `exec.jsonl` lines. **Execution** is `ghdag run`, which starts each local engine or shell task once its dependencies have succeeded. **Recording** leaves `done/<uuid>` markers, lifecycle events in `audit.jsonl`, and a result file per task. Intake and execution are separate processes that share only files on disk.
 
 ## Docs
 
-- [README — CLI Reference](README.md#cli-reference): commands, defaults, module entry points
-- [README — Workflow YAML](README.md#workflow-yaml-ghdagcoremodelsworkflow): loader fields and load-time validation codes
-- [README — exec.jsonl task fields](README.md#execjsonl-task-fields)
-- [README — Error Reference](README.md#error-reference): exceptions, exit codes, error codes
-- [README — Done markers](README.md#done-markers)
-- [README — Capability presets](README.md#capability-presets)
+- [Quick Start](README.md#quick-start): end-to-end examples without GitHub, queue files, label dispatch, engines, git sinks
+- [CLI Reference](README.md#cli-reference): global options, commands, defaults, behavior, module entry points
+- [Public API](README.md#public-api): supported import paths, package exports, key signatures
+- [Design and extension points](README.md#design-and-extension-points): hooks, workflow hooks, order builders, engines, forge, language pack, quota
+- [Architecture](README.md#architecture): processes, runner lifecycle, exclusive tasks, MCP, forges, Web UI
+- [Configuration](README.md#configuration): environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, quota state, language pack
+- [Environment variables](README.md#environment-variables): full table of variables ghdag reads
+- [Workflow YAML](README.md#workflow-yaml): layouts, validation, handler fields, context hooks
+- [exec.jsonl task fields](README.md#execjsonl-task-fields): one queue line per task
+- [Done markers](README.md#done-markers): values in `done/<uuid>` and failure classes
+- [Permissions](README.md#permissions): `Permission` presets and container sandbox fields
+- [Engines](README.md#engines): built-in engine CLIs and model allow-lists
+- [Error Reference](README.md#error-reference): `GhdagError` hierarchy, codes, and hints
+- [CLI exit codes](README.md#cli-exit-codes): process exit codes and special cases
+- [Schemas](README.md#schemas): bundled JSON Schemas and CLI helpers
+
+## CLI
+
+Leaf commands (see [Commands](README.md#commands) for descriptions):
+
+- `ghdag run`
+- `ghdag watch`
+- `ghdag trigger`
+- `ghdag status`
+- `ghdag validate`
+- `ghdag llm`
+- `ghdag mcp`
+- `ghdag ui`
+- `ghdag cleanup`
+- `ghdag audit-query`
+- `ghdag version`
+- `ghdag dag recover`
+- `ghdag dag cancel`
+- `ghdag quota report`
+- `ghdag quota clear`
+- `ghdag quota drain`
+- `ghdag quota resume`
+- `ghdag quota status`
+- `ghdag quota probe`
+- `ghdag schema list`
+- `ghdag schema show`
+- `ghdag tools list`
+
+Module entry points ([Module entry points](README.md#module-entry-points)):
+
+- `python -m ghdag` (same as the `ghdag` console script)
+- `python -m ghdag.github_cli`
+- `python -m ghdag.workflow.state_machine`
+- `python -m ghdag.workflow.render`
+- `python -m ghdag.workflow.conditional_step`
+
+## Extension points
+
+- [Design and extension points](README.md#design-and-extension-points): `ghdag run --hooks MODULE` loads `DagHooks` subclasses (`HOOKS_CLASS` or first public hook class on `DefaultHooks`)
+- Workflow handler `context_hook`: shell printing JSON merged into template variables ([Workflow YAML](README.md#workflow-yaml), schema `context-hook-output`)
+- `OrderBuilder` on `TaskQueue`: custom order file generation ([Public API](README.md#public-api))
+- `register_engine` with `GHDAG_ENGINE_MODULES`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
+- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT`: GitHub or `local` forge ([Architecture](README.md#architecture))
+- `GHDAG_LANGUAGE_PACK`: UI strings and state labels ([Configuration](README.md#configuration))
+- `ghdag quota drain` / `ghdag quota resume`: pause new launches per engine without stopping the runner
+- Workflow layouts: top-level `<dir>/<name>.yml` and `<dir>/<folder>/workflow.yml`; folder handlers pass `${workflow_dir}` into order templates ([Workflow YAML](README.md#workflow-yaml))
+
+## Configuration
+
+- [Environment variables](README.md#environment-variables): names and defaults (values live in README only)
+- [Task environment](README.md#task-environment): filtering, `GHDAG_*` passthrough, `${workflow_dir}`
+- [Workflow YAML](README.md#workflow-yaml): document shape and load paths
+- [exec.jsonl task fields](README.md#execjsonl-task-fields): fields on each queue line
+- [llm-models.yml](README.md#llm-modelsyml): optional model allow-list file
+
+## Errors
+
+- `GhdagError` carries `code`, `message`, `hint`, and `exit_code`; `GhdagError.to_dict()` matches CLI `--json` error objects (`{"error": {"code", "message", "hint", "exit_code"}}`)
+- Full exception tables and domain codes: [Error Reference](README.md#error-reference)
+- Exit code summary: [CLI exit codes](README.md#cli-exit-codes)
 
 ## Schemas
 
-Bundled JSON Schemas ship under `src/ghdag/schemas/`. Fetch any schema with `ghdag schema show <name>` (`ghdag schema list` prints names).
+Bundled JSON Schemas describe the file formats. List or print with `ghdag schema list` and `ghdag schema show` ([Schemas](README.md#schemas)).
 
-- [workflow-config](src/ghdag/schemas/workflow-config.schema.json) — workflow YAML document shape
-- [exec-record](src/ghdag/schemas/exec-record.schema.json) — one `exec.jsonl` task line
-- [done-marker](src/ghdag/schemas/done-marker.schema.json) — `done/<uuid>` body
-- [issue-status](src/ghdag/schemas/issue-status.schema.json) — `ghdag status --json` Issue DAG snapshot
-- [context-hook-output](src/ghdag/schemas/context-hook-output.schema.json) — handler `context_hook` stdout on success
+- [workflow-config](src/ghdag/schemas/workflow-config.schema.json)
+- [exec-record](src/ghdag/schemas/exec-record.schema.json)
+- [done-marker](src/ghdag/schemas/done-marker.schema.json)
+- [reply-block](src/ghdag/schemas/reply-block.schema.json)
+- [issue-status](src/ghdag/schemas/issue-status.schema.json)
+- [context-hook-output](src/ghdag/schemas/context-hook-output.schema.json)
+
+## MCP
+
+- `ghdag mcp`: stdio JSON-RPC server on the repo queue ([MCP server](README.md#mcp-server))
+- Tools: `ghdag_enqueue`, `ghdag_status`, `ghdag_read` (same enqueue path as `ghdag watch`)
 
 ## Optional
 
 - [CHANGELOG.md](CHANGELOG.md)
 - [TESTING.md](TESTING.md)
-
-## Tools
-
-- `ghdag_enqueue` — enqueue 1–20 steps atomically via `TaskQueue.enqueue` (optional step `id`, else `step-<n>`).
-- `ghdag_status` — task status by UUID list or Issue handler workflow (`pending` / `running` / `success` / `failed` vocabulary).
-- Start MCP stdio server: `ghdag mcp --repo-root <path>` (optional `--exec-jsonl jobs/exec.jsonl`, `--state-dir`, repeatable `--read-path` for `ghdag_read`). Tools: `ghdag_enqueue`, `ghdag_status` (optional `include_result` with `uuids`), `ghdag_read`.
-
-## CLI
-
-- Validate every workflow YAML in a directory: `ghdag validate <workflows_dir>`
-- List schema names: `ghdag schema list`
-- Print one schema: `ghdag schema show <name>`
