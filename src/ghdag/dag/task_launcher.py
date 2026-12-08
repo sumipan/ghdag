@@ -653,6 +653,8 @@ class TaskLauncher:
             )
         except Exception:
             self._quota_gate.finish_run(task_uuid=uuid)
+            if isinstance(spawn_host, SshProcessHost):
+                spawn_host.release_inputs(uuid)
             if task.command != command_before_resume:
                 task.command = command_before_resume
                 task.annotations.pop("_command_without_resume", None)

@@ -15,6 +15,8 @@ from ghdag.dag._nodes import NodeSpec
 from ghdag.dag._process_host import (
     NodeInputError,
     SshProcessHost,
+    _encode_push_payload,
+    build_push_receiver_script,
     build_remote_signal_argv,
     build_ssh_argv,
     build_wrapper_script,
@@ -238,3 +240,80 @@ exec /bin/bash -c "$last"
 
     host.release_inputs("u2")
     assert not delivered.exists()
+
+
+def test_plan_node_inputs_resolves_relative_paths_against_base(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relative dep/order paths resolve against base_dir, not the process cwd."""
+    base = tmp_path / "ctrl"
+    (base / "queue").mkdir(parents=True)
+    (base / "queue" / "a-result.md").write_text("dep\n", encoding="utf-8")
+    (base / "queue" / "b-order.md").write_text("echo hi\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    inputs = plan_node_inputs(
+        "bash -o pipefail queue/b-order.md",
+        "shell",
+        ["queue/a-result.md"],
+        str(base),
+    )
+    assert [rel for _path, rel in inputs.files] == [
+        "queue/a-result.md",
+        "queue/b-order.md",
+    ]
+    assert inputs.command == "bash -o pipefail queue/b-order.md"
+
+
+def _bash_supports_read_n() -> bool:
+    try:
+        out = subprocess.run(
+            ["bash", "-c", "echo ${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    return (int(out[0]), int(out[1])) >= (4, 1)
+
+
+@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
+def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
+    """The real receiver script writes each framed file byte-for-byte."""
+    src = tmp_path / "src"
+    (src / "queue").mkdir(parents=True)
+    one = src / "queue" / "a-result.md"
+    one.write_bytes("line1\n\nutf8: \u00e9\u3042\ntrailing\n\n".encode())
+    two = src / "top.md"
+    two.write_bytes(b"no newline at end \\ backslash")
+    node = tmp_path / "node"
+    node.mkdir()
+    payload = _encode_push_payload([(one, "queue/a-result.md"), (two, "top.md")])
+    completed = subprocess.run(
+        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert (node / "queue" / "a-result.md").read_bytes() == one.read_bytes()
+    assert (node / "top.md").read_bytes() == two.read_bytes()
+
+
+@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
+def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
+    """The receiver refuses absolute paths and parent-directory escapes."""
+    node = tmp_path / "node"
+    node.mkdir()
+    for rel in ("../evil.md", "/tmp/evil.md"):
+        completed = subprocess.run(
+            ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+            input=f"{rel}\n1\nx".encode(),
+            capture_output=True,
+            check=False,
+        )
+        assert completed.returncode == 1
+    assert not (tmp_path / "evil.md").exists()

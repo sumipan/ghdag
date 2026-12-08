@@ -32,9 +32,15 @@ class NodeInputError(ValueError):
         super().__init__(reason)
 
 
+def _resolve_against(path_str: str, base_dir: str) -> str:
+    if os.path.isabs(path_str):
+        return path_str
+    return os.path.join(base_dir, path_str)
+
+
 def _normalize_rel(path_str: str, base_dir: str) -> tuple[Path, str]:
     base_real = os.path.realpath(base_dir)
-    file_real = os.path.realpath(path_str)
+    file_real = os.path.realpath(_resolve_against(path_str, base_dir))
     rel = os.path.relpath(file_real, base_real)
     if rel.startswith("..") or os.path.isabs(rel):
         raise NodeInputError(path_str, "path outside base directory")
@@ -66,7 +72,7 @@ def plan_node_inputs(
     for dep_path in dep_result_paths:
         if not dep_path:
             continue
-        candidate = Path(dep_path)
+        candidate = Path(_resolve_against(dep_path, base_dir))
         if not candidate.is_file():
             continue
         data = candidate.read_bytes()
