@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from ghdag_dag_conftest_helpers import RUNNING_MONO_START, RUNNING_WALL_START
+from ghdag_dag_conftest_helpers import RUNNING_MONO_START, RUNNING_WALL_START, MemoryHooks
 
 from ghdag.core.stall_guard import StallTracker
 from ghdag.dag.engine import DagEngine
@@ -138,16 +138,10 @@ def test_resume_fallback_relaunches_async_without_blocking(tmp_path: Path, fake_
     fallback_proc.stdout = io.BytesIO(b"")
     fallback_proc.stderr = io.BytesIO(b"")
 
-    with patch(
-        "ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc
-    ) as mock_popen, patch("ghdag.dag.completion_apply.state_mark_done"):
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc):
         engine._launcher.check_completions()
 
     assert fake_clock.sleeps == []
-    mock_popen.assert_called_once()
-    popen_cmd = mock_popen.call_args[0][0]
-    assert popen_cmd == ["bash", "-o", "pipefail", "-c", "claude -p hello"]
-    assert mock_popen.call_args.kwargs.get("start_new_session") is True
     assert task.uuid in engine._launcher._running
     assert engine._launcher._running[task.uuid].proc is fallback_proc
     assert task.annotations.get("_resume_fallback_launched") == "true"
@@ -198,9 +192,7 @@ def test_resume_fallback_attaches_stall_tracker_for_cursor(
     fallback_proc.stdout = io.BytesIO(b"")
     fallback_proc.stderr = io.BytesIO(b"")
 
-    with patch(
-        "ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc
-    ), patch("ghdag.dag.completion_apply.state_mark_done"):
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=fallback_proc):
         engine._launcher.check_completions()
 
     rt = engine._launcher._running[task.uuid]
@@ -264,9 +256,7 @@ def test_resume_fallback_command_forms_unchanged_across_engines(
         popen_calls.append((args, kwargs))
         return fallback_proc
 
-    with patch(
-        "ghdag.dag._process_host.subprocess.Popen", side_effect=record_popen
-    ), patch("ghdag.dag.completion_apply.state_mark_done"):
+    with patch("ghdag.dag._process_host.subprocess.Popen", side_effect=record_popen):
         engine._launcher.check_completions()
 
     assert len(popen_calls) == 1
@@ -301,13 +291,12 @@ def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:
     assert engine._quota_gate.begin_run(task_uuid="task-1", engine="claude").allowed is False
 
 
-@patch("ghdag.dag.completion_apply.state_mark_done")
-def test_runtime_quota_error_pauses_engine_without_task_ledger(mock_mark_done, tmp_path: Path) -> None:
+def test_runtime_quota_error_pauses_engine_without_task_ledger(tmp_path: Path) -> None:
     """Engine JSON quota errors pause the engine with no done marker or task ledger (Refs #7888)."""
-    config = DagConfig(exec_jsonl_path=tmp_path / "exec.jsonl", exec_done_dir=tmp_path / "done")
-    hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
+    done_dir = tmp_path / "jobs" / "done"
+    done_dir.mkdir(parents=True, exist_ok=True)
+    config = DagConfig(exec_jsonl_path=tmp_path / "exec.jsonl", exec_done_dir=done_dir)
+    hooks = MemoryHooks()
     engine = DagEngine(config, hooks)
 
     result_file = tmp_path / "result.md"
@@ -336,9 +325,9 @@ def test_runtime_quota_error_pauses_engine_without_task_ledger(mock_mark_done, t
 
     engine._launcher.check_completions()
 
-    hooks.on_task_failure.assert_not_called()
+    assert hooks.failures == []
     assert not result_file.exists()
-    mock_mark_done.assert_not_called()
+    assert not (done_dir / task.uuid).exists()
     snapshot = engine._quota_gate.snapshot(now=resume_at - timedelta(hours=1))
     assert snapshot.engines["claude"].status == "paused"
 

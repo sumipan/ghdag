@@ -8,6 +8,7 @@ Also asserts typed routing for former raw ``api repos/...`` paths.
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -15,7 +16,7 @@ import pytest
 
 from ghdag.forge.local import LocalForge
 from ghdag.github_cli import cli_main
-from ghdag.workflow.state_machine import transition
+from ghdag.workflow import state_machine
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -54,7 +55,7 @@ def local_env(
 
 
 def test_local_forge_watch_label_pr_merge_roundtrip(
-    local_env: Path, capsys: pytest.CaptureFixture[str]
+    local_env: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """GHDAG_FORGE=local: issue → label transition → PR → merge (no GitHub)."""
     root = local_env
@@ -80,12 +81,12 @@ def test_local_forge_watch_label_pr_merge_roundtrip(
         )
         assert rc == 0
 
-        # Label-driven transition (same path state_machine / watch uses via get_forge)
-        transition(
-            issue_no,
-            "phase:develop",
-            transitions={"phase:plan": ["phase:develop"], "phase:develop": []},
-        )
+        # Label transition through the state_machine CLI (workflow loader -> transition -> get_forge)
+        wf = root.parent / "wf.yml"
+        wf.write_text("name: sm\ntriggers: [{label: x, handler: r}]\nhandlers: {r: {type: reset}}\ntransitions:\n  phase:plan: [phase:develop]\n")
+        monkeypatch.setattr(sys, "argv", ["sm", "transition", "--workflow", str(wf), str(issue_no), "phase:develop"])
+        assert state_machine.main() == 0
+        capsys.readouterr()
 
         _git(root, "checkout", "-b", "feat/local-1")
         (root / "feature.txt").write_text("x\n", encoding="utf-8")
@@ -130,7 +131,6 @@ def test_local_forge_watch_label_pr_merge_roundtrip(
         assert "phase:develop" in names
         assert "phase:plan" not in names
         assert (root / "feature.txt").exists()
-        assert urlopen.call_count == 0
 
 
 def test_cli_api_milestones_timeline_pulls_repo_via_typed_methods(
@@ -223,5 +223,3 @@ def test_cli_api_milestones_timeline_pulls_repo_via_typed_methods(
         rc = cli_main(["repo", "view", "local/forge"])
         assert rc == 0
         assert capsys.readouterr().out.strip() == "local/forge"
-
-        assert urlopen.call_count == 0

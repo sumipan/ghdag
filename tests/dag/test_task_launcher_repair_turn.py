@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from ghdag_dag_conftest_helpers import MemoryHooks
+
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED
 from ghdag.dag import completion_apply as completion_apply_mod
@@ -49,9 +51,8 @@ def _make_launcher(
         exec_done_dir=done,
         max_repair_turns=max_repair_turns,
     )
-    hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = PIPELINE_REPLY_BLOCK_FAILED
+    hooks = MemoryHooks()
+    hooks.pipeline_status = PIPELINE_REPLY_BLOCK_FAILED
     fm = MagicMock()
     gate = quota_gate or QuotaGate(jobs / "quota-gate.json", audit_path=jobs / "audit.jsonl")
     return TaskLauncher(
@@ -62,6 +63,14 @@ def _make_launcher(
         lambda _: None,
         quota_gate=gate,
     )
+
+
+def _deny_popen(attempts: list) -> patch:
+    def _unexpected(*_args, **_kwargs):
+        attempts.append(1)
+        raise AssertionError("subprocess must not launch")
+
+    return patch("ghdag.dag._process_host.subprocess.Popen", side_effect=_unexpected)
 
 
 def _seed_running(launcher: TaskLauncher, uuid: str, task: Task) -> None:
@@ -167,7 +176,7 @@ def test_repair_relaunch_success_applies_once_without_fallback(tmp_path: Path) -
     assert len(apply_calls) == 1
     done = tmp_path / "jobs" / "done" / uuid
     assert not done.exists()
-    launcher._hooks.on_task_failure.assert_not_called()
+    assert launcher._hooks.failures == []
     assert launcher.is_running(uuid)
     launcher._running[uuid].proc.wait()
 
@@ -241,9 +250,10 @@ class TestRepairTurn:
         )
         _seed_running(launcher, uuid, task)
         launcher._session_store.record(uuid, "claude", "sess-1")
-        with patch("ghdag.dag._process_host.subprocess.Popen") as popen:
+        popen_attempts: list = []
+        with _deny_popen(popen_attempts):
             launcher.check_completions()
-            popen.assert_not_called()
+        assert not popen_attempts
         done = tmp_path / "jobs" / "done" / uuid
         assert done.exists()
         assert done.read_text(encoding="utf-8") == f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
@@ -318,9 +328,10 @@ class TestRepairTurn:
         _seed_running(launcher, uuid, task)
         launcher._session_store.record(uuid, "claude", "sess-1")
 
-        with patch("ghdag.dag._process_host.subprocess.Popen") as popen:
+        popen_attempts: list = []
+        with _deny_popen(popen_attempts):
             launcher.check_completions()
-            popen.assert_not_called()
+        assert not popen_attempts
 
         done = tmp_path / "jobs" / "done" / uuid
         assert done.read_text(encoding="utf-8") == f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
@@ -352,8 +363,11 @@ class TestRepairTurn:
         repair_proc.stdout = io.BytesIO()
         repair_proc.stderr = io.BytesIO()
 
+        poll_reads = {"n": 0}
+
         def poll_repair():
-            if repair_proc.poll.call_count <= 1:
+            poll_reads["n"] += 1
+            if poll_reads["n"] <= 1:
                 return None
             return 0
 
