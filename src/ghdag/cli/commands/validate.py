@@ -72,7 +72,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     validate_parser.add_argument(
         "workflows_dir",
-        help="Directory containing workflow *.yml / *.yaml files",
+        help=(
+            "Directory containing workflow definitions "
+            "(top-level *.yml / *.yaml or */workflow.yml)"
+        ),
     )
     validate_parser.set_defaults(func=cmd_validate)
     return cast(argparse.ArgumentParser, validate_parser)

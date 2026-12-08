@@ -143,3 +143,38 @@ def test_validate_lists_yml_before_yaml(tmp_path, capsys) -> None:
     main(["validate", str(tmp_path), "--json"])
     payload = json.loads(capsys.readouterr().out)
     assert payload["workflows"] == ["from-yml", "from-yaml"]
+
+
+def test_validate_duplicate_name_across_layouts_exit_three(tmp_path, capsys) -> None:
+    """Refs Issue #9064 AC6 — validate reports duplicate names from mixed layouts."""
+    from ghdag.cli import main
+
+    shell_yaml = """\
+name: dup
+triggers:
+  - label: "dup:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: p1
+        engine: shell
+"""
+    (tmp_path / "dup.yml").write_text(shell_yaml, encoding="utf-8")
+    _make_templates(tmp_path, "p1")
+    folder_dup = tmp_path / "dup"
+    folder_dup.mkdir()
+    (folder_dup / "workflow.yml").write_text(shell_yaml, encoding="utf-8")
+    (folder_dup / "p1.md").write_text('echo "dup"\n', encoding="utf-8")
+
+    with pytest.raises(SystemExit) as exc:
+        main(["validate", str(tmp_path), "--json"])
+    assert exc.value.code == 3
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["valid"] is False
+    assert len(payload["errors"]) == 2
+    paths = {e["file"] for e in payload["errors"]}
+    assert paths == {"dup.yml", "dup/workflow.yml"}
+    for entry in payload["errors"]:
+        assert entry["code"] == "WORKFLOW_NAME_DUPLICATE"
+        assert entry["hint"]

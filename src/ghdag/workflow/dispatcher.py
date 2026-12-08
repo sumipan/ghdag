@@ -32,7 +32,11 @@ from ghdag.pipeline.llm_pipeline import build_order_builders
 from ghdag.pipeline.order import OrderBuilder
 from ghdag.pipeline.state import build_idempotency_key
 from ghdag.pipeline.task_queue import TaskQueue
-from ghdag.workflow.loader import collect_workflows, report_load_failures
+from ghdag.workflow.loader import (
+    collect_workflows,
+    report_load_failures,
+    workflow_file_paths,
+)
 from ghdag.workflow.render import build_live_trampoline
 
 
@@ -482,16 +486,13 @@ class WorkflowDispatcher:
                 time.sleep(self._current_polling_interval)
 
     def _get_max_mtime(self) -> float:
-        """Return max mtime of *.yml and *.yaml in workflows_dir, or 0.0 if none."""
+        """Return max mtime of workflow definition files, or 0.0 if none."""
         if self._workflows_dir is None:
             return 0.0
-        mtimes = [
-            p.stat().st_mtime
-            for pattern in ("*.yml", "*.yaml")
-            for p in self._workflows_dir.glob(pattern)
-            if p.is_file()
-        ]
-        return max(mtimes, default=0.0)
+        paths = workflow_file_paths(self._workflows_dir)
+        if not paths:
+            return 0.0
+        return max(p.stat().st_mtime for p in paths)
 
     def _maybe_reload_workflows(self) -> None:
         """Reload workflows from disk if any workflow file mtime has changed."""
@@ -521,10 +522,11 @@ class WorkflowDispatcher:
             directory=self._workflows_dir,
         )
         self._workflows_by_path = new_by_path
-        # Same order as the loader: *.yml first, then *.yaml, each by name.
+        base = self._workflows_dir.resolve()
         self._workflows = [
-            new_by_path[p]
-            for p in sorted(new_by_path, key=lambda p: (p.suffix == ".yaml", p))
+            new_by_path[key]
+            for path in workflow_file_paths(self._workflows_dir)
+            if (key := base / path.relative_to(self._workflows_dir)) in new_by_path
         ]
         self._task_queue.set_order_builders(build_order_builders(self._workflows))
         logger.info("workflows reloaded from %s", self._workflows_dir)
