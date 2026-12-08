@@ -83,6 +83,28 @@ def test_collect_workflows_splits_loaded_and_failures(tmp_path) -> None:
     assert failure.error.code == "STEP_ENGINE_UNKNOWN"
 
 
+def test_collect_workflows_keys_symlinked_files_inside_directory(tmp_path) -> None:
+    """Symlinked workflow files are keyed by their entry in the directory."""
+    from ghdag.workflow.loader import report_load_failures
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir()
+    _make_templates(workflows_dir, "step")
+    (workflows_dir / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
+    (workflows_dir / "bad.yml").symlink_to(outside / "bad.yml")
+
+    result = collect_workflows(workflows_dir)
+    assert len(result.failures) == 1
+    assert result.failures[0].path == workflows_dir.resolve() / "bad.yml"
+
+    audit_path = tmp_path / "audit.jsonl"
+    report_load_failures(result.failures, audit_path, directory=workflows_dir)
+    assert '"file": "bad.yml"' in audit_path.read_text(encoding="utf-8")
+
+
 def test_removed_agy_engine_is_unknown(tmp_path) -> None:
     """A removed built-in engine is rejected as unknown."""
     yaml_content = """\

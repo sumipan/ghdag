@@ -24,7 +24,7 @@ def _load_workflow_for_cli(args, *, workflows_path: Path):
 
     load_result = collect_workflows(workflows_path)
     if load_result.loaded or load_result.failures:
-        workflows = [load_result.loaded[p] for p in sorted(load_result.loaded)]
+        workflows = list(load_result.loaded.values())
         load_failures = load_result.failures
     else:
         workflows = load_workflows(workflows_path)

@@ -110,10 +110,13 @@ def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
     if not directory.exists():
         raise FileNotFoundError(f"Directory not found: {directory}")
 
+    base = directory.resolve()
     loaded: dict[Path, WorkflowConfig] = {}
     failures: list[WorkflowLoadFailure] = []
     for path in _workflow_yaml_paths(directory):
-        resolved_path = path.resolve()
+        # Key by the entry inside the directory; do not follow file symlinks,
+        # so callers can always express the path relative to the directory.
+        resolved_path = base / path.name
         try:
             loaded[resolved_path] = load_workflow_file(path)
         except ValidationError as exc:

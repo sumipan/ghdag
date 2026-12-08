@@ -504,7 +504,11 @@ class WorkflowDispatcher:
             directory=self._workflows_dir,
         )
         self._workflows_by_path = new_by_path
-        self._workflows = [new_by_path[p] for p in sorted(new_by_path)]
+        # Same order as the loader: *.yml first, then *.yaml, each by name.
+        self._workflows = [
+            new_by_path[p]
+            for p in sorted(new_by_path, key=lambda p: (p.suffix == ".yaml", p))
+        ]
         self._task_queue.set_order_builders(build_order_builders(self._workflows))
         logger.info("workflows reloaded from %s", self._workflows_dir)
 
