@@ -40,7 +40,7 @@ def cmd_watch(args) -> None:
     )
     if not load_result.loaded and load_result.failures:
         raise load_result.failures[0].error
-    workflows = [load_result.loaded[p] for p in sorted(load_result.loaded)]
+    workflows = list(load_result.loaded.values())
     for wf in workflows:
         wf.polling_interval = args.interval
     if isinstance(args.state_dir, str):
