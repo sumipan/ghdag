@@ -8,7 +8,6 @@ import logging
 import os
 import shlex
 import stat
-import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -102,12 +101,11 @@ def _nodes_yaml_for_workdir(tmp_path: Path, node_workdir: Path, **kwargs) -> Pat
 
 
 def _wait_launcher_idle(launcher: TaskLauncher, uuid: str) -> None:
-    for _ in range(300):
-        launcher.check_completions()
-        if uuid not in launcher._running:
-            return
-        time.sleep(0.02)
-    raise AssertionError(f"task {uuid} did not finish")
+    rt = launcher._running.get(uuid)
+    if rt is not None:
+        rt.proc.wait()
+    launcher.check_completions()
+    assert uuid not in launcher._running, f"task {uuid} did not finish"
 
 
 def _ssh_call_count(log_path: Path) -> int:
