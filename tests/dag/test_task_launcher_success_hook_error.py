@@ -120,9 +120,8 @@ def test_audit_write_failure_keeps_success(mock_append, tmp_path) -> None:
 
 @patch("ghdag.dag.task_launcher.get_output_adapter")
 @patch("ghdag.dag.completion_facts.get_output_adapter")
-@patch("ghdag.dag.completion_facts._extract_tee_target", return_value=None)
 def test_pre_success_exception_marks_unknown_failure(
-    mock_tee, mock_cf_adapter, mock_get_adapter, tmp_path
+    mock_cf_adapter, mock_get_adapter, tmp_path
 ) -> None:
     engine, hooks = _make_engine(tmp_path)
     adapter = MagicMock()
