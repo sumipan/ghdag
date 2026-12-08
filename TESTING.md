@@ -11,6 +11,7 @@ Tests protect **contracts**: given inputs, expected outputs, and side effects at
 5. **Repo-wide invariants belong in one conventions test.** Put cross-cutting rules in `tests/conventions/` instead of repeating scans per domain.
 6. **Tests are liabilities.** When behavior is removed, delete its tests in the same PR. Do not keep permanent “removed” or migration checks—review once, then drop.
 7. **Keep volume bounded.** Prefer one test per contract. Keep new test files under 800 lines and total test size proportional to source.
+8. **Do not tolerate flaky tests.** A test that changes outcome on the same commit without a code change is defective—delete or rewrite it deterministically.
 
 ## Rules
 
@@ -26,6 +27,11 @@ Tests protect **contracts**: given inputs, expected outputs, and side effects at
 | T8 | Keep every test file under 1,000 lines; new files should stay under 800 lines. |
 | T9 | Do not add characterization tests that lock pre-change behavior; for existing features, rely on the P1 tests baseline gate instead of AC-level “no regression” tests. |
 | T12 | Treat `--cov-fail-under=70` as frozen at 70; do not add tests whose only purpose is to satisfy coverage. |
+| T17 | Do not fix flaky tests by extending waits, adding retries, or looser timeouts; delete or rewrite with fakes. |
+
+## Flaky tests
+
+A flaky test passes and fails on the same commit. Default action is deletion. Do not lengthen waits, add retries, or replace `sleep` with equivalent delays. Rewrites must use injected clocks and faked processes so outcomes are deterministic.
 
 ## Removing tests
 
