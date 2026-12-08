@@ -1843,7 +1843,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Directory containing workflow *.yml / *.yaml files",
+          "help": "Directory containing workflow definitions (top-level *.yml / *.yaml or */workflow.yml)",
           "const": null
         }
       ],

@@ -316,3 +316,77 @@ class TestTriggerPartialLoad:
         err = capsys.readouterr().err
         assert err.splitlines()[0].startswith("error[STEP_ENGINE_UNKNOWN]:")
         assert any(line.startswith("  hint:") for line in err.splitlines())
+
+
+def test_trigger_selects_folder_workflow(tmp_path):
+    """Refs Issue #9064 AC8 — trigger --workflow selects a folder-based definition."""
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir()
+    self_yaml = """\
+name: a
+triggers:
+  - label: "a:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: shell
+"""
+    (workflows_dir / "a.yml").write_text(self_yaml, encoding="utf-8")
+    tdir = workflows_dir / "templates"
+    tdir.mkdir()
+    (tdir / "step.md").write_text('echo "a"\n', encoding="utf-8")
+    review = workflows_dir / "review"
+    review.mkdir()
+    review_yaml = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: shell
+"""
+    (review / "workflow.yml").write_text(review_yaml, encoding="utf-8")
+    (review / "step.md").write_text('echo "review"\n', encoding="utf-8")
+    exec_md = tmp_path / "exec.jsonl"
+    exec_md.write_text("")
+
+    mock_dispatch_result = MagicMock()
+    mock_dispatch_result.status = "dispatched"
+    mock_dispatch_result.reason = ""
+    mock_dispatch_result.exec_lines = ['{"uuid": "1", "command": "cat"}']
+    issue_data = {
+        "number": 10, "title": "T", "body": "", "labels": [], "url": "",
+    }
+    mock_github_client = MagicMock()
+    mock_github_client.issue_get.return_value = issue_data
+    trigger_state: dict[str, object] = {"workflow_name": None}
+
+    class FakeDispatcher:
+        def __init__(self, workflows, *args, **kwargs):
+            trigger_state["workflow_name"] = workflows[0].name
+
+        def dispatch(self, issue, *args, **kwargs):
+            return mock_dispatch_result
+
+    with patch("ghdag.workflow.dispatcher.WorkflowDispatcher", FakeDispatcher), \
+         patch(
+            "ghdag.github_client.create_github_clients",
+            return_value=[mock_github_client],
+        ), \
+         patch("ghdag.pipeline.task_queue.TaskQueue"), \
+         patch("ghdag.pipeline.order.TemplateOrderBuilder"):
+        from ghdag.cli import main
+        main([
+            "trigger", "10",
+            "--handler", "run",
+            "--workflow", "review",
+            "--workflows-dir", str(workflows_dir),
+            "--exec-jsonl", str(exec_md),
+        ])
+
+    assert trigger_state["workflow_name"] == "review"

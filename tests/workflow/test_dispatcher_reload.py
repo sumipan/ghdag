@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -301,3 +302,160 @@ def test_reload_keeps_previous_definition_of_broken_file_and_applies_others(
         if r.get("event_type") == "workflow_load_failed" and r.get("file") == "a.yml"
     ]
     assert len(a_failures) == 1
+
+
+_REVIEW_INITIAL = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+_REVIEW_UPDATED = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: h
+  - label: "review:extra-ready"
+    handler: extra
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+  extra:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+
+def test_reload_detects_folder_workflow_change(tmp_path: Path) -> None:
+    """Refs Issue #9064 AC9 — reload picks up edits under */workflow.yml."""
+    workflows_dir = tmp_path / "workflows"
+    review = workflows_dir / "review"
+    review.mkdir(parents=True)
+    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
+    (review / "step.md").write_text("step\n", encoding="utf-8")
+
+    initial = load_workflows(workflows_dir)
+    task_queue = _make_real_pipeline(tmp_path, initial)
+    dispatcher = WorkflowDispatcher(
+        workflows=initial,
+        workflows_dir=workflows_dir,
+        github_client=_make_github_mock(),
+        task_queue=task_queue,
+        queue_dir=str(tmp_path),
+    )
+    assert len(dispatcher._workflows[0].triggers) == 1
+
+    (review / "workflow.yml").write_text(_REVIEW_UPDATED, encoding="utf-8")
+    _bump_mtime_ahead(review / "workflow.yml")
+    dispatcher._maybe_reload_workflows()
+
+    assert len(dispatcher._workflows[0].triggers) == 2
+
+
+_DUP_FLAT = """\
+name: dup
+triggers:
+  - label: "dup:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-opus-4-6
+polling_interval: 0
+"""
+
+_DUP_FOLDER = """\
+name: dup
+triggers:
+  - label: "dup:folder-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step
+        model: claude-sonnet-4-6
+polling_interval: 0
+"""
+
+
+def test_reload_duplicate_name_keeps_running_definition(tmp_path: Path) -> None:
+    """Refs Issue #9064 AC10 — duplicate folder workflow does not replace flat definition."""
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir(parents=True)
+    (workflows_dir / "dup.yml").write_text(_DUP_FLAT, encoding="utf-8")
+    templates = workflows_dir / "templates"
+    templates.mkdir()
+    (templates / "step.md").write_text("step\n", encoding="utf-8")
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir(parents=True, exist_ok=True)
+
+    initial = load_workflows(workflows_dir)
+    task_queue = _make_real_pipeline(tmp_path, initial)
+    dispatcher = WorkflowDispatcher(
+        workflows=initial,
+        workflows_dir=workflows_dir,
+        github_client=_make_github_mock(),
+        task_queue=task_queue,
+        queue_dir=str(queue_dir),
+    )
+    assert dispatcher._workflows[0].triggers[0].label == "dup:ready"
+
+    folder_dup = workflows_dir / "dup"
+    folder_dup.mkdir()
+    (folder_dup / "workflow.yml").write_text(_DUP_FOLDER, encoding="utf-8")
+    (folder_dup / "step.md").write_text("step\n", encoding="utf-8")
+    _bump_mtime_ahead(folder_dup / "workflow.yml")
+    dispatcher._maybe_reload_workflows()
+
+    by_name = {wf.name: wf for wf in dispatcher._workflows}
+    assert len(dispatcher._workflows) == 1
+    assert by_name["dup"].triggers[0].label == "dup:ready"
+
+    audit_path = queue_dir / "audit.jsonl"
+    records = [
+        json.loads(line)
+        for line in audit_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    dup_failures = [
+        r for r in records
+        if r.get("event_type") == "workflow_load_failed"
+        and r.get("code") == "WORKFLOW_NAME_DUPLICATE"
+    ]
+    assert len(dup_failures) == 2
+
+
+def test_reload_skips_when_workflows_dir_is_missing(tmp_path: Path) -> None:
+    """Refs Issue #9064 — a removed workflows dir keeps the running definitions."""
+    workflows_dir = tmp_path / "workflows"
+    review = workflows_dir / "review"
+    review.mkdir(parents=True)
+    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
+    (review / "step.md").write_text("step\n", encoding="utf-8")
+
+    initial = load_workflows(workflows_dir)
+    task_queue = _make_real_pipeline(tmp_path, initial)
+    dispatcher = WorkflowDispatcher(
+        workflows=initial,
+        workflows_dir=workflows_dir,
+        github_client=_make_github_mock(),
+        task_queue=task_queue,
+        queue_dir=str(tmp_path),
+    )
+
+    shutil.rmtree(workflows_dir)
+    dispatcher._maybe_reload_workflows()
+
+    assert [wf.name for wf in dispatcher._workflows] == ["review"]
