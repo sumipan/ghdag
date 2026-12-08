@@ -41,8 +41,8 @@ def test_pr_get_fallback_when_body_missing_stats(github_http: Any) -> None:
     """AC-2b: fall back to file sums when PR body lacks additions/deletions/changed_files."""
     client = GitHubClient(token="tok", repo="o/r")
     files = _make_files(3, start=1)
-    github_http.enqueue(_pr_body(additions=None, deletions=None, changed_files=None))
-    github_http.enqueue(files)
+    github_http.reply(_pr_body(additions=None, deletions=None, changed_files=None))
+    github_http.reply(files)
     result = client.pr_get(42)
 
     assert result["additions"] == 6
@@ -56,8 +56,8 @@ def test_pr_get_warns_on_count_mismatch(
     """AC-3: one WARN line when changed_files=51 but 50 files fetched; no exception; changedFiles==51."""
     client = GitHubClient(token="tok", repo="o/r")
     files = _make_files(50, start=1)
-    github_http.enqueue(_pr_body(additions=1000, deletions=200, changed_files=51))
-    github_http.enqueue(files)
+    github_http.reply(_pr_body(additions=1000, deletions=200, changed_files=51))
+    github_http.reply(files)
     result = client.pr_get(42)
 
     err = capsys.readouterr().err

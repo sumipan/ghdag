@@ -106,14 +106,14 @@ def _req_json(req: urllib.request.Request) -> object | None:
 
 def test_issue_get_fields_body(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"body": "issue body", "labels": []})
+    github_http.reply({"body": "issue body", "labels": []})
     assert client.issue_get(1, fields=["body"]) == {"body": "issue body"}
 
 
 def test_issue_get_fields_comments(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"number": 1})
-    github_http.enqueue(
+    github_http.reply({"number": 1})
+    github_http.reply(
         [
             {
                 "body": "hi",
@@ -136,7 +136,7 @@ def test_issue_get_fields_comments(github_http: Any) -> None:
 def test_issue_update_body_labels(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
     for _ in range(3):
-        github_http.enqueue({})
+        github_http.reply({})
     client.issue_update(
         5,
         body="new body",
@@ -157,7 +157,7 @@ def test_issue_update_body_labels(github_http: Any) -> None:
 def test_pr_create_slash_branch_builds_owner_head_ref(github_http: Any) -> None:
     """feat/xxx branch (contains /) still gets the owner: prefix."""
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"html_url": "https://github.com/o/r/pull/2"})
+    github_http.reply({"html_url": "https://github.com/o/r/pull/2"})
     client.pr_create("main", "feat/issue-1759-abcd1234", "title", "body")
     assert _req_json(github_http.requests[0]) == {
         "title": "title",
@@ -170,7 +170,7 @@ def test_pr_create_slash_branch_builds_owner_head_ref(github_http: Any) -> None:
 def test_pr_list_slash_branch_passes_owner_prefix(github_http: Any) -> None:
     """pr_list on feat/xxx passes owner:branch form to the API."""
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue([])
+    github_http.reply([])
     client.pr_list(head="feat/issue-1759-abcd1234")
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(github_http.requests[0].full_url).query)
     assert qs.get("head", [""])[0] == "o:feat/issue-1759-abcd1234"
@@ -178,8 +178,8 @@ def test_pr_list_slash_branch_passes_owner_prefix(github_http: Any) -> None:
 
 def test_pr_ready_sends_graphql_mutation(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"node_id": "PR_node_123"})
-    github_http.enqueue({"data": {"markPullRequestReadyForReview": {}}})
+    github_http.reply({"node_id": "PR_node_123"})
+    github_http.reply({"data": {"markPullRequestReadyForReview": {}}})
     client.pr_ready(7)
     assert len(github_http.requests) == 2
     assert _req_path(github_http.requests[0]).endswith("/pulls/7")
@@ -192,7 +192,7 @@ def test_pr_ready_sends_graphql_mutation(github_http: Any) -> None:
 
 def test_api_request_expands_owner_repo_placeholder(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"ok": True})
+    github_http.reply({"ok": True})
     client.api_request("repos/:owner/:repo/pulls/1")
     assert [_req_path(github_http.requests[0])] == ["/repos/o/r/pulls/1"]
 
@@ -212,7 +212,7 @@ def test_transient_exhausted_raises_network_error(
     _no_sleep(monkeypatch)
     client = GitHubClient(token="tok", repo="o/r")
     for _ in range(3):
-        github_http.enqueue_raise(http.client.RemoteDisconnected("gone"))
+        github_http.reply_raise(http.client.RemoteDisconnected("gone"))
     with pytest.raises(NetworkError):
         client._request("GET", "/repos/o/r/issues/1")
     assert len(github_http.requests) == 3
@@ -223,25 +223,25 @@ def test_http_502_retried_then_success(
 ) -> None:
     _no_sleep(monkeypatch)
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({}, status=502)
-    github_http.enqueue({"ok": True})
+    github_http.reply({}, status=502)
+    github_http.reply({"ok": True})
     assert client._request("GET", "/repos/o/r/issues/1") == {"ok": True}
     assert len(github_http.requests) == 2
 
 
 def test_issue_update_tolerates_delete_404(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"message": "missing"}, status=404)
-    github_http.enqueue({})
+    github_http.reply({"message": "missing"}, status=404)
+    github_http.reply({})
     client.issue_update(1, labels_remove=["old"], labels_add=["new"])
     calls = [(r.get_method(), _req_path(r)) for r in github_http.requests]
     assert ("DELETE", "/repos/o/r/issues/1/labels/old") in calls
     assert ("POST", "/repos/o/r/issues/1/labels") in calls
 
 
-def _enqueue_post_network_fail(github_http: Any) -> None:
+def _reply_post_network_fail(github_http: Any) -> None:
     for _ in range(3):
-        github_http.enqueue_raise(http.client.RemoteDisconnected("gone"))
+        github_http.reply_raise(http.client.RemoteDisconnected("gone"))
 
 
 def test_issue_update_converges_when_target_already_applied(
@@ -251,9 +251,9 @@ def test_issue_update_converges_when_target_already_applied(
     """POST already applied and only response lost → refetch confirms target state as success"""
     _no_sleep(monkeypatch)
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({})
-    _enqueue_post_network_fail(github_http)
-    github_http.enqueue({"number": 1, "labels": [{"name": "new"}]})
+    github_http.reply({})
+    _reply_post_network_fail(github_http)
+    github_http.reply({"number": 1, "labels": [{"name": "new"}]})
     client.issue_update(1, labels_remove=["old"], labels_add=["new"])
 
 
@@ -262,10 +262,10 @@ def test_issue_update_reraises_when_not_converged(github_http: Any) -> None:
 
     client = GitHubClient(token="tok", repo="o/r")
     issue = {"number": 1, "labels": [{"name": "old"}]}
-    github_http.enqueue_raise(NetworkError("down"))
-    github_http.enqueue(issue)
-    github_http.enqueue_raise(NetworkError("down"))
-    github_http.enqueue(issue)
+    github_http.reply_raise(NetworkError("down"))
+    github_http.reply(issue)
+    github_http.reply_raise(NetworkError("down"))
+    github_http.reply(issue)
     with pytest.raises(NetworkError):
         client.issue_update(1, labels_remove=["old"], labels_add=["new"])
 
@@ -288,7 +288,7 @@ def test_rate_limit_max_wait_from_env(
     monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
     client = GitHubClient(token="tok", repo="o/r")
     assert client._rate_limit_max_wait_sec == 5
-    github_http.enqueue(
+    github_http.reply(
         {"message": "API rate limit exceeded"},
         status=403,
         headers={
@@ -314,7 +314,7 @@ def test_rate_limit_max_wait_default_when_env_unset_or_invalid(
 
 def test_graphql_passes_variables(github_http: Any) -> None:
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"data": None})
+    github_http.reply({"data": None})
     assert client.graphql("query($n: Int!) { x(n: $n) }", {"n": 1}) == {}
     payload = json.loads(github_http.requests[0].data.decode())
     assert payload["variables"] == {"n": 1}
@@ -324,7 +324,7 @@ def test_graphql_errors_raise_github_api_error(github_http: Any) -> None:
     from ghdag.core.exceptions import GitHubApiError
 
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"errors": [{"message": "boom"}]})
+    github_http.reply({"errors": [{"message": "boom"}]})
     with pytest.raises(GitHubApiError, match="boom"):
         client.graphql("query { x }")
 
@@ -332,7 +332,7 @@ def test_graphql_errors_raise_github_api_error(github_http: Any) -> None:
 def test_issue_close_sends_state_reason(github_http: Any) -> None:
     """Issue #7952 AC5: PATCH includes state and state_reason."""
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({})
+    github_http.reply({})
     client.issue_close(3, reason="not_planned")
     req = github_http.requests[0]
     assert req.get_method() == "PATCH"
@@ -351,8 +351,8 @@ def test_issue_close_invalid_reason_raises_without_request(github_http: Any) -> 
 def test_issue_get_state_reason_none_when_open(github_http: Any) -> None:
     """Issue #7952 AC7: open issues expose state_reason None even if API says reopened."""
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({"state": "open", "state_reason": "reopened"})
-    github_http.enqueue({"state": "closed", "state_reason": "not_planned"})
+    github_http.reply({"state": "open", "state_reason": "reopened"})
+    github_http.reply({"state": "closed", "state_reason": "not_planned"})
     assert client.issue_get(1, fields=["state_reason"]) == {"state_reason": None}
     assert client.issue_get(2, fields=["state_reason"]) == {
         "state_reason": "not_planned"
@@ -366,7 +366,7 @@ def test_graphql_rate_limit_beyond_wait_raises(github_http: Any) -> None:
 
     client = GitHubClient(token="tok", repo="o/r", rate_limit_max_wait_sec=1)
     reset = str(int(_time.time()) + 3600)
-    github_http.enqueue(
+    github_http.reply(
         {"message": "rate limit exceeded"},
         status=403,
         headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset},

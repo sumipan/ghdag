@@ -42,8 +42,8 @@ def _pr_items(n: int, start: int = 1) -> list[dict]:
 def _enqueue_link_pages(
     github_http: Any, first: object, second: object, *, link: str = _LINK_NEXT
 ) -> None:
-    github_http.enqueue(first, headers={"Link": link})
-    github_http.enqueue(second)
+    github_http.reply(first, headers={"Link": link})
+    github_http.reply(second)
 
 
 @pytest.fixture
@@ -77,7 +77,7 @@ def test_pr_checks_fetches_all_pages(
     pr_data = {"number": 1, "head": {"sha": "abc123"}}
     page1 = [{"name": f"check-{i}", "conclusion": "success"} for i in range(100)]
     page2 = [{"name": "check-last", "conclusion": "failure"}]
-    github_http.enqueue(pr_data)
+    github_http.reply(pr_data)
     _enqueue_link_pages(github_http, {"check_runs": page1}, {"check_runs": page2})
     result = client.pr_checks(1)
     assert len(result) == 101
@@ -94,7 +94,7 @@ def test_run_logs_failed_fetches_all_pages(
     zip_buf = io.BytesIO()
     with zipfile.ZipFile(zip_buf, "w") as zf:
         zf.writestr("failing-job/1_step.txt", "error output here")
-    github_http.enqueue(zip_buf.getvalue())
+    github_http.reply(zip_buf.getvalue())
 
     result = client.run_logs_failed(42)
     assert "error output here" in result
@@ -106,7 +106,7 @@ def test_pr_list_limit_100_returns_100(
 ) -> None:
     """pr_list(limit=100) returns exactly 100 items from a single full page."""
     page1 = _pr_items(100)
-    github_http.enqueue(page1)
+    github_http.reply(page1)
     result = client.pr_list(limit=100, state="open")
     assert len(result) == 100
 
@@ -123,9 +123,9 @@ def test_pr_checks_falls_back_to_actions_runs_on_403(
         "html_url": "https://github.com/o/r/actions/runs/1",
         "id": 1,
     }
-    github_http.enqueue(pr_data)
-    github_http.enqueue({"message": "forbidden"}, status=403)
-    github_http.enqueue({"workflow_runs": [run]})
+    github_http.reply(pr_data)
+    github_http.reply({"message": "forbidden"}, status=403)
+    github_http.reply({"workflow_runs": [run]})
     assert client.pr_checks(1) == [
         {
             "name": "CI",
@@ -142,7 +142,7 @@ def test_pr_checks_raises_other_errors(
     from ghdag.github_client import GitHubApiError
 
     pr_data = {"number": 1, "head": {"sha": "abc123"}}
-    github_http.enqueue(pr_data)
-    github_http.enqueue({"message": "server error"}, status=500)
+    github_http.reply(pr_data)
+    github_http.reply({"message": "server error"}, status=500)
     with pytest.raises(GitHubApiError):
         client.pr_checks(1)

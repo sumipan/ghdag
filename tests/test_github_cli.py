@@ -57,7 +57,7 @@ def test_cli_issue_edit_title_only(monkeypatch, github_http):
     import json
 
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({})
+    github_http.reply({})
     monkeypatch.setattr(
         "ghdag.github_cli.get_forge",
         lambda *a, **k: client,
@@ -233,7 +233,7 @@ def test_pr_update_patches_pulls_endpoint(github_http):
     import json
 
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue({})
+    github_http.reply({})
     client.pr_update(7, body="new body")
     req = github_http.requests[0]
     assert req.get_method() == "PATCH"
@@ -243,7 +243,7 @@ def test_pr_update_patches_pulls_endpoint(github_http):
 
 def test_pr_diff_raw(github_http):
     client = GitHubClient(token="tok", repo="o/r")
-    github_http.enqueue(b"diff content")
+    github_http.reply(b"diff content")
     assert client.pr_diff(9) == "diff content"
     req = github_http.requests[0]
     accept = {k.lower(): v for k, v in req.headers.items()}["accept"]
