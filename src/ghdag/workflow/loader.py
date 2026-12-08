@@ -103,6 +103,8 @@ def _peek_workflow_name(path: Path) -> str | None:
 def workflow_file_paths(directory: Path) -> list[Path]:
     """Return workflow definition paths under directory in loader order."""
     directory = Path(directory)
+    if not directory.is_dir():
+        return []
     top_level = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
     nested: list[Path] = []
     for child in sorted(directory.iterdir()):
