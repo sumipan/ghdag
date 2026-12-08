@@ -28,7 +28,7 @@ def test_workflow_config_transitions_default_none():
 
 
 def test_state_machine_uses_canonical_loader_entrypoint() -> None:
-    """Refs sumipan/ghdag#7545 — label transitions use load_workflow_file (see test_forge_integration)."""
+    """Refs sumipan/ghdag#7545 — main() CLI wiring is covered end to end in test_forge_integration."""
     assert not hasattr(state_machine, "_load_workflow_config")
 
 
