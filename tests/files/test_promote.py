@@ -61,19 +61,23 @@ class TestMdPromoteErrors:
         with pytest.raises(PathTraversalError):
             md_promote("result/r1.md", "../../../etc/passwd", repo_root=repo_root)
 
-    def test_p12_audit_write_failure_does_not_raise(self, repo_root: Path) -> None:
+    def test_p12_audit_write_failure_does_not_raise(
+        self, repo_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """P12: promote still succeeds when audit write fails"""
-        from unittest.mock import patch
-
         from ghdag.files.promote import md_promote
 
         write_file(repo_root / "result" / "r1.md", "content\n")
         write_file(repo_root / "notes" / "summary.md", "# Summary\n")
+        audit_dir = repo_root / "audit_dir"
+        audit_dir.mkdir()
+        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(audit_dir))
 
-        with patch("ghdag.files.promote._write_promote_audit", side_effect=OSError("disk full")):
-            result = md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
+        result = md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
 
         assert result.status == PromoteStatus.PROMOTED
+        assert "failed to write audit log" in capsys.readouterr().err
+        assert "content" in (repo_root / "notes" / "summary.md").read_text(encoding="utf-8")
 
 
 class TestDagHooksIntegration:
@@ -82,7 +86,9 @@ class TestDagHooksIntegration:
         from ghdag.dag.hooks import DagHooks
         assert hasattr(DagHooks, "check_promote_target")
 
-    def test_d3_engine_calls_md_promote_when_hook_returns_target(self, repo_root: Path) -> None:
+    def test_d3_engine_calls_md_promote_when_hook_returns_target(
+        self, repo_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """D3: when the hook returns target_path, the engine calls md_promote"""
         import io
         import subprocess
@@ -125,9 +131,8 @@ class TestDagHooksIntegration:
         )
         engine._launcher._running["t1"] = rt
 
-        with patch("ghdag.dag.completion_apply.state_mark_done"), patch(
-            "ghdag.files.promote._write_promote_audit"
-        ):
+        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(repo_root / "audit.jsonl"))
+        with patch("ghdag.dag.completion_apply.state_mark_done"):
             engine._launcher.check_completions()
 
         assert "promoted content" in target_file.read_text(encoding="utf-8")

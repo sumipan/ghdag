@@ -111,7 +111,10 @@ def test_repair_relaunch_is_owned_by_task_launcher(tmp_path: Path) -> None:
 
     with (
         patch("ghdag.dag.task_launcher.apply_completion", side_effect=fake_apply),
-        patch.object(launcher, "_relaunch_running_task", return_value=False),
+        patch(
+            "ghdag.dag._process_host.subprocess.Popen",
+            side_effect=OSError("spawn failed"),
+        ),
     ):
         launcher.check_completions()
 
@@ -150,9 +153,14 @@ def test_repair_relaunch_success_applies_once_without_fallback(tmp_path: Path) -
         apply_calls.append(decision)
         return relaunch
 
+    real_popen = subprocess.Popen
+
+    def fake_popen(*args, **kwargs):
+        return real_popen(["true"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
     with (
         patch("ghdag.dag.task_launcher.apply_completion", side_effect=fake_apply),
-        patch.object(launcher, "_relaunch_running_task", return_value=True),
+        patch("ghdag.dag._process_host.subprocess.Popen", new=fake_popen),
     ):
         launcher.check_completions()
 
@@ -160,6 +168,8 @@ def test_repair_relaunch_success_applies_once_without_fallback(tmp_path: Path) -
     done = tmp_path / "jobs" / "done" / uuid
     assert not done.exists()
     launcher._hooks.on_task_failure.assert_not_called()
+    assert launcher.is_running(uuid)
+    launcher._running[uuid].proc.wait()
 
 
 def test_claude_supports_repair_resume() -> None:
