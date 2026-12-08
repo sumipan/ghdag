@@ -8,12 +8,146 @@ import re
 import shlex
 import signal
 import subprocess
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.dag._nodes import NodeSpec
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class NodeInputs:
+    files: tuple[tuple[Path, str], ...]
+    command: str
+
+
+class NodeInputError(ValueError):
+    def __init__(self, path: str, reason: str) -> None:
+        self.path = path
+        self.reason = reason
+        super().__init__(reason)
+
+
+def _normalize_rel(path_str: str, base_dir: str) -> tuple[Path, str]:
+    base_real = os.path.realpath(base_dir)
+    file_real = os.path.realpath(path_str)
+    rel = os.path.relpath(file_real, base_real)
+    if rel.startswith("..") or os.path.isabs(rel):
+        raise NodeInputError(path_str, "path outside base directory")
+    if "\n" in rel or "\0" in rel:
+        raise NodeInputError(path_str, "invalid relative path")
+    return Path(file_real), rel
+
+
+def _read_non_empty(path: Path) -> None:
+    if not path.is_file():
+        raise NodeInputError(str(path), "file not found")
+    data = path.read_bytes()
+    if not data:
+        raise NodeInputError(str(path), "file is empty")
+    if b"\0" in data:
+        raise NodeInputError(str(path), "file contains NUL")
+
+
+def plan_node_inputs(
+    command: str,
+    engine: str | None,
+    dep_result_paths: Sequence[str],
+    base_dir: str,
+) -> NodeInputs:
+    """Plan files to push to a node and the rewritten launch command."""
+    by_rel: dict[str, Path] = {}
+    command_out = command
+
+    for dep_path in dep_result_paths:
+        if not dep_path:
+            continue
+        candidate = Path(dep_path)
+        if not candidate.is_file():
+            continue
+        data = candidate.read_bytes()
+        if not data:
+            continue
+        if b"\0" in data:
+            raise NodeInputError(dep_path, "file contains NUL")
+        resolved, rel = _normalize_rel(dep_path, base_dir)
+        by_rel[rel] = resolved
+
+    spec = ENGINE_SPECS.get(engine) if engine else None
+    if spec is not None and spec.input_mode == InputMode.ARGV:
+        parts = shlex.split(command)
+        if parts:
+            order_path = parts[-1]
+            resolved, rel = _normalize_rel(order_path, base_dir)
+            _read_non_empty(resolved)
+            by_rel[rel] = resolved
+            parts[-1] = shlex.quote(rel)
+            command_out = shlex.join(parts)
+
+    files = tuple((by_rel[rel], rel) for rel in sorted(by_rel))
+    return NodeInputs(files=files, command=command_out)
+
+
+def build_push_receiver_script() -> str:
+    """Return bash that reads framed files from stdin onto the node workdir."""
+    return (
+        'cd -- "$1" || exit 125; '
+        "export LC_ALL=C; "
+        "while IFS= read -r p; do "
+        '[ -z "$p" ] && break; '
+        'case "$p" in /*|*..*) exit 1;; esac; '
+        'IFS= read -r n || exit 1; '
+        'd="${p%/*}"; '
+        'if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi; '
+        'IFS= read -r -N "$n" c || exit 1; '
+        'printf "%s" "$c" > "$p" || exit 1; '
+        "done"
+    )
+
+
+def build_push_argv(node: NodeSpec) -> list[str]:
+    """Build argv for ``ssh`` to run the push receiver on *node*."""
+    wrapper = build_push_receiver_script()
+    remote_parts = [
+        "bash",
+        "-c",
+        shlex.quote(wrapper),
+        "ghdag-push",
+        shlex.quote(node.workdir),
+    ]
+    remote = " ".join(remote_parts)
+    return ["ssh", "-o", "BatchMode=yes", node.ssh, remote]
+
+
+def build_release_argv(node: NodeSpec, rels: Sequence[str]) -> list[str]:
+    """Build argv for ``ssh`` to remove pushed files from *node*."""
+    if not rels:
+        return []
+    quoted = " ".join(shlex.quote(rel) for rel in rels)
+    remote = f"cd -- {shlex.quote(node.workdir)} && rm -f -- {quoted}"
+    return [
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=5",
+        node.ssh,
+        remote,
+    ]
+
+
+def _encode_push_payload(files: Sequence[tuple[Path, str]]) -> bytes:
+    chunks: list[bytes] = []
+    for path, rel in files:
+        data = path.read_bytes()
+        header = f"{rel}\n{len(data)}\n".encode()
+        chunks.append(header)
+        chunks.append(data)
+    return b"".join(chunks)
 
 _STDIN_REDIR_RE = re.compile(r"(?<!<)<\s+(\S+)")
 
@@ -187,6 +321,8 @@ class SshProcessHost:
         self._node = node
         self._local = LocalProcessHost()
         self._pid_to_uuid: dict[int, str] = {}
+        self._uuid_to_rels: dict[str, frozenset[str]] = {}
+        self._rel_refcount: dict[str, int] = {}
 
     @property
     def node(self) -> NodeSpec:
@@ -226,6 +362,89 @@ class SshProcessHost:
         if isinstance(proc.pid, int):
             self._pid_to_uuid[proc.pid] = uuid
         return proc
+
+    def push_inputs(
+        self,
+        uuid: str,
+        files: Sequence[tuple[Path, str]],
+    ) -> str | None:
+        """Push *files* to the node; return an error reason on failure."""
+        if not files:
+            return None
+        argv = build_push_argv(self._node)
+        payload = _encode_push_payload(files)
+        try:
+            completed = subprocess.run(
+                argv,
+                input=payload,
+                timeout=60,
+                capture_output=True,
+                env=dict(os.environ),
+            )
+        except subprocess.TimeoutExpired:
+            path = str(files[0][0])
+            return (
+                f"cannot deliver {path} to node {self._node.name}: "
+                "ssh timed out after 60s"
+            )
+        except OSError as exc:
+            path = str(files[0][0])
+            return (
+                f"cannot deliver {path} to node {self._node.name}: {exc}"
+            )
+        if completed.returncode != 0:
+            path = str(files[0][0])
+            return (
+                f"cannot deliver {path} to node {self._node.name}: "
+                f"ssh exited {completed.returncode}"
+            )
+        rels = frozenset(rel for _path, rel in files)
+        self._uuid_to_rels[uuid] = rels
+        for rel in rels:
+            self._rel_refcount[rel] = self._rel_refcount.get(rel, 0) + 1
+        return None
+
+    def release_inputs(self, uuid: str) -> None:
+        """Remove node files pushed for *uuid* that no other task still holds."""
+        rels = self._uuid_to_rels.pop(uuid, frozenset())
+        if not rels:
+            return
+        to_remove: list[str] = []
+        for rel in rels:
+            count = self._rel_refcount.get(rel, 0) - 1
+            if count <= 0:
+                self._rel_refcount.pop(rel, None)
+                to_remove.append(rel)
+            else:
+                self._rel_refcount[rel] = count
+        if not to_remove:
+            return
+        argv = build_release_argv(self._node, to_remove)
+        if not argv:
+            return
+        try:
+            completed = subprocess.run(
+                argv,
+                timeout=10,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                env=dict(os.environ),
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            logger.warning(
+                "release_inputs failed for task %s on node %s",
+                uuid,
+                self._node.name,
+                exc_info=True,
+            )
+            return
+        if completed.returncode != 0:
+            logger.warning(
+                "release_inputs non-zero exit for task %s on node %s (rc=%s)",
+                uuid,
+                self._node.name,
+                completed.returncode,
+            )
 
     def signal_remote(self, uuid: str, sig: signal.Signals) -> bool:
         """Signal the remote process group for *uuid*."""
