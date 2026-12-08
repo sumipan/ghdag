@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,7 +22,11 @@ from ghdag.core.models.workflow import (
     TriggerConfig,
     WorkflowConfig,
 )
-from ghdag.workflow.dispatcher import ContextHookError
+from ghdag.core.ports.forge import ForgePort
+from ghdag.pipeline.order import TemplateOrderBuilder
+from ghdag.pipeline.task_queue import TaskQueue
+from ghdag.workflow.dispatcher import ContextHookError, WorkflowDispatcher
+from ghdag.workflow.loader import load_workflows
 
 
 class TestTC9ContextHook:
@@ -40,8 +45,8 @@ class TestTC9ContextHook:
         dispatcher, _, pipeline_state, order_builder = _make_dispatcher(workflow)
         hook_calls: list[tuple[str, int]] = []
 
-        def fake_hook(cmd, issue_number):
-            hook_calls.append((cmd, issue_number))
+        def fake_hook(cmd, issue_number, *, workflow_dir=None):
+            hook_calls.append((cmd, issue_number, workflow_dir))
             return {
                 "pipeline_id": "test-123",
                 "worktree_path": "/tmp/wt",
@@ -53,7 +58,7 @@ class TestTC9ContextHook:
         trigger = workflow.triggers[0]
         dispatcher.dispatch(issue, workflow, handler, trigger=trigger, trigger_rank=0)
 
-        assert hook_calls == [("echo hook", 10)]
+        assert hook_calls == [("echo hook", 10, None)]
         ctx = order_builder.contexts[-1]
         assert ctx["pipeline_id"] == "test-123"
         assert ctx["worktree_path"] == "/tmp/wt"
@@ -143,3 +148,88 @@ class TestTC9ContextHook:
         assert not submit_calls
         assert not github_client.updated_labels
         assert order_builder.build_calls == 0
+
+
+def _write_hook_workflow(wf_dir: Path, *, hook_cmd: str, order_body: str) -> str:
+    import json
+
+    tdir = wf_dir / "templates"
+    tdir.mkdir(parents=True)
+    (tdir / "step.md").write_text(order_body, encoding="utf-8")
+    yaml_content = f"""\
+name: wf-hook
+template_dir: templates
+triggers:
+  - label: "wf:ready"
+    handler: run
+handlers:
+  run:
+    context_hook: {json.dumps(hook_cmd)}
+    steps:
+      - template: step
+        model: bash
+        engine: shell
+"""
+    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    return str(tdir.resolve())
+
+
+def _dispatch_hook_workflow(tmp_path: Path) -> str:
+    workflow = load_workflows(tmp_path)[0]
+    queue = tmp_path / "queue"
+    queue.mkdir()
+    task_queue = TaskQueue(
+        state_dir=tmp_path / ".pipeline-state",
+        exec_jsonl_path=queue / "exec.jsonl",
+        order_builder=TemplateOrderBuilder(tmp_path / "templates"),
+        queue_dir=str(queue),
+    )
+    github = MagicMock(spec=ForgePort)
+    dispatcher = WorkflowDispatcher(
+        workflows=[workflow],
+        github_client=github,
+        task_queue=task_queue,
+        queue_dir=str(queue),
+    )
+    issue = {
+        "number": 11,
+        "title": "t",
+        "body": "",
+        "labels": [{"name": "wf:ready"}],
+        "url": "https://example/issues/11",
+    }
+    dispatcher.dispatch(
+        issue,
+        workflow,
+        workflow.handlers["run"],
+        trigger=workflow.triggers[0],
+        trigger_rank=0,
+    )
+    order_files = list(queue.glob("*-shell-order-*.md"))
+    assert len(order_files) == 1
+    return order_files[0].read_text(encoding="utf-8")
+
+
+def test_context_hook_sees_ghdag_workflow_dir(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9063 AC3."""
+    expected_dir = _write_hook_workflow(
+        tmp_path,
+        hook_cmd=(
+            "python3 -c "
+            "'import json, os; print(json.dumps({\"seen\": os.environ[\"GHDAG_WORKFLOW_DIR\"]}))'"
+        ),
+        order_body="SEEN=${seen}\n",
+    )
+    order_text = _dispatch_hook_workflow(tmp_path)
+    assert order_text == f"SEEN={expected_dir}\n"
+
+
+def test_context_hook_output_does_not_override_workflow_dir(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9063 AC4."""
+    expected_dir = _write_hook_workflow(
+        tmp_path,
+        hook_cmd='python3 -c "import json; print(json.dumps({\'workflow_dir\': \'/elsewhere\'}))"',
+        order_body="WF_DIR=${workflow_dir}\n",
+    )
+    order_text = _dispatch_hook_workflow(tmp_path)
+    assert order_text == f"WF_DIR={expected_dir}\n"

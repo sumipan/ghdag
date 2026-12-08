@@ -200,6 +200,11 @@ def _build_task_env(
     if previous_attempt is not None:
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt
     env, denied_count = _apply_task_env_policy(env, task)
+    workflow_dir = task.annotations.get("workflow_dir")
+    if isinstance(workflow_dir, str):
+        env["GHDAG_WORKFLOW_DIR"] = workflow_dir
+    else:
+        env.pop("GHDAG_WORKFLOW_DIR", None)
     env["GHDAG_TASK_UUID"] = uuid
     env["GHDAG_RESULT_PATH"] = task.result_path or ""
     if previous_attempt is not None:

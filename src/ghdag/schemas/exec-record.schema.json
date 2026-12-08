@@ -68,6 +68,10 @@
           "enum": ["true"],
           "description": "Marks the task as exclusive (runner holds other launches)."
         },
+        "workflow_dir": {
+          "type": "string",
+          "description": "Absolute workflow template directory from dispatch."
+        },
         "route": {
           "type": "array",
           "description": "Per-candidate launch commands when the workflow step defined route.",
