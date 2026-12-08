@@ -5,6 +5,10 @@ from __future__ import annotations
 import io
 import json
 import logging
+import os
+import shlex
+import stat
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -31,7 +35,93 @@ def _nodes_yaml(tmp_path: Path, *, max_parallel: int = 1) -> Path:
     return path
 
 
-def _make_launcher(tmp_path: Path, *, nodes_path: Path | None = None) -> TaskLauncher:
+def _install_fake_ssh(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_push: bool = False,
+) -> Path:
+    log_path = tmp_path / "ssh-log.txt"
+    log_path.touch()
+    ssh_bin = tmp_path / "ssh"
+    fail_flag = "1" if fail_push else "0"
+    ssh_bin.write_text(
+        f"""#!/usr/bin/env bash
+LOG={shlex.quote(str(log_path))}
+echo "CALL $*" >> "$LOG"
+if [[ "$*" == *ghdag-push* ]]; then
+  if [[ "{fail_flag}" == "1" ]]; then
+    exit 1
+  fi
+  workdir=$(printf '%s\\n' "${{@: -1}}" | awk '{{print $NF}}')
+  cd "$workdir" || exit 1
+  while IFS= read -r p; do
+    [ -z "$p" ] && break
+    case "$p" in /*|*..*) exit 1;; esac
+    IFS= read -r n || exit 1
+    d="${{p%/*}}"
+    if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi
+    dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1
+  done
+  exit 0
+fi
+last="${{@: -1}}"
+exec /bin/bash -c "$last"
+""",
+        encoding="utf-8",
+    )
+    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv(
+        "PATH",
+        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+    return log_path
+
+
+def _node_dirs(tmp_path: Path) -> tuple[Path, Path]:
+    ctrl = tmp_path / "ctrl"
+    node = tmp_path / "node"
+    ctrl.mkdir()
+    node.mkdir()
+    return ctrl, node
+
+
+def _nodes_yaml_for_workdir(tmp_path: Path, node_workdir: Path, **kwargs) -> Path:
+    max_parallel = kwargs.get("max_parallel", 1)
+    path = tmp_path / "nodes.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [linux]\n"
+        "    ssh: build-1\n"
+        f"    workdir: {node_workdir}\n"
+        f"    max_parallel: {max_parallel}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def _wait_launcher_idle(launcher: TaskLauncher, uuid: str) -> None:
+    for _ in range(300):
+        launcher.check_completions()
+        if uuid not in launcher._running:
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"task {uuid} did not finish")
+
+
+def _ssh_call_count(log_path: Path) -> int:
+    if not log_path.is_file():
+        return 0
+    return sum(1 for line in log_path.read_text(encoding="utf-8").splitlines() if line)
+
+
+def _make_launcher(
+    tmp_path: Path,
+    *,
+    nodes_path: Path | None = None,
+    cwd: Path | None = None,
+) -> TaskLauncher:
     done = tmp_path / "jobs" / "done"
     done.mkdir(parents=True)
     (tmp_path / "jobs" / "running").mkdir(parents=True)
@@ -39,10 +129,14 @@ def _make_launcher(tmp_path: Path, *, nodes_path: Path | None = None) -> TaskLau
         exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
         exec_done_dir=done,
         nodes_path=nodes_path,
+        cwd=cwd,
     )
+    hooks = MagicMock()
+    hooks.check_rejected.return_value = False
+    hooks.check_pipeline_status.return_value = None
     return TaskLauncher(
         config,
-        MagicMock(),
+        hooks,
         CircuitBreakerPolicy(float("inf"), 2**31),
         MagicMock(),
         lambda _: None,
@@ -185,3 +279,120 @@ def test_adopt_unknown_node_stops_local_group_with_warning(
         launcher.adopt_orphans(tasks)
     mock_term.assert_called_once_with(77)
     assert any("unknown node" in r.message and "vanished-node" in r.message for r in caplog.records)
+
+
+def test_node_task_receives_dep_result_at_same_relpath(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — dependency result files are pushed before launch."""
+    _install_fake_ssh(tmp_path, monkeypatch)
+    ctrl, node = _node_dirs(tmp_path)
+    dep_file = ctrl / "queue" / "a-result.md"
+    dep_file.parent.mkdir(parents=True)
+    dep_file.write_text("dep-payload\n", encoding="utf-8")
+    b_result = ctrl / "queue" / "b-result.md"
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    dep_task = Task(
+        uuid="a",
+        command=":",
+        result_path=str(dep_file),
+    )
+    task_b = Task(
+        uuid="b",
+        command="cat queue/a-result.md",
+        result_path=str(b_result),
+        annotations={"node_label": "linux"},
+    )
+    assert launcher.launch("b", task_b, deps=[dep_task]) is True
+    _wait_launcher_idle(launcher, "b")
+    assert b_result.read_text(encoding="utf-8") == "dep-payload\n"
+
+
+def test_node_shell_task_runs_delivered_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — ARGV shell orders are pushed and rewritten at launch."""
+    _install_fake_ssh(tmp_path, monkeypatch)
+    ctrl, node = _node_dirs(tmp_path)
+    order_path = ctrl / "queue" / "b-order.md"
+    order_path.parent.mkdir(parents=True)
+    order_path.write_text("echo delivered\n", encoding="utf-8")
+    command = f"bash -o pipefail {order_path}"
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    b_result = ctrl / "queue" / "b-result.md"
+    task = Task(
+        uuid="b",
+        engine="shell",
+        command=command,
+        result_path=str(b_result),
+        annotations={"node_label": "linux"},
+    )
+    command_before = task.command
+    assert launcher.launch("b", task, deps=[]) is True
+    assert (node / "queue" / "b-order.md").is_file()
+    _wait_launcher_idle(launcher, "b")
+    assert task.command == command_before
+    assert b_result.read_text(encoding="utf-8") == "delivered\n"
+
+
+def test_no_push_without_inputs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — push ssh runs only when inputs exist."""
+    ssh_log = _install_fake_ssh(tmp_path, monkeypatch)
+    ctrl, node = _node_dirs(tmp_path)
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    node_task = Task(
+        uuid="remote-1",
+        command="echo hi",
+        annotations={"node_label": "linux"},
+    )
+    assert launcher.launch("remote-1", node_task) is True
+    _wait_launcher_idle(launcher, "remote-1")
+    assert _ssh_call_count(ssh_log) == 1
+
+    ssh_log.write_text("", encoding="utf-8")
+    local_root = tmp_path / "local-only"
+    local_root.mkdir()
+    local_launcher = _make_launcher(local_root)
+    local_task = Task(uuid="local-1", command="echo hi")
+    assert local_launcher.launch("local-1", local_task) is True
+    _wait_launcher_idle(local_launcher, "local-1")
+    assert _ssh_call_count(ssh_log) == 0
+
+
+def test_push_failure_fails_task_without_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9179 — failed push skips task launch and reports failure."""
+    ssh_log = _install_fake_ssh(tmp_path, monkeypatch, fail_push=True)
+    ctrl, node = _node_dirs(tmp_path)
+    dep_file = ctrl / "queue" / "a-result.md"
+    dep_file.parent.mkdir(parents=True)
+    dep_file.write_text("payload\n", encoding="utf-8")
+    result_path = ctrl / "queue" / "b-result.md"
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    dep_task = Task(uuid="a", command=":", result_path=str(dep_file))
+    task_b = Task(
+        uuid="b",
+        command="cat queue/a-result.md",
+        result_path=str(result_path),
+        annotations={"node_label": "linux"},
+    )
+    hooks = launcher._hooks
+    assert launcher.launch("b", task_b, deps=[dep_task]) is False
+    assert _ssh_call_count(ssh_log) == 1
+    assert read_done_content(tmp_path / "jobs" / "done", "b") == DONE_UNKNOWN_FAILURE
+    body = result_path.read_text(encoding="utf-8")
+    assert body.startswith("ghdag: cannot deliver")
+    assert "a-result.md" in body
+    assert "build-1" in body
+    hooks.on_task_failure.assert_called_once()
