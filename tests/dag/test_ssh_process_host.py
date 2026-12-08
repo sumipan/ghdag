@@ -50,7 +50,7 @@ def test_build_remote_signal_argv() -> None:
     assert "kill -TERM" in remote
 
 
-def test_signal_remote_closes_ssh_stdin(
+def test_signal_remote_does_not_inherit_stdin(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -58,10 +58,8 @@ def test_signal_remote_closes_ssh_stdin(
     ssh_script = tmp_path / "ssh"
     ssh_script.write_text(
         """#!/bin/sh
-if read -r -n 1 _ 2>/dev/null; then
-  exit 1
-fi
-exit 0
+data=$(head -c 1)
+[ -z "$data" ]
 """,
         encoding="utf-8",
     )
