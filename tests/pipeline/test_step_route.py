@@ -82,6 +82,29 @@ def test_exec_record_has_route_commands(tmp_path, monkeypatch: pytest.MonkeyPatc
         assert entry["engine"] == spec.name
 
 
+def test_route_step_keeps_node_label(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs sumipan/ghdag#9178 AC3."""
+    api = _make_queue(tmp_path, monkeypatch)
+    steps = [
+        StepConfig(
+            id="search",
+            template="search",
+            permission="web_research",
+            node_label="gpu",
+            route=[
+                ("claude", "claude-sonnet-4-6"),
+                ("cursor", "gemini-3.8-flash-high"),
+            ],
+        ),
+    ]
+    record = json.loads(api.enqueue(steps, {}, audit_context=_TEST_AUDIT)[0])
+    annotations = record["annotations"]
+    assert len(annotations["route"]) == 2
+    assert annotations["node_label"] == "gpu"
+
+
 def test_single_engine_record_has_no_route(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Refs sumipan/ghdag#8361 AC7."""
     api = _make_queue(tmp_path, monkeypatch)

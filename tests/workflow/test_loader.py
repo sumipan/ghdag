@@ -421,6 +421,42 @@ handlers:
         assert err.hint is not None and "existing" in err.hint
 
 
+@pytest.mark.parametrize(
+    "node_label_yaml",
+    [
+        '""',
+        '"  "',
+        "3",
+        "[gpu]",
+        '"${node"',
+    ],
+    ids=["empty", "whitespace", "integer", "list", "unclosed_placeholder"],
+)
+def test_node_label_invalid_raises_with_code_and_hint(
+    tmp_path, node_label_yaml: str
+) -> None:
+    """Refs sumipan/ghdag#9178 AC2."""
+    yaml_content = f"""\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        model: claude-sonnet-4-6
+        node_label: {node_label_yaml}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    err = exc_info.value
+    assert err.code == "STEP_NODE_LABEL_INVALID"
+    assert err.hint
+
+
 def test_step_route_loaded(tmp_path):
     """Refs sumipan/ghdag#8361 AC1 — route step exposes primary engine/model from head candidate."""
     yaml_content = """\
