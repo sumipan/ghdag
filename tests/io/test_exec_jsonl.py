@@ -25,3 +25,38 @@ def test_parse_idempotency_key_rejects_malformed():
 
     for bad in ("garbage", "wf:h:x", "wf::3", "wf:h:3:2:9"):
         assert parse_idempotency_key(bad) is None
+
+
+def test_parse_with_skipped_reports_lineno_and_code():
+    """Refs #9152 AC1."""
+    from ghdag.io.exec_jsonl import parse_with_skipped
+
+    text = (
+        '{"uuid": "u1", "command": "echo ok", "depends": []}\n'
+        "not json\n"
+        '{"command": "echo"}\n'
+        '{"uuid": "u2"}\n'
+    )
+    tasks, skipped = parse_with_skipped(text)
+
+    assert [t.uuid for t in tasks] == ["u1"]
+    assert [(s.lineno, s.code) for s in skipped] == [
+        (2, "EXEC_LINE_INVALID_JSON"),
+        (3, "EXEC_LINE_MISSING_UUID"),
+        (4, "EXEC_LINE_MISSING_COMMAND"),
+    ]
+
+
+def test_parse_skips_non_object_json_line():
+    """Refs #9152 AC2."""
+    from ghdag.io.exec_jsonl import parse, parse_with_skipped
+
+    text = (
+        "5\n"
+        '{"uuid": "u1", "command": "echo ok", "depends": []}\n'
+    )
+    tasks = parse(text)
+    assert [t.uuid for t in tasks] == ["u1"]
+
+    _tasks, skipped = parse_with_skipped(text)
+    assert [(s.lineno, s.code) for s in skipped] == [(1, "EXEC_LINE_NOT_OBJECT")]
