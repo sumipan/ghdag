@@ -7,7 +7,9 @@ from unittest.mock import MagicMock
 
 from ghdag_dag_conftest_helpers import (
     FakeClock,
+    MemoryHooks,
     _make_config,
+    _make_jsonl_config,
     _read_done_status,
     _run_engine_with_timeout,
 )
@@ -190,6 +192,118 @@ def test_fake_clock_advances_without_wallclock_wait() -> None:
     assert clock.time() == 104.0
     assert clock.monotonic() == 104.0
     assert clock.sleeps == [2.5]
+
+
+def _skipped_audit_records(audit_path: Path) -> list[dict]:
+    if not audit_path.exists():
+        return []
+    records: list[dict] = []
+    for line in audit_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        if rec.get("event_type") == "exec_line_skipped":
+            records.append(rec)
+    return records
+
+
+def _write_exec_with_bad_line(exec_path: Path) -> None:
+    exec_path.write_text(
+        json.dumps({"uuid": "uuid-a", "command": "echo ok", "depends": []})
+        + "\nnot json\n",
+        encoding="utf-8",
+    )
+
+
+def _run_engine_until_tasks_done(
+    engine: DagEngine,
+    hooks: MemoryHooks,
+    uuids: list[str],
+) -> None:
+    """Run engine until listed uuids are done (exec.jsonl may contain non-JSON lines)."""
+    state_changed = threading.Condition()
+    check_completions = engine._launcher.check_completions
+
+    def check_completions_and_notify() -> None:
+        try:
+            check_completions()
+        finally:
+            with state_changed:
+                state_changed.notify_all()
+
+    def run_and_notify() -> None:
+        try:
+            engine.run()
+        finally:
+            with state_changed:
+                state_changed.notify_all()
+
+    def all_done() -> bool:
+        if engine._launcher.running_count > 0:
+            return False
+        return all(is_done(engine._config.exec_done_dir, u) for u in uuids)
+
+    engine._launcher.check_completions = check_completions_and_notify
+    t = threading.Thread(target=run_and_notify, daemon=True)
+    t.start()
+    with state_changed:
+        state_changed.wait_for(lambda: not t.is_alive() or all_done())
+    engine._shutdown = True
+    t.join()
+
+
+def test_unreadable_exec_line_is_audited_and_others_run(tmp_path) -> None:
+    """Refs #9152 AC4."""
+    audit_path = tmp_path / "audit.jsonl"
+    config = _make_jsonl_config(
+        tmp_path,
+        [{"uuid": "uuid-a", "command": "echo ok", "depends": []}],
+        audit_path=audit_path,
+    )
+    exec_path = Path(config.exec_jsonl_path)
+    _write_exec_with_bad_line(exec_path)
+
+    hooks = MemoryHooks()
+    engine = DagEngine(config, hooks)
+    _run_engine_until_tasks_done(engine, hooks, ["uuid-a"])
+
+    skipped = _skipped_audit_records(audit_path)
+    assert len(skipped) == 1
+    assert skipped[0]["line"] == 2
+    assert skipped[0]["code"] == "EXEC_LINE_INVALID_JSON"
+
+
+def test_reread_does_not_duplicate_exec_line_skipped(tmp_path) -> None:
+    """Refs #9152 AC5."""
+    audit_path = tmp_path / "audit.jsonl"
+    config = _make_jsonl_config(
+        tmp_path,
+        [{"uuid": "uuid-a", "command": "echo ok", "depends": []}],
+        audit_path=audit_path,
+    )
+    exec_path = Path(config.exec_jsonl_path)
+    _write_exec_with_bad_line(exec_path)
+
+    appended = {"done": False}
+
+    def append_on_first_start(_uuid, _task) -> None:
+        if appended["done"]:
+            return
+        appended["done"] = True
+        with open(exec_path, "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    {"uuid": "uuid-b", "command": "echo more", "depends": []}
+                )
+                + "\n"
+            )
+
+    hooks = MemoryHooks()
+    hooks._on_task_start_extra = append_on_first_start
+    engine = DagEngine(config, hooks)
+    _run_engine_until_tasks_done(engine, hooks, ["uuid-a", "uuid-b"])
+
+    assert len(_skipped_audit_records(audit_path)) == 1
 
 
 def test_audit_hooks_none_uses_machine_timezone(tmp_path, monkeypatch) -> None:
