@@ -5,6 +5,8 @@ Updated for #3070: poll uses list_all_issues batch fetch + local label filter.
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -17,21 +19,26 @@ from ghdag.core.models.workflow import (
     WorkflowConfig,
 )
 from ghdag.core.ports.forge import ForgePort
+from ghdag.forge.local import LocalForge
 from ghdag.github_client import GitHubClient
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.dispatcher import WorkflowDispatcher
 from ghdag.workflow.loader import _parse
 
 
-def _make_issue(number: int, labels: list[str], *, state: str = "open") -> dict:
-    return {
-        "number": number,
-        "title": f"Issue {number}",
-        "body": "body",
-        "state": state,
-        "labels": [{"name": lb} for lb in labels],
-        "url": f"https://github.com/owner/repo/issues/{number}",
-    }
+def _local_forge(tmp_path: Path) -> LocalForge:
+    root = tmp_path / "forge"
+    root.mkdir()
+    subprocess.run(
+        "git init && git config user.email disp@test && git config user.name disp "
+        "&& printf init > README && git add README && git commit -m init && git branch -M main",
+        cwd=root,
+        shell=True,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return LocalForge(root, repo="local/test")
 
 
 def _make_workflow(
@@ -62,11 +69,7 @@ def _make_workflow(
     )
 
 
-def _make_dispatcher(workflow: WorkflowConfig):
-    github_client = MagicMock(spec=ForgePort)
-    github_client.list_all_issues.return_value = []
-    github_client.get_last_rate_limit.return_value = None
-    github_client.get_issue_comments.return_value = []
+def _make_dispatcher(workflow: WorkflowConfig, forge: LocalForge, tmp_path: Path):
     order_builder = MagicMock()
     order_builder.build_order.return_value = "order content"
     task_queue = MagicMock(spec=TaskQueue)
@@ -74,78 +77,74 @@ def _make_dispatcher(workflow: WorkflowConfig):
     task_queue.get_generation.return_value = 0
     task_queue.order_builder_for.return_value = order_builder
     task_queue.enqueue.return_value = ['{"uuid": "u"}']
+    queue_dir = tmp_path / "queue"
+    queue_dir.mkdir(parents=True, exist_ok=True)
     dispatcher = WorkflowDispatcher(
         workflows=[workflow],
-        github_client=github_client,
+        github_client=forge,
         task_queue=task_queue,
-        queue_dir="queue",
+        queue_dir=str(queue_dir),
     )
     dispatcher._write_design_md = MagicMock()
-    return dispatcher, github_client, task_queue
+    return dispatcher, forge, task_queue
 
 
-def _fake_list_all(open_issues=None, closed_issues=None):
-    open_issues = open_issues or []
-    closed_issues = closed_issues or []
-
-    def _impl(state: str = "open"):
-        if state == "closed":
-            return list(closed_issues)
-        return list(open_issues)
-
-    return _impl
+def _comment_bodies(forge: LocalForge, issue_number: int) -> list[str]:
+    return [c["body"] for c in forge.get_issue_comments(issue_number)]
 
 
 class TestReopenAction:
-    def test_closed_nonterminal_issue_is_reopened(self):
+    def test_closed_nonterminal_issue_is_reopened(self, tmp_path: Path):
         config = NonterminalClosedConfig(
             action="reopen",
             terminal_labels=["host:merge-done", "host:rejected"],
         )
         workflow = _make_workflow(nonterminal_closed=config)
-        dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(42, ["host:develop-done"], state="closed")
-        github_client.list_all_issues.side_effect = _fake_list_all(
-            closed_issues=[issue],
+        forge = _local_forge(tmp_path)
+        issue_no = forge.issue_create(
+            title="closed develop",
+            body="body",
+            labels=["host:develop-done"],
         )
+        forge.issue_close(issue_no)
 
+        dispatcher, forge, _ = _make_dispatcher(workflow, forge, tmp_path)
         results = dispatcher.poll_once()
 
-        github_client.reopen_issue.assert_called_once_with(42)
-        github_client.issue_comment.assert_called_once()
-        assert "<!-- ghdag:nonterminal_closed:reopen:42 -->" in github_client.issue_comment.call_args[0][1]
+        assert forge.issue_get(issue_no, fields=["state"])["state"].lower() == "open"
+        marker = f"<!-- ghdag:nonterminal_closed:reopen:{issue_no} -->"
+        assert any(marker in body for body in _comment_bodies(forge, issue_no))
         assert results == []
 
 
 class TestIdempotency:
-    def test_marker_prevents_duplicate_reopen(self):
+    def test_marker_prevents_duplicate_reopen(self, tmp_path: Path):
         config = NonterminalClosedConfig(
             action="reopen",
             terminal_labels=["host:merge-done"],
         )
         workflow = _make_workflow(nonterminal_closed=config)
-        dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(55, ["host:develop-done"], state="closed")
-        github_client.list_all_issues.side_effect = _fake_list_all(closed_issues=[issue])
-        github_client.get_issue_comments.return_value = [
-            {
-                "author": "bot",
-                "created_at": "2026-01-01T00:00:00Z",
-                "body": "<!-- ghdag:nonterminal_closed:reopen:55 -->",
-            }
-        ]
+        forge = _local_forge(tmp_path)
+        issue_no = forge.issue_create(
+            title="closed develop",
+            body="body",
+            labels=["host:develop-done"],
+        )
+        forge.issue_close(issue_no)
+        forge.issue_comment(
+            issue_no,
+            f"<!-- ghdag:nonterminal_closed:reopen:{issue_no} -->",
+        )
 
-        reopen_calls: list[int] = []
-        github_client.reopen_issue = lambda number: reopen_calls.append(number)  # type: ignore[method-assign]
-
+        dispatcher, forge, _ = _make_dispatcher(workflow, forge, tmp_path)
         dispatcher.poll_once()
         dispatcher.poll_once()
 
-        assert reopen_calls == []
+        assert forge.issue_get(issue_no, fields=["state"])["state"].lower() == "closed"
 
 
 class TestTriggerAction:
-    def test_trigger_action_dispatches_handler_while_issue_stays_closed(self):
+    def test_trigger_action_dispatches_handler_while_issue_stays_closed(self, tmp_path: Path):
         config = NonterminalClosedConfig(
             action="trigger",
             trigger="host:merge-ready",
@@ -155,19 +154,24 @@ class TestTriggerAction:
             triggers=["host:develop-done", "host:merge-ready"],
             nonterminal_closed=config,
         )
-        dispatcher, github_client, _ = _make_dispatcher(workflow)
-        issue = _make_issue(88, ["host:develop-done"], state="closed")
-        github_client.list_all_issues.side_effect = _fake_list_all(closed_issues=[issue])
+        forge = _local_forge(tmp_path)
+        issue_no = forge.issue_create(
+            title="closed develop",
+            body="body",
+            labels=["host:develop-done"],
+        )
+        forge.issue_close(issue_no)
 
+        dispatcher, forge, _ = _make_dispatcher(workflow, forge, tmp_path)
         matches = dispatcher.poll_once()
 
         assert len(matches) == 1
-        assert matches[0]["issue"] == 88
+        assert matches[0]["issue"] == issue_no
         assert matches[0]["handler"] == "merge"
         assert matches[0]["_trigger"].label == "host:merge-ready"
-        github_client.reopen_issue.assert_not_called()
-        github_client.issue_comment.assert_called_once()
-        assert "<!-- ghdag:nonterminal_closed:trigger:88 -->" in github_client.issue_comment.call_args[0][1]
+        assert forge.issue_get(issue_no, fields=["state"])["state"].lower() == "closed"
+        marker = f"<!-- ghdag:nonterminal_closed:trigger:{issue_no} -->"
+        assert any(marker in body for body in _comment_bodies(forge, issue_no))
 
         result = dispatcher.dispatch(
             matches[0]["_issue_data"],
@@ -175,7 +179,7 @@ class TestTriggerAction:
             matches[0]["_handler"],
             trigger=matches[0]["_trigger"],
             trigger_rank=matches[0]["_trigger_rank"],
-            github=github_client,
+            github=forge,
         )
         assert result.status == "dispatched"
 

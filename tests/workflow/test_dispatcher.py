@@ -61,14 +61,20 @@ def test_poll_skipped_until_reset(tmp_path, caplog, monkeypatch):
     )
     dispatcher, github = _make_dispatcher(tmp_path)
     reset_at = _FIXED_WALL_EPOCH + 600
-    github.list_all_issues.side_effect = RateLimitError(
-        "rate limited", status_code=403, reset_at=reset_at
-    )
+    poll_states: list[str] = []
+
+    def list_then_rate_limit(state="open"):
+        poll_states.append(state)
+        if len(poll_states) == 1:
+            raise RateLimitError("rate limited", status_code=403, reset_at=reset_at)
+        return []
+
+    github.list_all_issues.side_effect = list_then_rate_limit
 
     with caplog.at_level(logging.INFO, logger="ghdag.workflow.dispatcher"):
         dispatcher.run(max_iterations=3)
 
-    assert github.list_all_issues.call_count == 1
+    assert len(poll_states) == 1
     skip_lines = [
         r for r in caplog.records if "rate limited: skip poll until" in r.getMessage()
     ]
@@ -83,19 +89,30 @@ def test_poll_resumes_after_reset(tmp_path, monkeypatch):
     dispatcher, github = _make_dispatcher(tmp_path)
     dispatcher._rate_limited_until = _FIXED_WALL_EPOCH - 1
 
+    poll_states: list[str] = []
+    github.list_all_issues.side_effect = lambda state="open": poll_states.append(
+        state
+    ) or []
+
     dispatcher.run(max_iterations=1)
 
-    github.list_all_issues.assert_called_once_with("open")
+    assert poll_states == ["open"]
     assert dispatcher._rate_limited_until is None
 
 
 def test_rate_limit_without_reset_does_not_skip(tmp_path):
     dispatcher, github = _make_dispatcher(tmp_path)
-    github.list_all_issues.side_effect = RateLimitError("rate limited", status_code=403)
+    poll_states: list[str] = []
+
+    def always_rate_limited(state="open"):
+        poll_states.append(state)
+        raise RateLimitError("rate limited", status_code=403)
+
+    github.list_all_issues.side_effect = always_rate_limited
 
     dispatcher.run(max_iterations=2)
 
-    assert github.list_all_issues.call_count == 2
+    assert len(poll_states) == 2
     assert dispatcher._rate_limited_until is None
 
 
@@ -123,15 +140,19 @@ def test_dispatch_rate_limit_sets_skip_and_stops_remaining_matches(tmp_path, cap
     dispatcher, _github = _make_dispatcher(tmp_path)
     reset_at = _FIXED_WALL_EPOCH + 600
     matches = _two_matches(dispatcher)
+    dispatch_attempts: list[int] = []
     dispatcher.poll_once = MagicMock(return_value=matches)  # type: ignore[method-assign]
-    dispatcher.dispatch = MagicMock(  # type: ignore[method-assign]
-        side_effect=RateLimitError("rate limited", status_code=403, reset_at=reset_at),
-    )
+
+    def dispatch_rate_limited(*_args, **_kwargs):
+        dispatch_attempts.append(1)
+        raise RateLimitError("rate limited", status_code=403, reset_at=reset_at)
+
+    dispatcher.dispatch = dispatch_rate_limited  # type: ignore[method-assign]
 
     with caplog.at_level(logging.WARNING, logger="ghdag.workflow.dispatcher"):
         dispatcher.run(max_iterations=1)
 
-    dispatcher.dispatch.assert_called_once()
+    assert len(dispatch_attempts) == 1
     assert dispatcher._rate_limited_until == reset_at
     audit_path = tmp_path / "audit.jsonl"
     assert audit_path.exists()
@@ -150,14 +171,18 @@ def test_dispatch_rate_limit_sets_skip_and_stops_remaining_matches(tmp_path, cap
 def test_dispatch_rate_limit_without_reset_continues(tmp_path):
     dispatcher, _github = _make_dispatcher(tmp_path)
     matches = _two_matches(dispatcher)
+    dispatch_attempts: list[int] = []
     dispatcher.poll_once = MagicMock(return_value=matches)  # type: ignore[method-assign]
-    dispatcher.dispatch = MagicMock(  # type: ignore[method-assign]
-        side_effect=RateLimitError("rate limited", status_code=403),
-    )
+
+    def dispatch_rate_limited(*_args, **_kwargs):
+        dispatch_attempts.append(1)
+        raise RateLimitError("rate limited", status_code=403)
+
+    dispatcher.dispatch = dispatch_rate_limited  # type: ignore[method-assign]
 
     dispatcher.run(max_iterations=1)
 
-    assert dispatcher.dispatch.call_count == 2
+    assert len(dispatch_attempts) == 2
     assert dispatcher._rate_limited_until is None
 
 

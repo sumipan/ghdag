@@ -10,6 +10,8 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from ghdag_dag_conftest_helpers import MemoryHooks
+
 from ghdag.core.vocabulary import DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
@@ -34,9 +36,7 @@ def _make_launcher(tmp_path: Path) -> TaskLauncher:
         kill_grace=0.4,
         poll_interval=0.05,
     )
-    hooks = MagicMock()
-    hooks.check_rejected.return_value = None
-    hooks.check_pipeline_status.return_value = None
+    hooks = MemoryHooks()
     return TaskLauncher(
         config,
         hooks=hooks,
@@ -113,7 +113,7 @@ class TestUnmarkedDeadRerun:
         assert adopted == []
         assert not is_done(done, UUID_A)
         assert not (jobs / "running" / f"{UUID_A}.json").exists()
-        launcher._hooks.on_task_failure.assert_not_called()
+        assert launcher._hooks.failures == []
         assert UUID_A in launcher._pending_reruns
         assert launcher._pending_reruns[UUID_A] == 1
 
@@ -183,7 +183,7 @@ class TestAdoptedTaskExitRerun:
             assert not is_done(done, UUID_A)
             assert launcher._pending_reruns[UUID_A] == 1
             assert not (jobs / "running" / f"{UUID_A}.json").exists()
-            launcher._hooks.on_task_failure.assert_not_called()
+            assert launcher._hooks.failures == []
         finally:
             _force_kill_pgid(pgid)
 
@@ -211,8 +211,9 @@ class TestAdoptedTaskExitRerun:
             assert not launcher.is_running(UUID_A)
             assert is_done(done, UUID_A)
             assert _read_done(done, UUID_A) == DONE_ORPHANED_ON_RESTART
-            launcher._hooks.on_task_failure.assert_called_once()
-            assert launcher._hooks.on_task_failure.call_args[0][3] == "orphaned_on_restart"
+            assert len(launcher._hooks.failures) == 1
+            _uuid, _task, _rc, stderr_text, _metrics = launcher._hooks.failures[0]
+            assert stderr_text == "orphaned_on_restart"
         finally:
             _force_kill_pgid(pgid)
 
@@ -380,9 +381,16 @@ class TestEngineAdoptOnce:
         try:
             _write_running_file(jobs, UUID_LIVE, proc.pid, pgid)
 
+            adopt_passes: list[tuple] = []
+            real_adopt = engine._launcher.adopt_orphans
+
+            def adopt_once(tasks):
+                adopt_passes.append(tuple(tasks))
+                return real_adopt(tasks)
+
             with patch.object(
-                engine._launcher, "adopt_orphans", wraps=engine._launcher.adopt_orphans
-            ) as spy, patch.object(
+                engine._launcher, "adopt_orphans", side_effect=adopt_once
+            ), patch.object(
                 engine._launcher, "launch", side_effect=_launch_and_notify
             ) as launch_spy, patch.object(
                 engine._launcher,
@@ -393,7 +401,7 @@ class TestEngineAdoptOnce:
                 adopt_event.wait()
                 assert adopt_event.is_set()
                 assert engine._launcher.is_running(UUID_LIVE)
-                assert spy.call_count == 1
+                assert len(adopt_passes) == 1
 
                 exec_jsonl.write_text(
                     exec_jsonl.read_text(encoding="utf-8")
@@ -407,7 +415,7 @@ class TestEngineAdoptOnce:
 
                 dead_done.wait()
                 assert dead_done.is_set()
-                assert spy.call_count == 1
+                assert len(adopt_passes) == 1
                 assert all(c.args[0] != UUID_LIVE for c in launch_spy.call_args_list)
                 assert not is_done(str(done), UUID_LIVE)
 
