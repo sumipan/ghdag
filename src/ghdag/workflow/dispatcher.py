@@ -31,7 +31,7 @@ from ghdag.pipeline.llm_pipeline import build_order_builders
 from ghdag.pipeline.order import OrderBuilder
 from ghdag.pipeline.state import build_idempotency_key
 from ghdag.pipeline.task_queue import TaskQueue
-from ghdag.workflow.loader import load_workflows
+from ghdag.workflow.loader import collect_workflows, report_load_failures
 from ghdag.workflow.render import build_live_trampoline
 
 
@@ -111,6 +111,12 @@ class WorkflowDispatcher:
         )
         self._current_polling_interval = self._base_polling_interval
         self._workflows_dir = Path(workflows_dir) if workflows_dir is not None else None
+        if self._workflows_dir is not None and self._workflows_dir.exists():
+            self._workflows_by_path: dict[Path, WorkflowConfig] = dict(
+                collect_workflows(self._workflows_dir).loaded
+            )
+        else:
+            self._workflows_by_path = {}
         self._last_mtime: float = self._get_max_mtime()
         self._consecutive_failures: dict[tuple[int, str], int] = {}
         # Epoch seconds from RateLimitError.reset_at; polls are skipped until then.
@@ -479,16 +485,32 @@ class WorkflowDispatcher:
             return
         self._last_mtime = current_mtime
         try:
-            new_workflows = load_workflows(self._workflows_dir)
-            self._workflows = new_workflows
-            self._task_queue.set_order_builders(build_order_builders(new_workflows))
-            logger.info("workflows reloaded from %s", self._workflows_dir)
+            result = collect_workflows(self._workflows_dir)
         except Exception as exc:
             logger.warning(
                 "workflow reload failed (%s: %s) — keeping previous definition",
                 type(exc).__name__,
                 exc,
             )
+            return
+        new_by_path = dict(result.loaded)
+        for failure in result.failures:
+            previous = self._workflows_by_path.get(failure.path)
+            if previous is not None:
+                new_by_path[failure.path] = previous
+        report_load_failures(
+            result.failures,
+            Path(self._queue_dir) / "audit.jsonl",
+            directory=self._workflows_dir,
+        )
+        self._workflows_by_path = new_by_path
+        # Same order as the loader: *.yml first, then *.yaml, each by name.
+        self._workflows = [
+            new_by_path[p]
+            for p in sorted(new_by_path, key=lambda p: (p.suffix == ".yaml", p))
+        ]
+        self._task_queue.set_order_builders(build_order_builders(self._workflows))
+        logger.info("workflows reloaded from %s", self._workflows_dir)
 
     def _append_dispatch_failed_audit(
         self,

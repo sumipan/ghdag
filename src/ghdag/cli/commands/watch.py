@@ -16,7 +16,7 @@ def cmd_watch(args) -> None:
     from ghdag.pipeline.order import TemplateOrderBuilder
     from ghdag.pipeline.task_queue import TaskQueue
     from ghdag.workflow.dispatcher import WorkflowDispatcher
-    from ghdag.workflow.loader import load_workflows
+    from ghdag.workflow.loader import collect_workflows, report_load_failures
 
     workflows_path = Path(args.workflows_dir)
     if not workflows_path.exists():
@@ -26,15 +26,23 @@ def cmd_watch(args) -> None:
             hint="pass --workflows-dir PATH",
         )
 
-    workflows = load_workflows(workflows_path)
-    for wf in workflows:
-        wf.polling_interval = args.interval
-
     from ghdag.forge import get_forges
 
     github_clients = get_forges(rate_limit_max_wait_sec=0)
     exec_jsonl_resolved = Path(args.exec_jsonl).resolve()
     queue_dir = str(exec_jsonl_resolved.parent)
+    workflows_path_resolved = workflows_path.resolve()
+    load_result = collect_workflows(workflows_path_resolved)
+    report_load_failures(
+        load_result.failures,
+        Path(queue_dir) / "audit.jsonl",
+        directory=workflows_path_resolved,
+    )
+    if not load_result.loaded and load_result.failures:
+        raise load_result.failures[0].error
+    workflows = list(load_result.loaded.values())
+    for wf in workflows:
+        wf.polling_interval = args.interval
     if isinstance(args.state_dir, str):
         state_dir = args.state_dir
     elif exec_jsonl_resolved.parent.name == "jobs":

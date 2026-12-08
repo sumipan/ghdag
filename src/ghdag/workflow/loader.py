@@ -6,6 +6,7 @@ import logging
 import re
 import shlex
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -74,6 +75,89 @@ class ValidationError(ConfigError):
     code = "WORKFLOW_INVALID"
 
 
+@dataclass(frozen=True)
+class WorkflowLoadFailure:
+    path: Path
+    workflow_name: str | None
+    error: ValidationError
+
+
+@dataclass(frozen=True)
+class WorkflowLoadResult:
+    loaded: dict[Path, WorkflowConfig]
+    failures: list[WorkflowLoadFailure]
+
+
+def _peek_workflow_name(path: Path) -> str | None:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError:
+        return None
+    if isinstance(data, dict):
+        name = data.get("name")
+        if isinstance(name, str):
+            return name
+    return None
+
+
+def _workflow_yaml_paths(directory: Path) -> list[Path]:
+    return sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
+
+
+def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
+    """Load each workflow file independently, collecting validation failures."""
+    directory = Path(directory)
+    if not directory.exists():
+        raise FileNotFoundError(f"Directory not found: {directory}")
+
+    base = directory.resolve()
+    loaded: dict[Path, WorkflowConfig] = {}
+    failures: list[WorkflowLoadFailure] = []
+    for path in _workflow_yaml_paths(directory):
+        # Key by the entry inside the directory; do not follow file symlinks,
+        # so callers can always express the path relative to the directory.
+        resolved_path = base / path.name
+        try:
+            loaded[resolved_path] = load_workflow_file(path)
+        except ValidationError as exc:
+            failures.append(
+                WorkflowLoadFailure(
+                    path=resolved_path,
+                    workflow_name=_peek_workflow_name(path),
+                    error=exc,
+                )
+            )
+    return WorkflowLoadResult(loaded=loaded, failures=failures)
+
+
+def report_load_failures(
+    failures: list[WorkflowLoadFailure],
+    audit_path: Path,
+    *,
+    directory: Path,
+) -> None:
+    """Log and audit each workflow load failure."""
+    from ghdag.io.audit import write_workflow_load_failed_audit
+
+    base = directory.resolve()
+    for failure in failures:
+        rel = failure.path.relative_to(base)
+        err = failure.error
+        logger.warning(
+            "workflow load failed (%s): %s",
+            rel,
+            err.message,
+        )
+        write_workflow_load_failed_audit(
+            audit_path,
+            file=str(rel),
+            workflow=failure.workflow_name,
+            code=err.code,
+            message=err.message,
+            hint=err.hint,
+        )
+
+
 def load_workflows(directory: str | Path) -> list[WorkflowConfig]:
     """Load *.yml / *.yaml files under the given directory and return a list of WorkflowConfig.
 
@@ -89,8 +173,7 @@ def load_workflows(directory: str | Path) -> list[WorkflowConfig]:
     if not directory.exists():
         raise FileNotFoundError(f"Directory not found: {directory}")
 
-    paths = sorted(directory.glob("*.yml")) + sorted(directory.glob("*.yaml"))
-    return [load_workflow_file(path) for path in paths]
+    return [load_workflow_file(path) for path in _workflow_yaml_paths(directory)]
 
 
 def load_workflow_file(path: str | Path) -> WorkflowConfig:

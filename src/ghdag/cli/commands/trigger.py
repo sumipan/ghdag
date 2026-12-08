@@ -13,7 +13,7 @@ from ghdag.core.exceptions import CliUsageError, ConfigError
 
 
 def _load_workflow_for_cli(args, *, workflows_path: Path):
-    from ghdag.workflow.loader import load_workflows
+    from ghdag.workflow.loader import collect_workflows, load_workflows
 
     if not workflows_path.exists():
         raise CliUsageError(
@@ -22,8 +22,14 @@ def _load_workflow_for_cli(args, *, workflows_path: Path):
             hint="pass --workflows-dir PATH",
         )
 
-    workflows = load_workflows(workflows_path)
-    if not workflows:
+    load_result = collect_workflows(workflows_path)
+    if load_result.loaded or load_result.failures:
+        workflows = list(load_result.loaded.values())
+        load_failures = load_result.failures
+    else:
+        workflows = load_workflows(workflows_path)
+        load_failures = []
+    if not workflows and not load_failures:
         raise ConfigError(
             "no workflow definitions found",
             code="WORKFLOW_NONE_FOUND",
@@ -31,14 +37,20 @@ def _load_workflow_for_cli(args, *, workflows_path: Path):
 
     if args.workflow:
         matching = [w for w in workflows if w.name == args.workflow]
-        if not matching:
+        if matching:
+            workflow = matching[0]
+        else:
+            for failure in load_failures:
+                if failure.workflow_name == args.workflow:
+                    raise failure.error
             names = ", ".join(w.name for w in workflows)
             raise CliUsageError(
                 f"workflow '{args.workflow}' not found",
                 code="WORKFLOW_NOT_FOUND",
                 hint=f"available: {names}",
             )
-        workflow = matching[0]
+    elif load_failures:
+        raise load_failures[0].error
     elif len(workflows) == 1:
         workflow = workflows[0]
     else:
