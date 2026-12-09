@@ -66,6 +66,7 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "DANGEROUS_FULL_ACCESS",
             "call",
             "list_engines",
+            "load_engine_models",
             "validate_engine_model",
         }
     ),
