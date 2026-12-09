@@ -99,20 +99,36 @@ def plan_node_inputs(
 
 
 def build_push_receiver_script() -> str:
-    """Return bash that reads framed files from stdin onto the node workdir."""
+    """Return bash that reads framed files from stdin onto the node workdir.
+
+    Only bash 3.2 builtins and POSIX tools are used (no ``read -N``), so the
+    receiver runs on macOS nodes as well.
+    """
     return (
         'cd -- "$1" || exit 125; '
         "export LC_ALL=C; "
         "while IFS= read -r p; do "
         '[ -z "$p" ] && break; '
-        'case "$p" in /*|*..*) exit 1;; esac; '
-        'IFS= read -r n || exit 1; '
+        'case "$p" in /*|*..*) '
+        'echo "ghdag-push: refused path: $p" >&2; exit 1;; esac; '
+        "IFS= read -r n || exit 1; "
+        "case \"$n\" in ''|*[!0-9]*) "
+        'echo "ghdag-push: bad size for $p: $n" >&2; exit 1;; esac; '
         'd="${p%/*}"; '
         'if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi; '
-        'IFS= read -r -N "$n" c || exit 1; '
-        'printf "%s" "$c" > "$p" || exit 1; '
+        'dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1; '
+        '[ "$(wc -c < "$p" | tr -d \' \')" = "$n" ] || { '
+        'echo "ghdag-push: short read for $p" >&2; exit 1; }; '
         "done"
     )
+
+
+def _stderr_tail(stderr: bytes, lines: int = 3) -> str:
+    """Return the last *lines* lines of *stderr* joined by `` | ``."""
+    text = stderr.decode("utf-8", errors="replace").strip()
+    if not text or lines <= 0:
+        return ""
+    return " | ".join(text.splitlines()[-lines:])
 
 
 def build_push_argv(node: NodeSpec) -> list[str]:
@@ -400,10 +416,12 @@ class SshProcessHost:
             )
         if completed.returncode != 0:
             path = str(files[0][0])
-            return (
+            reason = (
                 f"cannot deliver {path} to node {self._node.name}: "
                 f"ssh exited {completed.returncode}"
             )
+            tail = _stderr_tail(completed.stderr or b"")
+            return f"{reason}: {tail}" if tail else reason
         rels = frozenset(rel for _path, rel in files)
         self._uuid_to_rels[uuid] = rels
         for rel in rels:
