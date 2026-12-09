@@ -6,9 +6,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import ghdag.llm
 from ghdag.core.capabilities import JSON_ONLY
 from ghdag.core.exceptions import LLMParseError
-from ghdag.llm import Permission, call, validate_engine_model
+from ghdag.llm import Permission, call, load_engine_models, validate_engine_model
 from ghdag.llm.engines import ENGINE_DEFAULTS, EngineModelError, LLMResult, list_models
 
 
@@ -47,6 +48,49 @@ class TestValidateEngineModel:
             validate_engine_model("openai", "gpt-4o")
         assert exc_info.value.code == "ENGINE_UNKNOWN"
         assert "claude" in (exc_info.value.hint or "")
+
+
+def test_validate_engine_model_models_allows_listed_model():
+    """Refs sumipan/ghdag#9321 AC-1 — explicit models table allows a listed model."""
+    result = validate_engine_model("claude", "m-x", models={"claude": ["m-x"]})
+    assert result == "m-x"
+
+
+def test_validate_engine_model_models_rejects_unlisted_model():
+    """Refs sumipan/ghdag#9321 AC-2 — explicit table rejects model not in list."""
+    with pytest.raises(EngineModelError) as exc_info:
+        validate_engine_model("claude", "m-y", models={"claude": ["m-x"]})
+    assert exc_info.value.code == "MODEL_NOT_ALLOWED"
+
+
+def test_validate_engine_model_models_unknown_engine():
+    """Refs sumipan/ghdag#9321 AC-3 — engine absent from explicit table."""
+    with pytest.raises(EngineModelError) as exc_info:
+        validate_engine_model("gemini", "m-x", models={"claude": ["m-x"]})
+    assert exc_info.value.code == "ENGINE_UNKNOWN"
+
+
+def test_validate_engine_model_models_ignores_env_and_previous_table(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+):
+    """Refs sumipan/ghdag#9321 AC-4 — models= bypasses env and cached allowlist."""
+    yaml_path = tmp_path / "llm-models.yml"
+    yaml_path.write_text("engines:\n  claude: [m-z]\n", encoding="utf-8")
+    monkeypatch.setenv("GHDAG_LLM_MODELS", str(yaml_path))
+
+    assert validate_engine_model("claude", "m-x", models={"claude": ["m-x"]}) == "m-x"
+
+    with pytest.raises(EngineModelError) as exc_info:
+        validate_engine_model("claude", "m-x", models={"claude": ["m-y"]})
+    assert exc_info.value.code == "MODEL_NOT_ALLOWED"
+
+
+def test_load_engine_models_is_public(tmp_path):
+    """Refs sumipan/ghdag#9321 AC-5 — load_engine_models is a public ghdag.llm export."""
+    yaml_path = tmp_path / "models.yml"
+    yaml_path.write_text("engines:\n  claude: [m-x]\n", encoding="utf-8")
+    assert load_engine_models(yaml_path) == {"claude": ["m-x"]}
+    assert "load_engine_models" in ghdag.llm.__all__
 
 
 # ---------------------------------------------------------------------------
