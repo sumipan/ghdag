@@ -17,6 +17,9 @@ _CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _ALLOWED_KEYS = frozenset(
     {"status", "reason", "code", "engines", "after", "children", "problems"}
 )
+_ALLOWED_KEY_LINE_RE = re.compile(
+    r"^(" + "|".join(sorted(_ALLOWED_KEYS)) + r"):",
+)
 
 
 class ReplyBlockError(ConfigError):
@@ -48,6 +51,12 @@ def find_reply_block(text: str) -> str | None:
     last_body: str | None = None
 
     for line in lines:
+        if in_ghdag and line.startswith("```"):
+            in_ghdag = False
+            last_body = "\n".join(body_lines)
+            body_lines = []
+            continue
+
         m = _FENCE_LINE_RE.match(line)
         if m is None:
             if in_ghdag:
@@ -80,7 +89,17 @@ def parse_reply_block(text: str) -> ReplyBlock | None:
     body = find_reply_block(text)
     if body is None:
         return None
+    body = _strip_leading_non_key_lines(body)
     return _parse_reply_body(body)
+
+
+def _strip_leading_non_key_lines(body: str) -> str:
+    """Drop lines before the first top-level allowed reply-block key."""
+    lines = body.splitlines()
+    for index, line in enumerate(lines):
+        if _ALLOWED_KEY_LINE_RE.match(line):
+            return "\n".join(lines[index:])
+    return body
 
 
 def is_rejected_reply(text: str) -> bool:
