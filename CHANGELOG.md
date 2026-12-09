@@ -7,6 +7,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.163.1 - 2026-12-10
+
+### Added
+
+- llm: allow validate_engine_model to use explicit models table
+
+### Fixed
+
+- core: tolerate malformed reply-block fences and leading prose
+- ci: emit junit file paths via xunit1 for repair allow_paths
+- dag: make SSH push receiver work on bash 3.2
+- dag: align push receiver errors and tests with design
+
 ## 0.163.0 - 2026-12-09
 
 ### Added
