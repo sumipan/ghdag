@@ -1,4 +1,4 @@
-"""Reply block fence detection and YAML validation — Issues #6248, #7549."""
+"""Reply block fence detection and YAML validation — Issues #6248, #7549, #9243."""
 
 from __future__ import annotations
 
@@ -105,6 +105,65 @@ class TestParseReplyBlock:
                 "    prompt: x\n"
                 "```\n"
             )
+
+    def test_closing_fence_followed_by_prose_on_same_line(self) -> None:
+        """Issue #9243 AC1 / design test 1."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "status: ok\n"
+            "code: REPAIR_DONE\n"
+            "```Repair is complete.\n"
+        )
+        assert block == ReplyBlock(status="ok", code="REPAIR_DONE")
+
+    def test_prose_before_first_key_is_skipped(self) -> None:
+        """Issue #9243 AC2 / design test 2."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "Repair is complete.\n"
+            "See above for details.\n"
+            "\n"
+            "status: ok\n"
+            "code: REPAIR_DONE\n"
+            "```\n"
+        )
+        assert block == ReplyBlock(status="ok", code="REPAIR_DONE")
+
+    def test_prose_after_closing_fence_does_not_swallow_next_block(self) -> None:
+        """Issue #9243 AC3 / design test 3."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "status: ok\n"
+            "code: A_DONE\n"
+            "```Trailing prose on the same line.\n"
+            "```ghdag\n"
+            "status: failed\n"
+            "code: REPAIR\n"
+            "```\n"
+        )
+        assert block == ReplyBlock(status="failed", code="REPAIR")
+
+    def test_code_before_status_still_parses(self) -> None:
+        """Issue #9243 AC4 / design test 4."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "code: REPAIR\n"
+            "status: failed\n"
+            "```\n"
+        )
+        assert block == ReplyBlock(status="failed", code="REPAIR")
+
+    def test_prose_after_first_key_raises(self) -> None:
+        """Issue #9243 AC5 / design test 5."""
+        with pytest.raises(ReplyBlockError) as exc:
+            parse_reply_block(
+                "```ghdag\n"
+                "status: ok\n"
+                "Repair is complete.\n"
+                "code: REPAIR_DONE\n"
+                "```\n"
+            )
+        assert exc.value.code == "REPLY_BLOCK_INVALID"
 
 
 class TestReplyBlockProblems:
