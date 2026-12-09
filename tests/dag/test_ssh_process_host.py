@@ -189,22 +189,14 @@ def test_release_inputs_keeps_files_held_by_other_task(
     node_workdir.mkdir()
     ssh_log = tmp_path / "ssh-log.txt"
     ssh_bin = tmp_path / "ssh"
+    receiver = build_push_receiver_script()
     ssh_bin.write_text(
         f"""#!/usr/bin/env bash
 LOG={shlex.quote(str(ssh_log))}
 echo "CALL $*" >> "$LOG"
 if [[ "$*" == *ghdag-push* ]]; then
   workdir=$(printf '%s\\n' "${{@: -1}}" | awk '{{print $NF}}')
-  cd "$workdir" || exit 1
-  while IFS= read -r p; do
-    [ -z "$p" ] && break
-    case "$p" in /*|*..*) exit 1;; esac
-    IFS= read -r n || exit 1
-    d="${{p%/*}}"
-    if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi
-    dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1
-  done
-  exit 0
+  exec /bin/bash -c {shlex.quote(receiver)} ghdag-push "$workdir"
 fi
 last="${{@: -1}}"
 exec /bin/bash -c "$last"
@@ -267,20 +259,6 @@ def test_plan_node_inputs_resolves_relative_paths_against_base(
     assert inputs.command == "bash -o pipefail queue/b-order.md"
 
 
-def _bash_supports_read_n() -> bool:
-    try:
-        out = subprocess.run(
-            ["bash", "-c", "echo ${BASH_VERSINFO[0]} ${BASH_VERSINFO[1]}"],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.split()
-    except (OSError, subprocess.CalledProcessError):
-        return False
-    return (int(out[0]), int(out[1])) >= (4, 1)
-
-
-@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
 def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
     """The real receiver script writes each framed file byte-for-byte."""
     src = tmp_path / "src"
@@ -303,7 +281,6 @@ def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
     assert (node / "top.md").read_bytes() == two.read_bytes()
 
 
-@pytest.mark.skipif(not _bash_supports_read_n(), reason="needs bash >= 4.1 (read -N)")
 def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
     """The receiver refuses absolute paths and parent-directory escapes."""
     node = tmp_path / "node"
@@ -317,3 +294,73 @@ def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
         )
         assert completed.returncode == 1
     assert not (tmp_path / "evil.md").exists()
+
+
+def test_push_receiver_script_writes_empty_file(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9236 — a zero-byte framed file is delivered exactly."""
+    node = tmp_path / "node"
+    node.mkdir()
+    empty = tmp_path / "src" / "empty.md"
+    empty.parent.mkdir(parents=True)
+    empty.write_bytes(b"")
+    payload = _encode_push_payload([(empty, "empty.md")])
+    completed = subprocess.run(
+        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert (node / "empty.md").is_file()
+    assert (node / "empty.md").read_bytes() == b""
+
+
+def test_push_receiver_script_rejects_truncated_payload(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9236 — short stdin fails when declared length is longer."""
+    node = tmp_path / "node"
+    node.mkdir()
+    completed = subprocess.run(
+        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        input=b"file.md\n10\nshort",
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 1
+    assert b"size mismatch" in completed.stderr
+
+
+def test_push_inputs_appends_remote_stderr_tail(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/ghdag#9236 — delivery errors include the node's last stderr lines."""
+    ssh_bin = tmp_path / "ssh"
+    ssh_bin.write_text(
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-push* ]]; then
+  echo "line-one" >&2
+  echo "line-two" >&2
+  echo "line-three" >&2
+  echo "line-four" >&2
+  exit 1
+fi
+exit 0
+""",
+        encoding="utf-8",
+    )
+    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv(
+        "PATH",
+        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), max_parallel=1)
+    host = SshProcessHost(node)
+    payload_file = tmp_path / "payload.md"
+    payload_file.write_text("x\n", encoding="utf-8")
+    err = host.push_inputs("u1", [(payload_file, "payload.md")])
+    assert err is not None
+    assert "ssh exited 1" in err
+    assert "line-two" in err
+    assert "line-three" in err
+    assert "line-four" in err
+    assert "line-one" not in err

@@ -105,14 +105,43 @@ def build_push_receiver_script() -> str:
         "export LC_ALL=C; "
         "while IFS= read -r p; do "
         '[ -z "$p" ] && break; '
-        'case "$p" in /*|*..*) exit 1;; esac; '
+        'case "$p" in /*|*..*) '
+        'echo "ghdag: rejected path" >&2; exit 1;; esac; '
         'IFS= read -r n || exit 1; '
+        '[ -z "$n" ] && { echo "ghdag: invalid byte count" >&2; exit 1; }; '
+        'case "$n" in *[!0-9]*) '
+        'echo "ghdag: invalid byte count" >&2; exit 1;; esac; '
         'd="${p%/*}"; '
         'if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi; '
-        'IFS= read -r -N "$n" c || exit 1; '
-        'printf "%s" "$c" > "$p" || exit 1; '
+        'dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1; '
+        'actual=$(wc -c < "$p" | tr -d " \\t"); '
+        '[ "$actual" = "$n" ] || { '
+        'echo "ghdag: size mismatch" >&2; exit 1; }; '
         "done"
     )
+
+
+def _stderr_tail(data: bytes, *, max_lines: int = 3) -> str:
+    if not data or max_lines <= 0:
+        return ""
+    text = data.decode("utf-8", errors="replace").strip()
+    if not text:
+        return ""
+    lines = text.splitlines()
+    return "\n".join(lines[-max_lines:])
+
+
+def _push_delivery_error(
+    path: str,
+    node_name: str,
+    detail: str,
+    stderr: bytes = b"",
+) -> str:
+    msg = f"cannot deliver {path} to node {node_name}: {detail}"
+    tail = _stderr_tail(stderr)
+    if tail:
+        msg = f"{msg}\n{tail}"
+    return msg
 
 
 def build_push_argv(node: NodeSpec) -> list[str]:
@@ -389,20 +418,21 @@ class SshProcessHost:
             )
         except subprocess.TimeoutExpired:
             path = str(files[0][0])
-            return (
-                f"cannot deliver {path} to node {self._node.name}: "
-                "ssh timed out after 60s"
+            return _push_delivery_error(
+                path,
+                self._node.name,
+                "ssh timed out after 60s",
             )
         except OSError as exc:
             path = str(files[0][0])
-            return (
-                f"cannot deliver {path} to node {self._node.name}: {exc}"
-            )
+            return _push_delivery_error(path, self._node.name, str(exc))
         if completed.returncode != 0:
             path = str(files[0][0])
-            return (
-                f"cannot deliver {path} to node {self._node.name}: "
-                f"ssh exited {completed.returncode}"
+            return _push_delivery_error(
+                path,
+                self._node.name,
+                f"ssh exited {completed.returncode}",
+                completed.stderr,
             )
         rels = frozenset(rel for _path, rel in files)
         self._uuid_to_rels[uuid] = rels
