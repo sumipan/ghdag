@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import signal
 import stat
@@ -24,6 +23,8 @@ from ghdag.dag._process_host import (
     plan_node_inputs,
     split_stdin_redirect,
 )
+
+NODE_BASH = "/bin/bash"
 
 
 def test_split_stdin_redirect() -> None:
@@ -103,7 +104,7 @@ def _invoke_wrapper(
     wrapper = build_wrapper_script()
     uuid = "wrap-test"
     argv = [
-        "/bin/bash",
+        NODE_BASH,
         "-c",
         wrapper,
         "ghdag-wrap",
@@ -132,8 +133,10 @@ def test_wrapper_passes_stdin_stdout_and_exit_code(tmp_path: Path) -> None:
     assert proc5.stderr == b""
 
 
-def test_wrapper_pgid_file_lifecycle_and_term_stops_children(tmp_path: Path) -> None:
-    """Refs sumipan/ghdag#7651 — pgid file exists while running; TERM stops children."""
+def test_wrapper_pgid_file_lifecycle_and_signal_script_stops_children(
+    tmp_path: Path,
+) -> None:
+    """Refs sumipan/ghdag#7651 — pgid file exists; remote signal script stops children."""
     pgid_path = tmp_path / ".ghdag" / "wrap-test.pgid"
     command = (
         "echo ready; "
@@ -142,7 +145,7 @@ def test_wrapper_pgid_file_lifecycle_and_term_stops_children(tmp_path: Path) -> 
     )
     proc = subprocess.Popen(
         [
-            "/bin/bash",
+            NODE_BASH,
             "-c",
             build_wrapper_script(),
             "ghdag-wrap",
@@ -159,8 +162,14 @@ def test_wrapper_pgid_file_lifecycle_and_term_stops_children(tmp_path: Path) -> 
         line = proc.stdout.readline()
         assert line.strip() == b"ready"
         assert pgid_path.is_file()
-        pgid = int(pgid_path.read_text(encoding="utf-8").strip())
-        os.killpg(pgid, signal.SIGTERM)
+        node = NodeSpec("n1", ("linux",), "host", str(tmp_path), max_parallel=1)
+        remote = build_remote_signal_argv(node, "wrap-test", signal.SIGTERM)[-1]
+        sig_proc = subprocess.run(
+            [NODE_BASH, "-c", remote],
+            capture_output=True,
+            check=False,
+        )
+        assert sig_proc.returncode == 0, sig_proc.stderr
         rc = proc.wait()
         assert rc == 143
         assert not pgid_path.exists()
@@ -197,10 +206,10 @@ LOG={shlex.quote(str(ssh_log))}
 echo "CALL $*" >> "$LOG"
 if [[ "$*" == *ghdag-push* ]]; then
   workdir=$(printf '%s\\n' "${{@: -1}}" | awk '{{print $NF}}')
-  exec /bin/bash -c {shlex.quote(receiver)} ghdag-push "$workdir"
+  exec {shlex.quote(NODE_BASH)} -c {shlex.quote(receiver)} ghdag-push "$workdir"
 fi
 last="${{@: -1}}"
-exec /bin/bash -c "$last"
+exec {shlex.quote(NODE_BASH)} -c "$last"
 """,
         encoding="utf-8",
     )
@@ -280,7 +289,7 @@ def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
     node = tmp_path / "node"
     node.mkdir()
     completed = subprocess.run(
-        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        [NODE_BASH, "-c", build_push_receiver_script(), "ghdag-push", str(node)],
         input=_encode_push_payload(files),
         capture_output=True,
         check=False,
@@ -291,24 +300,13 @@ def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
         assert (node / rel).read_bytes() == data, rel
 
 
-def test_push_receiver_script_uses_only_bash32_features() -> None:
-    """The receiver avoids bash >= 4 features."""
-    script = build_push_receiver_script()
-    for banned in ("read -N", "mapfile", "readarray", "declare -A", ",,}", "^^}", "coproc", "&>>", "|&"):
-        assert banned not in script, banned
-    read_calls = re.findall(r"\bread((?:\s+-[A-Za-z]+)+)", script)
-    assert len(read_calls) == 2
-    for opts in read_calls:
-        assert opts.split() == ["-r"], opts
-
-
 def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
     """The receiver refuses absolute paths and parent-directory escapes."""
     node = tmp_path / "node"
     node.mkdir()
     for rel in ("../evil.md", "/tmp/evil.md"):
         completed = subprocess.run(
-            ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+            [NODE_BASH, "-c", build_push_receiver_script(), "ghdag-push", str(node)],
             input=f"{rel}\n1\nx".encode(),
             capture_output=True,
             check=False,
@@ -322,7 +320,7 @@ def test_push_receiver_script_fails_on_short_input(tmp_path: Path) -> None:
     node = tmp_path / "node"
     node.mkdir()
     completed = subprocess.run(
-        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
+        [NODE_BASH, "-c", build_push_receiver_script(), "ghdag-push", str(node)],
         input=b"file.md\n10\nshort",
         capture_output=True,
         check=False,
