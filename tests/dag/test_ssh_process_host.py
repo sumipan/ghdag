@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import signal
 import stat
@@ -260,25 +261,45 @@ def test_plan_node_inputs_resolves_relative_paths_against_base(
 
 
 def test_push_receiver_script_writes_exact_bytes(tmp_path: Path) -> None:
-    """The real receiver script writes each framed file byte-for-byte."""
+    """Every framed file is written byte-for-byte."""
     src = tmp_path / "src"
     (src / "queue").mkdir(parents=True)
-    one = src / "queue" / "a-result.md"
-    one.write_bytes("line1\n\nutf8: \u00e9\u3042\ntrailing\n\n".encode())
-    two = src / "top.md"
-    two.write_bytes(b"no newline at end \\ backslash")
+    cases = {
+        "queue/a-result.md": "line1\n\nutf8: \u00e9\u3042\ntrailing\n\n".encode(),
+        "top.md": b"no newline at end \\ backslash",
+        "trailing.md": b"ends with newline\n",
+        "blank-lines.md": b"\n\n\nmiddle\n\n",
+        "empty.md": b"",
+        "multibyte.md": "\u00e9\u3042".encode(),
+    }
+    files = []
+    for rel, data in cases.items():
+        path = src / rel
+        path.write_bytes(data)
+        files.append((path, rel))
     node = tmp_path / "node"
     node.mkdir()
-    payload = _encode_push_payload([(one, "queue/a-result.md"), (two, "top.md")])
     completed = subprocess.run(
         ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
-        input=payload,
+        input=_encode_push_payload(files),
         capture_output=True,
         check=False,
     )
     assert completed.returncode == 0, completed.stderr
-    assert (node / "queue" / "a-result.md").read_bytes() == one.read_bytes()
-    assert (node / "top.md").read_bytes() == two.read_bytes()
+    for rel, data in cases.items():
+        assert (node / rel).is_file(), rel
+        assert (node / rel).read_bytes() == data, rel
+
+
+def test_push_receiver_script_uses_only_bash32_features() -> None:
+    """The receiver avoids bash >= 4 features."""
+    script = build_push_receiver_script()
+    for banned in ("read -N", "mapfile", "readarray", "declare -A", ",,}", "^^}", "coproc", "&>>", "|&"):
+        assert banned not in script, banned
+    read_calls = re.findall(r"\bread((?:\s+-[A-Za-z]+)+)", script)
+    assert len(read_calls) == 2
+    for opts in read_calls:
+        assert opts.split() == ["-r"], opts
 
 
 def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
@@ -296,27 +317,8 @@ def test_push_receiver_script_rejects_parent_escape(tmp_path: Path) -> None:
     assert not (tmp_path / "evil.md").exists()
 
 
-def test_push_receiver_script_writes_empty_file(tmp_path: Path) -> None:
-    """Refs sumipan/ghdag#9236 — a zero-byte framed file is delivered exactly."""
-    node = tmp_path / "node"
-    node.mkdir()
-    empty = tmp_path / "src" / "empty.md"
-    empty.parent.mkdir(parents=True)
-    empty.write_bytes(b"")
-    payload = _encode_push_payload([(empty, "empty.md")])
-    completed = subprocess.run(
-        ["bash", "-c", build_push_receiver_script(), "ghdag-push", str(node)],
-        input=payload,
-        capture_output=True,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-    assert (node / "empty.md").is_file()
-    assert (node / "empty.md").read_bytes() == b""
-
-
-def test_push_receiver_script_rejects_truncated_payload(tmp_path: Path) -> None:
-    """Refs sumipan/ghdag#9236 — short stdin fails when declared length is longer."""
+def test_push_receiver_script_fails_on_short_input(tmp_path: Path) -> None:
+    """Short stdin fails when declared length is longer."""
     node = tmp_path / "node"
     node.mkdir()
     completed = subprocess.run(
@@ -326,41 +328,47 @@ def test_push_receiver_script_rejects_truncated_payload(tmp_path: Path) -> None:
         check=False,
     )
     assert completed.returncode == 1
-    assert b"size mismatch" in completed.stderr
+    assert b"short read" in completed.stderr
 
 
-def test_push_inputs_appends_remote_stderr_tail(
+def test_push_inputs_failure_reason_includes_remote_stderr_tail(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/ghdag#9236 — delivery errors include the node's last stderr lines."""
-    ssh_bin = tmp_path / "ssh"
-    ssh_bin.write_text(
-        """#!/usr/bin/env bash
-if [[ "$*" == *ghdag-push* ]]; then
-  echo "line-one" >&2
-  echo "line-two" >&2
-  echo "line-three" >&2
-  echo "line-four" >&2
-  exit 1
-fi
-exit 0
-""",
-        encoding="utf-8",
-    )
-    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv(
-        "PATH",
-        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
-    )
+    """Delivery errors include the node's last stderr lines."""
+    stderr = b"line-one\nline-two\nline-three\nline-four\nread: -N: invalid option\n"
+
+    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=stderr)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
     node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), max_parallel=1)
     host = SshProcessHost(node)
     payload_file = tmp_path / "payload.md"
     payload_file.write_text("x\n", encoding="utf-8")
     err = host.push_inputs("u1", [(payload_file, "payload.md")])
     assert err is not None
-    assert "ssh exited 1" in err
-    assert "line-two" in err
-    assert "line-three" in err
-    assert "line-four" in err
+    assert err.endswith(
+        "ssh exited 1: line-three | line-four | read: -N: invalid option"
+    )
     assert "line-one" not in err
+    assert "line-two" not in err
+
+
+def test_push_inputs_failure_reason_without_stderr_is_unchanged(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty stderr keeps the plain exit reason."""
+
+    def fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"  \n")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), max_parallel=1)
+    host = SshProcessHost(node)
+    payload_file = tmp_path / "payload.md"
+    payload_file.write_text("x\n", encoding="utf-8")
+    err = host.push_inputs("u1", [(payload_file, "payload.md")])
+    assert err is not None
+    assert err.endswith("ssh exited 1")
