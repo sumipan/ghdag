@@ -126,20 +126,26 @@ def list_models(engine: str) -> list[str]:
     return sorted(models[engine])
 
 
-def validate_engine_model(engine: str, model: str | None) -> str:
+def validate_engine_model(
+    engine: str,
+    model: str | None,
+    *,
+    models: Mapping[str, Sequence[str]] | None = None,
+) -> str:
     """Validate the engine/model combination and return the resolved model ID.
 
     Args:
         engine: engine name ("claude", "gemini", etc.)
         model: model ID (None means the default)
+        models: optional allowlist override; when omitted, uses ``get_engine_models()``
     Returns:
         the validated model ID
     Raises:
         EngineModelError: unknown engine or disallowed model
     """
-    models = get_engine_models()
-    if engine not in models:
-        available = sorted(models.keys())
+    table = get_engine_models() if models is None else models
+    if engine not in table:
+        available = sorted(table.keys())
         raise EngineModelError(
             f"Unknown engine: {engine!r}. Available: {available}",
             code="ENGINE_UNKNOWN",
@@ -154,7 +160,7 @@ def validate_engine_model(engine: str, model: str | None) -> str:
             )
         return default
 
-    allowed = models[engine]
+    allowed = table[engine]
     if model not in allowed:
         allowed_sorted = sorted(allowed)
         raise EngineModelError(
