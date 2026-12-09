@@ -99,49 +99,36 @@ def plan_node_inputs(
 
 
 def build_push_receiver_script() -> str:
-    """Return bash that reads framed files from stdin onto the node workdir."""
+    """Return bash that reads framed files from stdin onto the node workdir.
+
+    Only bash 3.2 builtins and POSIX tools are used (no ``read -N``), so the
+    receiver runs on macOS nodes as well.
+    """
     return (
         'cd -- "$1" || exit 125; '
         "export LC_ALL=C; "
         "while IFS= read -r p; do "
         '[ -z "$p" ] && break; '
         'case "$p" in /*|*..*) '
-        'echo "ghdag: rejected path" >&2; exit 1;; esac; '
-        'IFS= read -r n || exit 1; '
-        '[ -z "$n" ] && { echo "ghdag: invalid byte count" >&2; exit 1; }; '
-        'case "$n" in *[!0-9]*) '
-        'echo "ghdag: invalid byte count" >&2; exit 1;; esac; '
+        'echo "ghdag-push: refused path: $p" >&2; exit 1;; esac; '
+        "IFS= read -r n || exit 1; "
+        "case \"$n\" in ''|*[!0-9]*) "
+        'echo "ghdag-push: bad size for $p: $n" >&2; exit 1;; esac; '
         'd="${p%/*}"; '
         'if [ "$d" != "$p" ]; then mkdir -p -- "$d" || exit 1; fi; '
         'dd of="$p" bs=1 count="$n" 2>/dev/null || exit 1; '
-        'actual=$(wc -c < "$p" | tr -d " \\t"); '
-        '[ "$actual" = "$n" ] || { '
-        'echo "ghdag: size mismatch" >&2; exit 1; }; '
+        '[ "$(wc -c < "$p" | tr -d \' \')" = "$n" ] || { '
+        'echo "ghdag-push: short read for $p" >&2; exit 1; }; '
         "done"
     )
 
 
-def _stderr_tail(data: bytes, *, max_lines: int = 3) -> str:
-    if not data or max_lines <= 0:
+def _stderr_tail(stderr: bytes, lines: int = 3) -> str:
+    """Return the last *lines* lines of *stderr* joined by `` | ``."""
+    text = stderr.decode("utf-8", errors="replace").strip()
+    if not text or lines <= 0:
         return ""
-    text = data.decode("utf-8", errors="replace").strip()
-    if not text:
-        return ""
-    lines = text.splitlines()
-    return "\n".join(lines[-max_lines:])
-
-
-def _push_delivery_error(
-    path: str,
-    node_name: str,
-    detail: str,
-    stderr: bytes = b"",
-) -> str:
-    msg = f"cannot deliver {path} to node {node_name}: {detail}"
-    tail = _stderr_tail(stderr)
-    if tail:
-        msg = f"{msg}\n{tail}"
-    return msg
+    return " | ".join(text.splitlines()[-lines:])
 
 
 def build_push_argv(node: NodeSpec) -> list[str]:
@@ -418,22 +405,23 @@ class SshProcessHost:
             )
         except subprocess.TimeoutExpired:
             path = str(files[0][0])
-            return _push_delivery_error(
-                path,
-                self._node.name,
-                "ssh timed out after 60s",
+            return (
+                f"cannot deliver {path} to node {self._node.name}: "
+                "ssh timed out after 60s"
             )
         except OSError as exc:
             path = str(files[0][0])
-            return _push_delivery_error(path, self._node.name, str(exc))
+            return (
+                f"cannot deliver {path} to node {self._node.name}: {exc}"
+            )
         if completed.returncode != 0:
             path = str(files[0][0])
-            return _push_delivery_error(
-                path,
-                self._node.name,
-                f"ssh exited {completed.returncode}",
-                completed.stderr,
+            reason = (
+                f"cannot deliver {path} to node {self._node.name}: "
+                f"ssh exited {completed.returncode}"
             )
+            tail = _stderr_tail(completed.stderr or b"")
+            return f"{reason}: {tail}" if tail else reason
         rels = frozenset(rel for _path, rel in files)
         self._uuid_to_rels[uuid] = rels
         for rel in rels:
