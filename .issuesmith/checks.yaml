@@ -6,7 +6,7 @@ lint:
   command: [sh, -c, "ruff check src/ tests/ && mypy && lint-imports"]
 test:
   command:
-    [python3, .issuesmith/affected_tests.py, -q, --junitxml=.issuesmith/junit.xml]
+    [python3, .issuesmith/affected_tests.py, -q, -o, junit_family=xunit1, --junitxml=.issuesmith/junit.xml]
   report: junit
   report_path: .issuesmith/junit.xml
 version:
