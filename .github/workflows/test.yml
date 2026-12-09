@@ -30,8 +30,18 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest --cov=ghdag --cov-fail-under=70
       - run: mypy
+  node-scripts-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: /bin/bash -c '[ "${BASH_VERSINFO[0]}" = 3 ]'
+      - run: pip install -e ".[dev]"
+      - run: pytest tests/dag/test_ssh_process_host.py
   ok:
-    needs: [lint, test]
+    needs: [lint, test, node-scripts-macos]
     if: always()
     runs-on: ubuntu-latest
     steps:
