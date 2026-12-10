@@ -719,6 +719,195 @@
     },
     {
       "path": [
+        "node"
+      ],
+      "prog": "ghdag node",
+      "description": null,
+      "epilog": null,
+      "formatter_class": null,
+      "allow_abbrev": false,
+      "actions": [],
+      "handler": null
+    },
+    {
+      "path": [
+        "node",
+        "drain"
+      ],
+      "prog": "ghdag node drain",
+      "description": null,
+      "epilog": null,
+      "formatter_class": null,
+      "allow_abbrev": false,
+      "actions": [
+        {
+          "class": "_StoreAction",
+          "option_strings": [],
+          "dest": "name",
+          "required": true,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "Node name from the nodes file",
+          "const": null
+        },
+        {
+          "class": "_StoreAction",
+          "option_strings": [
+            "--nodes"
+          ],
+          "dest": "nodes",
+          "required": true,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "Path to nodes YAML (validates the node name)",
+          "const": null
+        },
+        {
+          "class": "_StoreTrueAction",
+          "option_strings": [
+            "--json"
+          ],
+          "dest": "output_json",
+          "required": false,
+          "nargs": 0,
+          "default": false,
+          "metavar": null,
+          "help": "Emit JSON",
+          "const": true
+        },
+        {
+          "class": "_StoreAction",
+          "option_strings": [
+            "--reason"
+          ],
+          "dest": "reason",
+          "required": false,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "Why the node is drained",
+          "const": null
+        },
+        {
+          "class": "_StoreAction",
+          "option_strings": [
+            "--state-dir"
+          ],
+          "dest": "state_dir",
+          "required": false,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "State directory (default: jobs/)",
+          "const": null
+        }
+      ],
+      "handler": {
+        "module": "ghdag.cli.commands.node",
+        "qualname": "cmd_node_drain"
+      }
+    },
+    {
+      "path": [
+        "node",
+        "resume"
+      ],
+      "prog": "ghdag node resume",
+      "description": null,
+      "epilog": null,
+      "formatter_class": null,
+      "allow_abbrev": false,
+      "actions": [
+        {
+          "class": "_StoreAction",
+          "option_strings": [],
+          "dest": "name",
+          "required": true,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "Node name",
+          "const": null
+        },
+        {
+          "class": "_StoreTrueAction",
+          "option_strings": [
+            "--json"
+          ],
+          "dest": "output_json",
+          "required": false,
+          "nargs": 0,
+          "default": false,
+          "metavar": null,
+          "help": "Emit JSON",
+          "const": true
+        },
+        {
+          "class": "_StoreAction",
+          "option_strings": [
+            "--state-dir"
+          ],
+          "dest": "state_dir",
+          "required": false,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "State directory (default: jobs/)",
+          "const": null
+        }
+      ],
+      "handler": {
+        "module": "ghdag.cli.commands.node",
+        "qualname": "cmd_node_resume"
+      }
+    },
+    {
+      "path": [
+        "node",
+        "status"
+      ],
+      "prog": "ghdag node status",
+      "description": null,
+      "epilog": null,
+      "formatter_class": null,
+      "allow_abbrev": false,
+      "actions": [
+        {
+          "class": "_StoreTrueAction",
+          "option_strings": [
+            "--json"
+          ],
+          "dest": "output_json",
+          "required": false,
+          "nargs": 0,
+          "default": false,
+          "metavar": null,
+          "help": "Emit JSON",
+          "const": true
+        },
+        {
+          "class": "_StoreAction",
+          "option_strings": [
+            "--state-dir"
+          ],
+          "dest": "state_dir",
+          "required": false,
+          "nargs": null,
+          "default": null,
+          "metavar": null,
+          "help": "State directory (default: jobs/)",
+          "const": null
+        }
+      ],
+      "handler": {
+        "module": "ghdag.cli.commands.node",
+        "qualname": "cmd_node_status"
+      }
+    },
+    {
+      "path": [
         "quota"
       ],
       "prog": "ghdag quota",

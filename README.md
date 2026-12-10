@@ -234,6 +234,10 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | `ghdag quota resume` | Take an engine out of drain mode |
 | `ghdag quota status` | Print a per-engine quota / drain / queue snapshot as JSON |
 | `ghdag quota probe` | Probe engine quota usage via a minimal LLM call and record windows in the quota gate |
+| `ghdag node` | Group: `drain`, `resume`, `status` |
+| `ghdag node drain` | Exclude a node from new task launches |
+| `ghdag node resume` | Allow a drained node to receive tasks again |
+| `ghdag node status` | Show drained and unreachable nodes |
 | `ghdag schema` | Group: `list`, `show` |
 | `ghdag schema list` | List the bundled JSON Schema names |
 | `ghdag schema show` | Print one bundled JSON Schema |
