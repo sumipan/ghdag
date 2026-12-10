@@ -109,15 +109,17 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         ssh = ""
         workdir = ""
     else:
-        ssh = item.get("ssh")
-        if not isinstance(ssh, str) or not ssh:
+        ssh_raw = item.get("ssh")
+        if not isinstance(ssh_raw, str) or not ssh_raw:
             raise GhdagError(f"{prefix}: 'ssh' must be a non-empty string", code="NODES_FILE_INVALID")
-        workdir = item.get("workdir")
-        if not isinstance(workdir, str) or not workdir:
+        ssh = ssh_raw
+        workdir_raw = item.get("workdir")
+        if not isinstance(workdir_raw, str) or not workdir_raw:
             raise GhdagError(
                 f"{prefix}: 'workdir' must be a non-empty string",
                 code="NODES_FILE_INVALID",
             )
+        workdir = workdir_raw
     if "max_parallel" in item:
         max_parallel = item["max_parallel"]
     else:
