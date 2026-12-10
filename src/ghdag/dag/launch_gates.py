@@ -17,6 +17,7 @@ from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._node_groups import NodeGroups
+from ghdag.dag._node_state import NodeState
 from ghdag.dag._nodes import NodeSpec, pick_node
 from ghdag.dag._process_host import _STDIN_REDIR_RE
 from ghdag.dag.engine_quarantine import EngineQuarantine
@@ -97,6 +98,7 @@ def build_launch_gates(
     waiting: QuotaWaitingGate,
     nodes: list[NodeSpec],
     node_groups: NodeGroups,
+    node_state: NodeState,
     quota_gate_holder: list[QuotaGate],
     quota_probe_fn: Callable[..., QuotaProbeResult],
     monotonic_fn: Callable[[], float],
@@ -107,7 +109,7 @@ def build_launch_gates(
         EngineQuarantineGate(quarantine, audit_path=audit_path),
         StdinInputGate(),
         waiting,
-        NodeGate(nodes, node_groups),
+        NodeGate(nodes, node_groups, node_state),
         RouteAdmissionGate(
             quarantine=quarantine,
             quota_gate_holder=quota_gate_holder,
@@ -280,18 +282,22 @@ class QuotaWaitingGate:
 class NodeGate:
     _nodes: list[NodeSpec]
     _node_groups: NodeGroups
+    _node_state: NodeState
 
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
         node_label = task.annotations.get("node_label")
         if not isinstance(node_label, str) or not node_label:
             return GateVerdict("pass")
+        excluded = self._node_state.excluded()
         node_group = task.annotations.get("node_group")
         if not isinstance(node_group, str) or not node_group:
-            return self._check_pick(uuid, node_label, None, plan)
+            return self._check_pick(uuid, node_label, None, plan, excluded=excluded)
 
         binding = self._node_groups.lookup(node_group)
         if binding is None:
-            return self._check_pick(uuid, node_label, node_group, plan)
+            return self._check_pick(
+                uuid, node_label, node_group, plan, excluded=excluded,
+            )
 
         bound = self._node_by_name(binding.node)
         if bound is None:
@@ -303,6 +309,13 @@ class NodeGate:
                     % (node_group, binding.node)
                 ),
             )
+        if binding.node in excluded:
+            reason = (
+                "Task [%s] launch deferred: node group '%s' is bound to node '%s', "
+                "which is %s"
+                % (uuid, node_group, binding.node, excluded[binding.node])
+            )
+            return GateVerdict("wait", reason=reason, log_level=logging.INFO)
         if node_label not in bound.labels:
             return GateVerdict(
                 "fail",
@@ -318,7 +331,12 @@ class NodeGate:
             plan.node_group = node_group
             return GateVerdict("pass")
         return self._check_pick(
-            uuid, node_label, node_group, plan, candidates=[bound],
+            uuid,
+            node_label,
+            node_group,
+            plan,
+            candidates=[bound],
+            excluded=excluded,
         )
 
     def _node_by_name(self, name: str) -> NodeSpec | None:
@@ -335,16 +353,45 @@ class NodeGate:
         plan: LaunchPlan,
         *,
         candidates: Sequence[NodeSpec] | None = None,
+        excluded: dict[str, str] | None = None,
     ) -> GateVerdict:
-        nodes = candidates if candidates is not None else self._nodes
+        pool = candidates if candidates is not None else self._nodes
+        exc = excluded or {}
+        nodes = [n for n in pool if n.name not in exc]
         pick = pick_node(nodes, node_label, plan.busy_counts)
         if pick == "wait":
             reason = "Task [%s] launch deferred: no free node for label %s" % (
                 uuid,
                 node_label,
             )
+            if exc:
+                label_names = {n.name for n in pool if node_label in n.labels}
+                excluded_here = {
+                    name: detail
+                    for name, detail in exc.items()
+                    if name in label_names
+                }
+                if excluded_here:
+                    parts = ", ".join(
+                        f"{name}={detail}"
+                        for name, detail in sorted(excluded_here.items())
+                    )
+                    reason = (
+                        "Task [%s] launch deferred: no free node for label %s "
+                        "(excluded: %s)"
+                        % (uuid, node_label, parts)
+                    )
             return GateVerdict("wait", reason=reason, log_level=logging.INFO)
         if pick == "missing":
+            all_matching = [n for n in pool if node_label in n.labels]
+            if all_matching and exc:
+                parts = ", ".join(f"{k}={v}" for k, v in sorted(exc.items()))
+                reason = (
+                    "Task [%s] launch deferred: no free node for label %s "
+                    "(excluded: %s)"
+                    % (uuid, node_label, parts)
+                )
+                return GateVerdict("wait", reason=reason, log_level=logging.INFO)
             return GateVerdict(
                 "fail",
                 done_code=DONE_UNKNOWN_FAILURE,

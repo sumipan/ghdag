@@ -11,7 +11,7 @@ import yaml
 
 from ghdag.core.exceptions import GhdagError
 
-__all__ = ["NodeSpec", "load_nodes", "pick_node"]
+__all__ = ["NodeSpec", "NodesFile", "load_nodes", "pick_node"]
 
 
 @dataclass(frozen=True)
@@ -203,6 +203,46 @@ def _parse_labels(
         f"{prefix}: 'labels' must be a non-empty list of strings or a mapping",
         code="NODES_FILE_INVALID",
     )
+
+
+class NodesFile:
+    """Mutable view of a nodes YAML file with mtime-based reload."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = Path(path)
+        self.nodes: list[NodeSpec] = load_nodes(self.path)
+        self._stamp: tuple[int, int] | None = None
+        self._last_reload_error: str | None = None
+        self._record_stamp()
+
+    def _record_stamp(self) -> None:
+        try:
+            st = self.path.stat()
+            self._stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._stamp = None
+
+    def refresh(self) -> bool:
+        """Reload when the file changed; return True if nodes were updated."""
+        try:
+            st = self.path.stat()
+            stamp = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return False
+        if stamp == self._stamp:
+            return False
+        self._stamp = stamp
+        try:
+            new_nodes = load_nodes(self.path)
+        except GhdagError as exc:
+            msg = exc.message
+            if self._last_reload_error == msg:
+                return False
+            self._last_reload_error = msg
+            raise
+        self.nodes[:] = new_nodes
+        self._last_reload_error = None
+        return True
 
 
 def pick_node(

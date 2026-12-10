@@ -18,11 +18,19 @@ from ghdag.dag._nodes import NodeSpec
 
 logger = logging.getLogger(__name__)
 
+WRAPPER_STARTED_MARKER = b"ghdag-wrap: started\n"
+
 
 @dataclass(frozen=True)
 class NodeInputs:
     files: tuple[tuple[Path, str], ...]
     command: str
+
+
+@dataclass(frozen=True)
+class PushError:
+    message: str
+    unreachable: bool
 
 
 class NodeInputError(ValueError):
@@ -123,6 +131,14 @@ def build_push_receiver_script() -> str:
     )
 
 
+def split_wrapper_marker(stderr: bytes) -> tuple[bool, bytes]:
+    """Detect the remote wrapper started marker and strip it from *stderr*."""
+    if WRAPPER_STARTED_MARKER in stderr:
+        cleaned = stderr.replace(WRAPPER_STARTED_MARKER, b"", 1)
+        return True, cleaned
+    return False, stderr
+
+
 def _stderr_tail(stderr: bytes, lines: int = 3) -> str:
     """Return the last *lines* lines of *stderr* joined by `` | ``."""
     text = stderr.decode("utf-8", errors="replace").strip()
@@ -187,6 +203,7 @@ def split_stdin_redirect(command: str) -> tuple[str, str | None]:
 def build_wrapper_script() -> str:
     """Return the remote bash wrapper executed via ``bash -c`` on the node."""
     return (
+        'echo "ghdag-wrap: started" >&2; '
         'cd -- "$1" || exit 125; '
         'mkdir -p .ghdag || exit 125; '
         'f=".ghdag/$2.pgid"; '
@@ -389,8 +406,8 @@ class SshProcessHost:
         self,
         uuid: str,
         files: Sequence[tuple[Path, str]],
-    ) -> str | None:
-        """Push *files* to the node; return an error reason on failure."""
+    ) -> PushError | None:
+        """Push *files* to the node; return an error on failure."""
         if not files:
             return None
         argv = build_push_argv(self._node)
@@ -405,14 +422,20 @@ class SshProcessHost:
             )
         except subprocess.TimeoutExpired:
             path = str(files[0][0])
-            return (
-                f"cannot deliver {path} to node {self._node.name}: "
-                "ssh timed out after 60s"
+            return PushError(
+                message=(
+                    f"cannot deliver {path} to node {self._node.name}: "
+                    "ssh timed out after 60s"
+                ),
+                unreachable=False,
             )
         except OSError as exc:
             path = str(files[0][0])
-            return (
-                f"cannot deliver {path} to node {self._node.name}: {exc}"
+            return PushError(
+                message=(
+                    f"cannot deliver {path} to node {self._node.name}: {exc}"
+                ),
+                unreachable=False,
             )
         if completed.returncode != 0:
             path = str(files[0][0])
@@ -421,7 +444,11 @@ class SshProcessHost:
                 f"ssh exited {completed.returncode}"
             )
             tail = _stderr_tail(completed.stderr or b"")
-            return f"{reason}: {tail}" if tail else reason
+            message = f"{reason}: {tail}" if tail else reason
+            return PushError(
+                message=message,
+                unreachable=completed.returncode == 255,
+            )
         rels = frozenset(rel for _path, rel in files)
         self._uuid_to_rels[uuid] = rels
         for rel in rels:

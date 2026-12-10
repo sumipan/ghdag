@@ -100,3 +100,13 @@ def test_released_binding_expires_after_ttl(tmp_path: Path) -> None:
     holding_groups.release_finished({}, set())
     assert holding_groups.lookup("h") is not None
     assert holding_groups.lookup("h").holding is True
+
+
+def test_discard_removes_binding(tmp_path: Path) -> None:
+    """Refs #9392 AC12."""
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, now_fn=lambda: 1.0)
+    groups.acquire("g", "n1", "impl")
+    groups.discard("g")
+    assert groups.lookup("g") is None
+    assert groups.held_slots() == {}
