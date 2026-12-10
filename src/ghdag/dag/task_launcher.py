@@ -26,7 +26,6 @@ from ghdag.config.env import (
     stall_guard_stall_sec,
 )
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
-from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import (
@@ -46,17 +45,16 @@ from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import QuotaGate
 
 from ._node_groups import NodeGroups
-from ._node_state import NodeState, audit_nodes_reload_failed
+from ._node_launch import NodeLaunch
+from ._node_state import NodeState
 from ._nodes import NodesFile, NodeSpec
 from ._process_host import (
     LocalProcessHost,
-    NodeInputError,
     SshProcessHost,
     _stderr_tail,
-    plan_node_inputs,
     split_wrapper_marker,
 )
-from ._util import _extract_tee_target, _stderr_reader, _stdout_reader
+from ._util import _stderr_reader, _stdout_reader
 from .circuit_breaker import CircuitBreakerPolicy
 from .completion import CompletionDecision, CompletionFacts, decide_completion
 from .completion_apply import (
@@ -342,8 +340,6 @@ class TaskLauncher:
         self._nodes_file: NodesFile | None = None
         self._nodes: list[NodeSpec] = []
         self._node_hosts: dict[str, SshProcessHost] = {}
-        # uuid -> (command before apply_resume, node group bound by this launch)
-        self._remote_launch_ctx: dict[str, tuple[str, str | None]] = {}
         if config.nodes_path is not None:
             self._nodes_file = NodesFile(config.nodes_path)
             self._nodes = self._nodes_file.nodes
@@ -354,6 +350,13 @@ class TaskLauncher:
         self._node_state = NodeState(
             state_dir,
             time.time,
+            audit_path=self._audit_path,
+        )
+        self.node_launch = NodeLaunch(
+            nodes_file=self._nodes_file,
+            node_hosts=self._node_hosts,
+            node_groups=self._node_groups,
+            node_state=self._node_state,
             audit_path=self._audit_path,
         )
         self._quota_probe_fn = quota_probe_fn
@@ -511,46 +514,12 @@ class TaskLauncher:
     ) -> LocalProcessHost | SshProcessHost:
         return rt.host or self._process_host
 
-    def _task_uses_node_group(self, task: Task) -> bool:
-        group = task.annotations.get("node_group")
-        label = task.annotations.get("node_label")
-        return (
-            isinstance(group, str)
-            and bool(group)
-            and isinstance(label, str)
-            and bool(label)
-        )
-
-    def _node_busy_counts(self) -> dict[str, dict[str, int]]:
-        counts: dict[str, dict[str, int]] = {}
-
-        def bump(node: str, task: Task) -> None:
-            if self._task_uses_node_group(task):
-                return
-            label = task.annotations.get("node_label")
-            if not isinstance(label, str) or not label:
-                return
-            node_counts = counts.setdefault(node, {})
-            node_counts[label] = node_counts.get(label, 0) + 1
-
-        for rt in self._running.values():
-            if rt.node:
-                bump(rt.node, rt.task)
-        for at in self._adopted.values():
-            if at.node:
-                bump(at.node, at.task)
-        for node_name, labels in self._node_groups.held_slots().items():
-            node_counts = counts.setdefault(node_name, {})
-            for label, occupied in labels.items():
-                node_counts[label] = node_counts.get(label, 0) + occupied
-        return counts
-
-    def release_node_groups(
-        self,
-        tasks: dict[str, Task],
-        done: set[str],
-    ) -> list[str]:
-        return self._node_groups.release_finished(tasks, done)
+    def _placed_tasks(self) -> list[tuple[str | None, Task]]:
+        placed: list[tuple[str | None, Task]] = [
+            (rt.node, rt.task) for rt in self._running.values()
+        ]
+        placed.extend((at.node, at.task) for at in self._adopted.values())
+        return placed
 
     def _report_gate_failure(self, uuid: str, task: Task, message: str) -> None:
         if task.result_path is not None:
@@ -583,76 +552,11 @@ class TaskLauncher:
             self._completion_services(), uuid, task, -1, message, metrics
         )
 
-    def _fail_node_delivery(
-        self,
-        uuid: str,
-        task: Task,
-        message: str,
-        *,
-        command_before_resume: str | None = None,
-    ) -> bool:
-        self._quota_gate.finish_run(task_uuid=uuid)
-        state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
-        self._report_gate_failure(uuid, task, message)
-        if (
-            command_before_resume is not None
-            and task.command != command_before_resume
-        ):
-            task.command = command_before_resume
-            task.annotations.pop("_command_without_resume", None)
-            task.annotations.pop("resumed_session_id", None)
-        return False
-
     def _restore_task_after_resume(self, task: Task, command_before_resume: str) -> None:
         if task.command != command_before_resume:
             task.command = command_before_resume
             task.annotations.pop("_command_without_resume", None)
             task.annotations.pop("resumed_session_id", None)
-
-    def _requeue_unreachable_node(
-        self,
-        uuid: str,
-        task: Task,
-        node_name: str,
-        stderr_tail: str,
-        *,
-        command_before_resume: str | None = None,
-        node_group: str | None = None,
-        drop_new_group: bool = False,
-    ) -> bool:
-        self._quota_gate.finish_run(task_uuid=uuid)
-        if command_before_resume is not None:
-            self._restore_task_after_resume(task, command_before_resume)
-        self._node_state.mark_unreachable(
-            node_name,
-            stderr_tail,
-            task_uuid=uuid,
-        )
-        if drop_new_group and node_group:
-            self._node_groups.discard(node_group)
-        return False
-
-    def _refresh_nodes_from_file(self) -> None:
-        if self._nodes_file is None:
-            return
-        try:
-            if self._nodes_file.refresh():
-                for spec in self._nodes_file.nodes:
-                    if spec.local or spec.name in self._node_hosts:
-                        continue
-                    self._node_hosts[spec.name] = SshProcessHost(spec)
-        except GhdagError as exc:
-            logger.warning(
-                "nodes file reload failed (%s): %s — keeping previous definition",
-                self._nodes_file.path,
-                exc.message,
-            )
-            audit_nodes_reload_failed(
-                self._audit_path,
-                path=str(self._nodes_file.path),
-                error=exc.message,
-                observed_at=datetime.now(timezone.utc),
-            )
 
     def launch(
         self,
@@ -661,7 +565,7 @@ class TaskLauncher:
         deps: Sequence[Task] = (),
     ) -> bool:
         """Start a subprocess for the given task and register it in _running."""
-        self._refresh_nodes_from_file()
+        self.node_launch.refresh()
         cwd = str(self._config.cwd) if self._config.cwd else None
         launch_engine = task.engine
         if launch_engine is None:
@@ -669,7 +573,7 @@ class TaskLauncher:
         plan = LaunchPlan(
             cwd=cwd,
             engine=launch_engine,
-            busy_counts=self._node_busy_counts(),
+            busy_counts=self.node_launch.busy_counts(self._placed_tasks()),
         )
         verdict = run_gates(self._gates, uuid, task, plan)
         if verdict.outcome == "wait":
@@ -689,10 +593,6 @@ class TaskLauncher:
 
         self._last_deferred.pop(uuid, None)
         launch_engine = plan.engine
-        spawn_host: LocalProcessHost | SshProcessHost | None = None
-        spawn_node_name = plan.node
-        if spawn_node_name is not None:
-            spawn_host = self._node_hosts.get(spawn_node_name)
 
         logger.info("Launching [%s]: %s", uuid, task.command)
 
@@ -707,81 +607,30 @@ class TaskLauncher:
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
 
-        spawn_command = task.command
-        group = plan.node_group
-        label = task.annotations.get("node_label")
-        group_was_new = (
-            isinstance(group, str)
-            and bool(group)
-            and self._node_groups.lookup(group) is None
-        )
-        if spawn_host is not None and spawn_node_name is not None:
-            base_dir = cwd or os.getcwd()
-            dep_paths = [
-                dep.result_path or _extract_tee_target(dep.command) or ""
-                for dep in deps
-            ]
-            try:
-                inputs = plan_node_inputs(
-                    task.command,
-                    launch_engine,
-                    dep_paths,
-                    base_dir,
-                )
-            except NodeInputError as exc:
-                msg = (
-                    f"cannot deliver {exc.path} to node {spawn_node_name}: "
-                    f"{exc.reason}"
-                )
-                return self._fail_node_delivery(
-                    uuid,
-                    task,
-                    msg,
-                    command_before_resume=command_before_resume,
-                )
-            if isinstance(spawn_host, SshProcessHost):
-                push_err = spawn_host.push_inputs(uuid, inputs.files)
-                if push_err is not None:
-                    if push_err.unreachable:
-                        tail = push_err.message
-                        if ": " in tail:
-                            tail = tail.rsplit(": ", 1)[-1]
-                        return self._requeue_unreachable_node(
-                            uuid,
-                            task,
-                            spawn_node_name,
-                            tail,
-                            command_before_resume=command_before_resume,
-                            node_group=group if isinstance(group, str) else None,
-                            drop_new_group=group_was_new,
-                        )
-                    return self._fail_node_delivery(
-                        uuid,
-                        task,
-                        push_err.message,
-                        command_before_resume=command_before_resume,
-                    )
-            spawn_command = inputs.command
+        prep = self.node_launch.prepare(uuid, task, plan, deps, cwd)
+        if prep.outcome != "proceed":
+            self._quota_gate.finish_run(task_uuid=uuid)
+            if prep.outcome == "fail":
+                state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
+                self._report_gate_failure(uuid, task, prep.message or "")
+            self._restore_task_after_resume(task, command_before_resume)
+            return False
 
         try:
             rt = self._spawn(
                 uuid,
                 task,
-                spawn_command,
+                prep.command,
                 launch_engine,
                 cwd,
                 previous_attempt=previous_attempt,
-                host=spawn_host,
-                node_name=spawn_node_name,
+                host=prep.host,
+                node_name=prep.node,
             )
         except Exception:
             self._quota_gate.finish_run(task_uuid=uuid)
-            if isinstance(spawn_host, SshProcessHost):
-                spawn_host.release_inputs(uuid)
-            if task.command != command_before_resume:
-                task.command = command_before_resume
-                task.annotations.pop("_command_without_resume", None)
-                task.annotations.pop("resumed_session_id", None)
+            self.node_launch.abort(uuid, prep)
+            self._restore_task_after_resume(task, command_before_resume)
             raise
 
         self._write_running_file(
@@ -790,21 +639,9 @@ class TaskLauncher:
             task,
             launch_engine,
             interrupted_reruns,
-            node=spawn_node_name,
+            node=prep.node,
         )
-        if (
-            isinstance(group, str)
-            and group
-            and spawn_node_name is not None
-            and isinstance(label, str)
-            and label
-        ):
-            self._node_groups.acquire(group, spawn_node_name, label)
-        if isinstance(spawn_host, SshProcessHost):
-            self._remote_launch_ctx[uuid] = (
-                command_before_resume,
-                group if group_was_new and isinstance(group, str) else None,
-            )
+        self.node_launch.started(uuid, task, prep, command_before_resume)
         try:
             self._hooks.on_task_start(uuid, task)
         except Exception as exc:
@@ -929,7 +766,7 @@ class TaskLauncher:
         was_timeout = rt.term_sent_at is not None and not was_cancelled and not was_interrupted
         finished_at = time.time()
         del self._running[uuid]
-        launch_ctx = self._remote_launch_ctx.pop(uuid, None)
+        launch_ctx = self.node_launch.pop_launch_ctx(uuid)
         self._cancelled.discard(uuid)
         self._interrupting.discard(uuid)
         if isinstance(rt.host, SshProcessHost):
@@ -956,7 +793,7 @@ class TaskLauncher:
                 command_before_resume, new_group = launch_ctx
                 self._restore_task_after_resume(rt.task, command_before_resume)
                 if new_group is not None:
-                    self._node_groups.discard(new_group)
+                    self.node_launch.discard_group(new_group)
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:
