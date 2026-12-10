@@ -74,7 +74,115 @@ def test_pick_node_first_free_wait_missing() -> None:
         NodeSpec("a", ("linux",), "h1", "/w", max_parallel=1),
         NodeSpec("b", ("linux", "shell"), "h2", "/w", max_parallel=2),
     ]
-    assert pick_node(nodes, "linux", {"a": 0}) is nodes[0]
-    assert pick_node(nodes, "linux", {"a": 1}) is nodes[1]
-    assert pick_node(nodes, "linux", {"a": 1, "b": 2}) == "wait"
+    assert pick_node(nodes, "linux", {"a": {"linux": 0}}) is nodes[0]
+    assert pick_node(nodes, "linux", {"a": {"linux": 1}}) is nodes[1]
+    assert pick_node(nodes, "linux", {"a": {"linux": 1}, "b": {"linux": 2}}) == "wait"
     assert pick_node(nodes, "gpu", {}) == "missing"
+
+
+def test_pick_node_label_limit_full_skips_to_other_label() -> None:
+    """Refs #9390 AC1."""
+    nodes = [
+        NodeSpec(
+            "a",
+            ("impl", "research"),
+            "h",
+            "/w",
+            max_parallel=3,
+            label_limits=(("impl", 1), ("research", 2)),
+        ),
+        NodeSpec("b", ("impl",), "h2", "/w", max_parallel=1, label_limits=(("impl", 1),)),
+    ]
+    busy = {"a": {"impl": 1}}
+    assert pick_node(nodes, "impl", busy) is nodes[1]
+    assert pick_node(nodes, "research", busy) is nodes[0]
+
+
+def test_pick_node_zero_limit_is_not_candidate() -> None:
+    """Refs #9390 AC3."""
+    nodes = [
+        NodeSpec(
+            "zero",
+            ("research",),
+            "h0",
+            "/w",
+            label_limits=(("impl", 0), ("research", 1)),
+        ),
+        NodeSpec(
+            "one",
+            ("impl",),
+            "h1",
+            "/w",
+            label_limits=(("impl", 1),),
+        ),
+    ]
+    assert pick_node(nodes, "impl", {}) is nodes[1]
+    assert pick_node(nodes, "impl", {"one": {"impl": 1}}) == "wait"
+    only_zero = [nodes[0]]
+    assert pick_node(only_zero, "impl", {}) == "missing"
+
+
+def test_load_nodes_label_limits_default_max_parallel_is_sum(tmp_path: Path) -> None:
+    """Refs #9390 AC6."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: sum-default\n"
+        "    ssh: h\n"
+        "    workdir: /w\n"
+        "    labels: {impl: 1, research: 2}\n"
+        "  - name: capped\n"
+        "    ssh: h\n"
+        "    workdir: /w\n"
+        "    labels: {impl: 1, research: 2}\n"
+        "    max_parallel: 2\n",
+        encoding="utf-8",
+    )
+    specs = load_nodes(path)
+    assert specs[0].max_parallel == 3
+    assert specs[1].max_parallel == 2
+    busy = {"capped": {"impl": 1, "research": 1}}
+    assert pick_node([specs[1]], "research", busy) == "wait"
+
+
+@pytest.mark.parametrize(
+    ("body", "needle"),
+    [
+        (
+            "nodes:\n"
+            "  - name: a\n"
+            "    ssh: h\n"
+            "    workdir: /w\n"
+            "    labels: {impl: -1}\n",
+            "labels",
+        ),
+        (
+            "nodes:\n"
+            "  - name: a\n"
+            "    local: true\n"
+            "    labels: {impl: 1}\n"
+            "  - name: b\n"
+            "    local: true\n"
+            "    labels: {gpu: 1}\n",
+            "local",
+        ),
+        (
+            "nodes:\n"
+            "  - name: a\n"
+            "    local: true\n"
+            "    ssh: h\n"
+            "    labels: {impl: 1}\n",
+            "ssh",
+        ),
+    ],
+)
+def test_load_nodes_rejects_invalid_label_limits_and_local(
+    tmp_path: Path, body: str, needle: str
+) -> None:
+    """Refs #9390 AC5."""
+    path = tmp_path / "bad.yml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(GhdagError) as exc_info:
+        load_nodes(path)
+    assert exc_info.value.code == "NODES_FILE_INVALID"
+    assert needle in exc_info.value.message.lower()
