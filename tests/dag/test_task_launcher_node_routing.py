@@ -145,7 +145,7 @@ def test_local_node_runs_in_controller_cwd_when_ssh_node_full(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/nexus#9390 AC2 — local node runs when SSH capacity is full."""
+    """Refs #9390 AC2 — local node runs when SSH capacity is full."""
     _install_fake_ssh(tmp_path, monkeypatch)
     ctrl = tmp_path / "ctrl"
     node = tmp_path / "remote"
