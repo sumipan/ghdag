@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -23,8 +24,26 @@ def _local_impl_nodes(tmp_path: Path) -> Path:
     return path
 
 
-def _stamp_cmd(result: Path) -> str:
-    return f"date +%s > {result}"
+_STAMP_SCRIPT = (
+    "import sys, time\n"
+    "start = time.time()\n"
+    "time.sleep(0.3)\n"
+    "end = time.time()\n"
+    "with open(sys.argv[1], 'w', encoding='utf-8') as f:\n"
+    "    f.write(f'{start} {end}')\n"
+)
+
+
+def _stamp_cmd(tmp_path: Path, result: Path) -> str:
+    script = tmp_path / "stamp.py"
+    if not script.exists():
+        script.write_text(_STAMP_SCRIPT, encoding="utf-8")
+    return f"{sys.executable} {script} {result}"
+
+
+def _read_span(result: Path) -> tuple[float, float]:
+    start, end = result.read_text(encoding="utf-8").split()
+    return float(start), float(end)
 
 
 def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
@@ -39,19 +58,19 @@ def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
         [
             {
                 "uuid": "a1",
-                "command": _stamp_cmd(a1_r),
+                "command": _stamp_cmd(tmp_path, a1_r),
                 "depends": [],
                 "annotations": {"node_label": "impl", "node_group": "A"},
             },
             {
                 "uuid": "a2",
-                "command": _stamp_cmd(a2_r),
+                "command": _stamp_cmd(tmp_path, a2_r),
                 "depends": ["a1"],
                 "annotations": {"node_label": "impl", "node_group": "A"},
             },
             {
                 "uuid": "b1",
-                "command": _stamp_cmd(b1_r),
+                "command": _stamp_cmd(tmp_path, b1_r),
                 "depends": [],
                 "annotations": {"node_label": "impl", "node_group": "B"},
             },
@@ -69,7 +88,12 @@ def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
     assert is_done(config.exec_done_dir, "b1")
     succeeded = load_succeeded_from_dir(config.exec_done_dir)
     assert {"a1", "a2", "b1"}.issubset(succeeded)
-    assert float(b1_r.read_text().strip()) >= float(a2_r.read_text().strip())
+    a_start, _ = _read_span(a1_r)
+    _, a_end = _read_span(a2_r)
+    b_start, b_end = _read_span(b1_r)
+    # Group B's first stage must not run while group A still has stages left
+    # (including the gap between a1 finishing and a2 starting).
+    assert b_start >= a_end or b_end <= a_start
 
 
 def test_failed_group_releases_slot_after_dep_failed(tmp_path: Path) -> None:
