@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
+from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag.engine_quarantine import EngineQuarantine
 from ghdag.dag.launch_gates import (
@@ -39,6 +40,7 @@ def test_build_launch_gates_order(tmp_path: Path) -> None:
         quarantine=quarantine,
         waiting=waiting,
         nodes=[],
+        node_groups=NodeGroups(tmp_path / "node-groups.json", lambda: 0.0),
         quota_gate_holder=holder,
         quota_probe_fn=MagicMock(),
         monotonic_fn=lambda: 0.0,
@@ -167,7 +169,7 @@ def test_quota_waiting_gate_restore_drops_done_and_unknown(tmp_path: Path) -> No
     assert gate._waiting_engines == {keep_uuid: ("claude",)}
 
 
-def test_node_gate_waits_fails_or_picks_node() -> None:
+def test_node_gate_waits_fails_or_picks_node(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#8745 AC6."""
     nodes = [
         NodeSpec(
@@ -178,7 +180,8 @@ def test_node_gate_waits_fails_or_picks_node() -> None:
             max_parallel=1,
         ),
     ]
-    gate = NodeGate(nodes)
+    node_groups = NodeGroups(tmp_path / "node-groups.json", lambda: 0.0)
+    gate = NodeGate(nodes, node_groups)
     plan = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={"n1": {"gpu": 1}})
     task_wait = Task(
         uuid="nw",
@@ -348,3 +351,69 @@ def test_apply_resume_respects_workspace_binding(
         effective_cwd=str(child),
     )
     assert "resumed_session_id" not in task2.annotations
+
+
+def _two_impl_nodes() -> list[NodeSpec]:
+    return [
+        NodeSpec(
+            name="n1",
+            labels=("impl",),
+            ssh="h1",
+            workdir="/w1",
+            max_parallel=1,
+        ),
+        NodeSpec(
+            name="n2",
+            labels=("impl",),
+            ssh="h2",
+            workdir="/w2",
+            max_parallel=1,
+        ),
+    ]
+
+
+def test_bound_node_missing_fails_with_group_and_node_name(tmp_path: Path) -> None:
+    """Refs sumipan/nexus#9391 AC5."""
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, lambda: 1.0)
+    groups.acquire("g", "vanished", "impl")
+    gate = NodeGate(_two_impl_nodes(), groups)
+    task = Task(
+        uuid="t1",
+        command="echo",
+        annotations={"node_label": "impl", "node_group": "g"},
+    )
+    plan = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
+    verdict = gate.check("t1", task, plan)
+    assert verdict.outcome == "fail"
+    assert verdict.failure_message is not None
+    assert "g" in verdict.failure_message
+    assert "vanished" in verdict.failure_message
+
+
+def test_released_group_waits_for_bound_node_only(tmp_path: Path) -> None:
+    """Refs sumipan/nexus#9391 AC4."""
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, lambda: 1.0)
+    groups.acquire("g", "n1", "impl")
+    groups.release_finished(
+        {"first": Task(
+            uuid="first",
+            command="echo",
+            annotations={"node_label": "impl", "node_group": "g"},
+        )},
+        {"first"},
+    )
+    gate = NodeGate(_two_impl_nodes(), groups)
+    task = Task(
+        uuid="second",
+        command="echo",
+        annotations={"node_label": "impl", "node_group": "g"},
+    )
+    plan = LaunchPlan(
+        cwd="/tmp",
+        engine="shell",
+        busy_counts={"n1": {"impl": 1}},
+    )
+    verdict = gate.check("second", task, plan)
+    assert verdict.outcome == "wait"
