@@ -250,7 +250,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 
 | Command | Arguments (defaults) |
 |---|---|
-| `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`$GHDAG_STATE_DIR/quota-gate.json` or `<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file listing remote SSH execution nodes) |
+| `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`$GHDAG_STATE_DIR/quota-gate.json` or `<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default) |
 | `watch` | `workflows_dir`; `--interval-sec SEC` (`30`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--state-dir PATH` (`$GHDAG_STATE_DIR/.pipeline-state` or `<exec.jsonl parent's parent>/.pipeline-state`) |
 | `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch`; `--reason TEXT`; `--state-dir PATH` (as `watch`) |
 | `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`$GHDAG_EXEC_JSONL` or `jobs/exec.jsonl`); `--state-dir PATH` (`$GHDAG_STATE_DIR/.pipeline-state` or `.pipeline-state`); `--done-dir PATH` / `--running-dir PATH` (`$GHDAG_STATE_DIR/done` / `running` or `<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
@@ -269,6 +269,9 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | `quota resume` | `engine`; `--state-dir DIR` (as above) |
 | `quota status` | `--state-dir DIR` (as above); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--done-dir PATH` (`$GHDAG_STATE_DIR/done` or `<exec.jsonl parent>/done`) |
 | `quota probe` | `engine`; `--model MODEL` (probe-specific default); `--timeout SEC` (`120`); `--state-dir DIR` (as above) |
+| `node drain` | `name`; `--nodes PATH` (required; the name must be defined there); `--reason TEXT`; `--state-dir DIR` (`$GHDAG_STATE_DIR` or `jobs`; contains `node-drain.json`) |
+| `node resume` | `name`; `--state-dir DIR` (as above) |
+| `node status` | `--state-dir DIR` (as above) |
 | `schema list` | none |
 | `schema show` | `name` (logical name without `.schema.json`) |
 | `tools list` | `--path PATH` (required) |
@@ -534,9 +537,12 @@ The intake side and the execution side never import each other; `import-linter` 
 | `.sessions/` | the runner | `resume_from` steps | Engine session IDs per task |
 | `quota-gate.json` | `QuotaGate`, `ghdag quota` | launch admission | [Quota state](#quota-state-quota-gatejson) |
 | `.pipeline-state/` | `TaskQueue` | dispatcher, `ghdag status`, `ghdag dag recover` | Which tasks belong to which Issue / handler run |
+| `node-groups.json` | the runner | the runner | [Node group](#execution-nodes) bindings: node, label, whether the group holds a slot, last launch time |
+| `node-drain.json` | `ghdag node drain` / `resume` | the runner, `ghdag node status` | Drained nodes with reason and time |
+| `node-unreachable.json` | the runner | the runner, `ghdag node status` | Nodes skipped after an `ssh` failure, with the end time and the last stderr lines |
 | `jobs/latency_span.jsonl` | `ghdag.audit.span.emit_span` | external tracing tools | One latency span per line |
 
-`exec.jsonl` and `audit.jsonl` always live in the queue directory (`jobs/`). The runtime state (`done/`, `running/`, `cancel/`, `events/`, `.sessions/`, `quota-gate.json`, `.pipeline-state/`) moves to `$GHDAG_STATE_DIR` when that variable is set.
+`exec.jsonl` and `audit.jsonl` always live in the queue directory (`jobs/`). The runtime state (`done/`, `running/`, `cancel/`, `events/`, `.sessions/`, `quota-gate.json`, `node-*.json`, `.pipeline-state/`) moves to `$GHDAG_STATE_DIR` when that variable is set.
 
 ### Runner lifecycle
 
@@ -555,6 +561,60 @@ The intake side and the execution side never import each other; `import-linter` 
 | First SIGTERM / SIGINT | Stops launching, records `interrupted_at` for the running tasks, and waits for them up to `task_timeout` (no wait when it is `None`); whatever remains is terminated |
 | Second SIGTERM / SIGINT | Exits immediately |
 | Restart | Tasks found in `running/` are adopted if their process is alive and closed with `ORPHANED_ON_RESTART` if not. Tasks interrupted by a shutdown are relaunched once with the same UUID and `GHDAG_PREVIOUS_ATTEMPT=interrupted` |
+
+### Execution nodes
+
+Some steps can run on a machine other than the one running `ghdag run`. Pass a nodes file with `ghdag run --nodes PATH`; without it every task runs locally.
+
+```yaml
+nodes:
+  - name: controller
+    local: true
+    labels: {review: 2}
+  - name: build-a
+    ssh: build-a.example.internal
+    workdir: /srv/ghdag
+    labels: {impl: 2, review: 1}
+    max_parallel: 2
+  - name: gpu-1
+    ssh: gpu-1.example.internal
+    workdir: /srv/ghdag
+    labels: {gpu: 1}
+```
+
+| Key | Rule |
+|---|---|
+| `name` | Required non-empty string, unique in the file |
+| `labels` | Required. Label -> number of tasks with that label the node runs at once (integer >= 0). At least one label needs a value >= 1; a label with `0` is never picked |
+| `max_parallel` | Optional integer >= 1: tasks the node runs at once across all labels. Defaults to the sum of the `labels` values |
+| `local` | Optional. `true` means the machine running `ghdag run`; tasks picked for it run as local subprocesses. At most one node per file, and not together with `ssh` / `workdir` |
+| `ssh` / `workdir` | Required unless `local: true`: the `ssh` destination and the directory on the node that tasks run in |
+
+Any error in the file raises `GhdagError` with `code="NODES_FILE_INVALID"`. A step opts in with `node_label` and, optionally, `node_group` ([Workflow YAML](#workflow-yaml)); both accept `${...}` template variables, are expanded at enqueue, and are inherited by fan-out children.
+
+```yaml
+steps:
+  - id: impl
+    template: impl
+    model: <model>
+    node_label: impl
+    node_group: "issue-${issue_number}"
+  - id: test
+    template: test
+    model: <model>
+    depends: [impl]
+    node_label: impl
+    node_group: "issue-${issue_number}"
+```
+
+| Topic | Behavior |
+|---|---|
+| Picking a node | A task without `node_label` runs locally as before. Otherwise the runner walks the nodes in file order and picks the first one that has the label, has room under that label's limit, and has room under `max_parallel`. When none has room, the task waits. When no node has the label at all, the task fails with `UNKNOWN_FAILURE` and `no node has label '<label>'`; if such nodes exist but are all drained or unreachable, it waits instead |
+| Node groups | Tasks with the same `node_group` run on the node the first of them was given. While any task of the group is unfinished, the group holds one slot of its label on that node, whatever the number of its tasks. After the last task finishes, the binding is kept for 30 days from its last launch: a later task with the same group waits for room on the same node. If the bound node is drained or unreachable, the task waits; if the node is no longer defined or no longer has the label, the task fails. Bindings are stored in `node-groups.json` |
+| Inputs on the node | Before an SSH launch, the runner sends the non-empty result files of the task's dependencies and, for engines that take the order file as an argument, the order file, to the same paths relative to `workdir`. Both must be inside the runner's working directory. The node needs only `bash`, `ssh` access and POSIX tools; pushed files are removed when the task ends |
+| Unreachable nodes | When `ssh` exits with `255` before the task started (or while pushing inputs), the task is not failed: it goes back to waiting, and the node is skipped for 60 seconds (`node-unreachable.json`, audit event `node_unreachable`) |
+| Draining | `ghdag node drain <name> --nodes PATH` stops new launches on a node; running tasks continue. `ghdag node resume <name>` undoes it, and `ghdag node status` lists drained and unreachable nodes (`node-drain.json`, audit events `node_drain_started` / `node_drain_resumed`) |
+| Reloading | Before each launch the runner re-reads the nodes file when its modification time or size has changed, without a restart. If the new file is invalid, the previous definition stays in use and the audit event `nodes_reload_failed` is written |
 
 ### Exclusive tasks
 
@@ -725,6 +785,7 @@ Every Python module under `src/ghdag/`.
 | `cli/commands/cleanup.py` | `ghdag cleanup` |
 | `cli/commands/llm.py` | `ghdag llm` |
 | `cli/commands/mcp.py` | `ghdag mcp` |
+| `cli/commands/node.py` | `ghdag node` subcommands |
 | `cli/commands/quota.py` | `ghdag quota` subcommands |
 | `cli/commands/recover.py` | `ghdag dag recover` |
 | `cli/commands/run.py` | `ghdag run` and `--hooks` loading |
@@ -759,8 +820,10 @@ Every Python module under `src/ghdag/`.
 | `core/ports/output.py` | `EngineOutputAdapter` Protocol, `EngineError`, `EngineErrorKind` |
 | `core/ports/quota.py` | `QuotaAdmissionPort` and `QuotaCallPort` Protocols |
 | `dag/__init__.py` | Runner public API |
-| `dag/_nodes.py` | `NodeSpec`, `load_nodes`, `pick_node`: remote SSH execution node definitions from YAML |
-| `dag/_process_host.py` | `LocalProcessHost`: local subprocess launch and process-group control |
+| `dag/_node_groups.py` | `NodeGroups`: persistent node-group bindings (`node-groups.json`) |
+| `dag/_node_state.py` | `NodeState`: drained and unreachable nodes (`node-drain.json`, `node-unreachable.json`) and their audit events |
+| `dag/_nodes.py` | `NodeSpec`, `load_nodes`, `pick_node`, `NodesFile` (reload on change): execution node definitions from YAML |
+| `dag/_process_host.py` | `LocalProcessHost` and `SshProcessHost`: local and SSH subprocess launch, process-group control, and pushing task inputs to a node |
 | `dag/_util.py` | Internal runner helpers |
 | `dag/audit_hooks.py` | `AuditHooks`: `DefaultHooks` plus `audit.jsonl` writes |
 | `dag/circuit_breaker.py` | `CircuitBreakerPolicy`: consecutive-failure breaker |
@@ -770,6 +833,7 @@ Every Python module under `src/ghdag/`.
 | `dag/fanout.py` | Fan-out spec parsing and child record building (`FanoutError`) |
 | `dag/fanout_manager.py` | `FanOutManager`: child generation and join |
 | `dag/hooks.py` | `DefaultHooks` and the `DagHooks` re-export |
+| `dag/launch_gates.py` | Pre-launch gate chain (`run_gates`): engine quarantine, quota waits, node picking (`NodeGate`), route admission |
 | `dag/models.py` | `Task` / `DagConfig` re-export and the internal process record |
 | `dag/parser.py` | `parse_jsonl` for `exec.jsonl` |
 | `dag/recover.py` | `plan_recover` / `execute_recover` (`RecoverError`) |
@@ -926,6 +990,8 @@ Workflow definitions live under one directory in two layouts: top-level `<dir>/<
 | | `skill_name` | string | no | none | Skill the step invokes (used by the static I/O type check) |
 | | `render` | string | no | `frozen` | `frozen` expands the template at enqueue; `live` expands it when the task runs |
 | | `env_passthrough` | list | no | `[]` | Host variables exempt from `GHDAG_TASK_ENV_DENY` |
+| | `node_label` | string | no | none | Run the step on an [execution node](#execution-nodes) with this label; `${...}` is expanded |
+| | `node_group` | string | no | none | Run steps with the same expanded name on the same [execution node](#execution-nodes) |
 
 Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`.
 
@@ -939,6 +1005,7 @@ Step validation errors carry these codes:
 | `STEP_DEPENDENCY_UNKNOWN` | `depends` names an unknown step |
 | `STEP_DEPENDENCY_CYCLE` | `depends` has a cycle |
 | `STEP_RESUME_FROM_INVALID` | `resume_from` is unknown or uses a different engine |
+| `STEP_NODE_LABEL_INVALID` / `STEP_NODE_GROUP_INVALID` | `node_label` / `node_group` is not a string, is blank or has invalid `${...}` syntax |
 
 ### exec.jsonl task fields
 
