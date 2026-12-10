@@ -774,3 +774,42 @@ exec /bin/bash -c "${@: -1}"
     if result_path.is_file():
         assert "ghdag-wrap: started" not in result_path.read_text(encoding="utf-8")
     assert launcher._node_state.excluded() == {}
+
+
+def test_launch_ssh_255_before_wrapper_discards_new_node_group(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 — a group first bound by the requeued launch is released."""
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-wrap* ]]; then exit 255; fi
+exit 0
+""",
+    )
+    ctrl = tmp_path / "ctrl"
+    ctrl.mkdir()
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [impl]\n"
+        "    ssh: build-1\n"
+        f"    workdir: {ctrl}\n"
+        "    max_parallel: 1\n",
+        encoding="utf-8",
+    )
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    task = Task(
+        uuid="grouped",
+        command="echo hi",
+        annotations={"node_label": "impl", "node_group": "G"},
+    )
+    assert launcher.launch("grouped", task) is True
+    assert launcher._node_groups.lookup("G") is not None
+    _wait_launcher_idle(launcher, "grouped")
+    assert not is_done(tmp_path / "jobs" / "done", "grouped")
+    assert launcher._node_groups.lookup("G") is None
+    assert task.command == "echo hi"
