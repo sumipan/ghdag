@@ -20,6 +20,25 @@ from ghdag.dag.task_launcher import TaskLauncher
 from ghdag.io.done import is_done, read_done_content
 
 
+def _two_impl_nodes_yaml(tmp_path: Path) -> Path:
+    path = tmp_path / "nodes-two-impl.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [impl]\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/ghdag\n"
+        "    max_parallel: 1\n"
+        "  - name: build-2\n"
+        "    labels: [impl]\n"
+        "    ssh: build-2\n"
+        "    workdir: /srv/ghdag\n"
+        "    max_parallel: 1\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def _nodes_yaml(tmp_path: Path, *, max_parallel: int = 1) -> Path:
     path = tmp_path / "nodes.yml"
     path.write_text(
@@ -199,6 +218,41 @@ def test_local_node_runs_in_controller_cwd_when_ssh_node_full(
     assert launcher._running["remote-task"].node == "remote-1"
     launcher._process_host.terminate_group(remote_rt.proc.pid)
     remote_rt.proc.wait()
+
+
+@patch("ghdag.dag._process_host.subprocess.Popen")
+def test_same_node_group_launches_on_bound_node(
+    mock_popen: MagicMock,
+    tmp_path: Path,
+) -> None:
+    """AC1 — second group task uses first task's node."""
+    proc = MagicMock()
+    proc.pid = 31
+    proc.stderr = io.BytesIO()
+    proc.stdout = io.BytesIO()
+    mock_popen.return_value = proc
+    launcher = _make_launcher(tmp_path, nodes_path=_two_impl_nodes_yaml(tmp_path))
+    first = Task(
+        uuid="g-first",
+        command="echo one",
+        annotations={"node_label": "impl", "node_group": "g"},
+    )
+    assert launcher.launch("g-first", first) is True
+    first_running = json.loads(
+        (tmp_path / "jobs" / "running" / "g-first.json").read_text(encoding="utf-8")
+    )
+    bound_node = first_running["node"]
+
+    second = Task(
+        uuid="g-second",
+        command="echo two",
+        annotations={"node_label": "impl", "node_group": "g"},
+    )
+    assert launcher.launch("g-second", second) is True
+    second_running = json.loads(
+        (tmp_path / "jobs" / "running" / "g-second.json").read_text(encoding="utf-8")
+    )
+    assert second_running["node"] == bound_node
 
 
 @patch("ghdag.dag._process_host.subprocess.Popen")

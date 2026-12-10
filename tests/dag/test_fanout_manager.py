@@ -232,3 +232,53 @@ class TestFanOutManagerUnit:
         for line in lines:
             record = json.loads(line)
             assert record["annotations"]["workflow_dir"] == wf_dir
+
+    def test_children_inherit_node_label_and_group(self, tmp_path):
+        """AC8."""
+        import json
+
+        from ghdag.dag.fanout import FanOutItem, FanOutSpec
+        from ghdag.dag.fanout_manager import FanOutManager
+        from ghdag.dag.hooks import DagHooks
+        from ghdag.dag.models import Task
+
+        queue = tmp_path / "jobs"
+        queue.mkdir()
+        config = _make_config(tmp_path, "")
+        lines: list[str] = []
+        fm = FanOutManager(
+            config,
+            MagicMock(spec=DagHooks),
+            lambda line, _p: lines.append(line),
+            lambda _: None,
+        )
+        parent_uuid = "parent"
+        task = Task(
+            uuid=parent_uuid,
+            command="true",
+            engine="claude",
+            model="claude-sonnet-4-6",
+            annotations={"node_label": "impl", "node_group": "issue-g"},
+        )
+        spec = FanOutSpec(
+            children=[
+                FanOutItem(id="cmd", command="echo cmd"),
+                FanOutItem(id="prompt", prompt="do prompt"),
+            ]
+        )
+        metrics = TaskMetrics(
+            uuid=parent_uuid,
+            engine="claude",
+            model="claude-sonnet-4-6",
+            wall_time_sec=1.0,
+            token_count=None,
+            status="success",
+            started_at=1_700_000_000.0,
+            finished_at=1_700_000_000.0,
+        )
+        fm.spawn(parent_uuid, task, spec, metrics, queue_dir=queue)
+        assert len(lines) == 2
+        for line in lines:
+            record = json.loads(line)
+            assert record["annotations"]["node_label"] == "impl"
+            assert record["annotations"]["node_group"] == "issue-g"
