@@ -373,7 +373,7 @@ def _two_impl_nodes() -> list[NodeSpec]:
 
 
 def test_bound_node_missing_fails_with_group_and_node_name(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC5."""
+    """AC5."""
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, lambda: 1.0)
     groups.acquire("g", "vanished", "impl")
@@ -392,7 +392,7 @@ def test_bound_node_missing_fails_with_group_and_node_name(tmp_path: Path) -> No
 
 
 def test_released_group_waits_for_bound_node_only(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC4."""
+    """AC4."""
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, lambda: 1.0)
     groups.acquire("g", "n1", "impl")

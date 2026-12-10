@@ -234,7 +234,7 @@ class TestFanOutManagerUnit:
             assert record["annotations"]["workflow_dir"] == wf_dir
 
     def test_children_inherit_node_label_and_group(self, tmp_path):
-        """Refs sumipan/nexus#9391 AC8."""
+        """AC8."""
         import json
 
         from ghdag.dag.fanout import FanOutItem, FanOutSpec

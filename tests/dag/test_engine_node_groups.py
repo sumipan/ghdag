@@ -1,4 +1,4 @@
-"""DagEngine node_group slot sharing — sumipan/nexus#9391."""
+"""DagEngine node_group slot sharing."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _stamp_cmd(result: Path) -> str:
 
 
 def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC2."""
+    """AC2."""
     jobs = tmp_path / "jobs"
     jobs.mkdir(parents=True)
     a1_r = jobs / "a1.ts"
@@ -73,7 +73,7 @@ def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
 
 
 def test_failed_group_releases_slot_after_dep_failed(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC3."""
+    """AC3."""
     jobs = tmp_path / "jobs"
     jobs.mkdir(parents=True)
     b1_r = jobs / "b1.ok"

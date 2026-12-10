@@ -225,7 +225,7 @@ def test_same_node_group_launches_on_bound_node(
     mock_popen: MagicMock,
     tmp_path: Path,
 ) -> None:
-    """Refs sumipan/nexus#9391 AC1 — second group task uses first task's node."""
+    """AC1 — second group task uses first task's node."""
     proc = MagicMock()
     proc.pid = 31
     proc.stderr = io.BytesIO()
