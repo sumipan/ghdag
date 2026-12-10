@@ -458,6 +458,63 @@ handlers:
     assert err.hint
 
 
+@pytest.mark.parametrize(
+    "node_group_yaml",
+    [
+        '""',
+        '"  "',
+        "3",
+        "[g]",
+        '"${g"',
+        "null",
+    ],
+    ids=["empty", "whitespace", "integer", "list", "unclosed_placeholder", "null"],
+)
+def test_node_group_invalid_raises_with_code_and_hint(
+    tmp_path, node_group_yaml: str
+) -> None:
+    """Refs #9404 AC4."""
+    yaml_content = f"""\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        model: claude-sonnet-4-6
+        node_group: {node_group_yaml}
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    err = exc_info.value
+    assert err.code == "STEP_NODE_GROUP_INVALID"
+    assert err.hint
+
+
+def test_step_node_group_loaded(tmp_path) -> None:
+    """Refs #9404 AC5."""
+    yaml_content = """\
+name: test
+triggers:
+  - label: "pipeline:draft-ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: step1
+        model: claude-sonnet-4-6
+        node_group: "${pipeline_id}"
+"""
+    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+    _make_templates(tmp_path, "step1")
+    step = load_workflows(tmp_path)[0].handlers["h"].steps[0]
+    assert step.node_group == "${pipeline_id}"
+
+
 def test_step_route_loaded(tmp_path):
     """Refs sumipan/ghdag#8361 AC1 — route step exposes primary engine/model from head candidate."""
     yaml_content = """\
