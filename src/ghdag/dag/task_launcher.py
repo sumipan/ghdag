@@ -342,6 +342,8 @@ class TaskLauncher:
         self._nodes_file: NodesFile | None = None
         self._nodes: list[NodeSpec] = []
         self._node_hosts: dict[str, SshProcessHost] = {}
+        # uuid -> (command before apply_resume, node group bound by this launch)
+        self._remote_launch_ctx: dict[str, tuple[str, str | None]] = {}
         if config.nodes_path is not None:
             self._nodes_file = NodesFile(config.nodes_path)
             self._nodes = self._nodes_file.nodes
@@ -798,6 +800,11 @@ class TaskLauncher:
             and label
         ):
             self._node_groups.acquire(group, spawn_node_name, label)
+        if isinstance(spawn_host, SshProcessHost):
+            self._remote_launch_ctx[uuid] = (
+                command_before_resume,
+                group if group_was_new and isinstance(group, str) else None,
+            )
         try:
             self._hooks.on_task_start(uuid, task)
         except Exception as exc:
@@ -922,6 +929,7 @@ class TaskLauncher:
         was_timeout = rt.term_sent_at is not None and not was_cancelled and not was_interrupted
         finished_at = time.time()
         del self._running[uuid]
+        launch_ctx = self._remote_launch_ctx.pop(uuid, None)
         self._cancelled.discard(uuid)
         self._interrupting.discard(uuid)
         if isinstance(rt.host, SshProcessHost):
@@ -944,6 +952,11 @@ class TaskLauncher:
             and not started
             and rt.node is not None
         ):
+            if launch_ctx is not None:
+                command_before_resume, new_group = launch_ctx
+                self._restore_task_after_resume(rt.task, command_before_resume)
+                if new_group is not None:
+                    self._node_groups.discard(new_group)
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:
