@@ -7,6 +7,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.163.2 - 2026-12-11
+
+### Added
+
+- dag: add per-label node limits and local controller nodes
+- dag: bind node_group tasks to a shared node slot
+- dag: add node drain, config reload, and SSH 255 requeue
+- workflow: accept node_group on workflow steps (#9404)
+
+### Changed
+
+- list ghdag node commands in README and parser contract
+- readme: document execution nodes, node groups and node commands
+- dag: move node launch steps out of TaskLauncher (#9416)
+
+### Fixed
+
+- repair: narrow ssh/workdir YAML fields for mypy (#9390)
+- repair: resolve mypy loop variable narrowing in node state (#9392)
+
 ## 0.163.1 - 2026-12-10
 
 ### Added
