@@ -81,7 +81,7 @@ def test_pick_node_first_free_wait_missing() -> None:
 
 
 def test_pick_node_label_limit_full_skips_to_other_label() -> None:
-    """Refs sumipan/nexus#9390 AC1."""
+    """Refs #9390 AC1."""
     nodes = [
         NodeSpec(
             "a",
@@ -99,7 +99,7 @@ def test_pick_node_label_limit_full_skips_to_other_label() -> None:
 
 
 def test_pick_node_zero_limit_is_not_candidate() -> None:
-    """Refs sumipan/nexus#9390 AC3."""
+    """Refs #9390 AC3."""
     nodes = [
         NodeSpec(
             "zero",
@@ -123,7 +123,7 @@ def test_pick_node_zero_limit_is_not_candidate() -> None:
 
 
 def test_load_nodes_label_limits_default_max_parallel_is_sum(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9390 AC6."""
+    """Refs #9390 AC6."""
     path = tmp_path / "nodes.yml"
     path.write_text(
         "nodes:\n"
@@ -179,7 +179,7 @@ def test_load_nodes_label_limits_default_max_parallel_is_sum(tmp_path: Path) -> 
 def test_load_nodes_rejects_invalid_label_limits_and_local(
     tmp_path: Path, body: str, needle: str
 ) -> None:
-    """Refs sumipan/nexus#9390 AC5."""
+    """Refs #9390 AC5."""
     path = tmp_path / "bad.yml"
     path.write_text(body, encoding="utf-8")
     with pytest.raises(GhdagError) as exc_info:
