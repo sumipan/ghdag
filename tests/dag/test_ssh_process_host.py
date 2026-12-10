@@ -22,6 +22,7 @@ from ghdag.dag._process_host import (
     build_wrapper_script,
     plan_node_inputs,
     split_stdin_redirect,
+    split_wrapper_marker,
 )
 
 NODE_BASH = "/bin/bash"
@@ -126,11 +127,15 @@ def test_wrapper_passes_stdin_stdout_and_exit_code(tmp_path: Path) -> None:
     proc0 = _invoke_wrapper(tmp_path, "cat; exit 0", stdin=b"payload\n")
     assert proc0.returncode == 0
     assert proc0.stdout == b"payload\n"
-    assert proc0.stderr == b""
+    _started0, stderr0 = split_wrapper_marker(proc0.stderr)
+    assert _started0 is True
+    assert stderr0 == b""
 
     proc5 = _invoke_wrapper(tmp_path, "exit 5")
     assert proc5.returncode == 5
-    assert proc5.stderr == b""
+    _started5, stderr5 = split_wrapper_marker(proc5.stderr)
+    assert _started5 is True
+    assert stderr5 == b""
 
 
 def test_wrapper_pgid_file_lifecycle_and_signal_script_stops_children(
@@ -346,11 +351,12 @@ def test_push_inputs_failure_reason_includes_remote_stderr_tail(
     payload_file.write_text("x\n", encoding="utf-8")
     err = host.push_inputs("u1", [(payload_file, "payload.md")])
     assert err is not None
-    assert err.endswith(
+    assert err.message.endswith(
         "ssh exited 1: line-three | line-four | read: -N: invalid option"
     )
-    assert "line-one" not in err
-    assert "line-two" not in err
+    assert err.unreachable is False
+    assert "line-one" not in err.message
+    assert "line-two" not in err.message
 
 
 def test_push_inputs_failure_reason_without_stderr_is_unchanged(
@@ -369,4 +375,17 @@ def test_push_inputs_failure_reason_without_stderr_is_unchanged(
     payload_file.write_text("x\n", encoding="utf-8")
     err = host.push_inputs("u1", [(payload_file, "payload.md")])
     assert err is not None
-    assert err.endswith("ssh exited 1")
+    assert err.message.endswith("ssh exited 1")
+    assert err.unreachable is False
+
+
+def test_split_wrapper_marker() -> None:
+    """Refs #9392 AC13."""
+    raw = b"Warning: something\nghdag-wrap: started\ncommand failed\n"
+    started, cleaned = split_wrapper_marker(raw)
+    assert started is True
+    assert cleaned == b"Warning: something\ncommand failed\n"
+    no_marker = b"ssh: connect failed\n"
+    started2, cleaned2 = split_wrapper_marker(no_marker)
+    assert started2 is False
+    assert cleaned2 == no_marker

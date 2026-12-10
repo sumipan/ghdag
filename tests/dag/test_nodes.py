@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.core.exceptions import GhdagError
-from ghdag.dag._nodes import NodeSpec, load_nodes, pick_node
+from ghdag.dag._nodes import NodesFile, NodeSpec, load_nodes, pick_node
 
 
 def test_load_nodes_reads_valid_file(tmp_path: Path) -> None:
@@ -186,3 +186,30 @@ def test_load_nodes_rejects_invalid_label_limits_and_local(
         load_nodes(path)
     assert exc_info.value.code == "NODES_FILE_INVALID"
     assert needle in exc_info.value.message.lower()
+
+
+def test_nodes_file_refresh_updates_in_place(tmp_path: Path) -> None:
+    """Refs #9392 — refresh swaps node list contents when the file changes."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [linux]\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/a\n"
+        "    max_parallel: 1\n",
+        encoding="utf-8",
+    )
+    nodes_file = NodesFile(path)
+    assert nodes_file.refresh() is False
+    path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [linux]\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/a\n"
+        "    max_parallel: 2\n",
+        encoding="utf-8",
+    )
+    assert nodes_file.refresh() is True
+    assert nodes_file.nodes[0].max_parallel == 2

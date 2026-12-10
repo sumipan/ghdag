@@ -26,6 +26,7 @@ from ghdag.config.env import (
     stall_guard_stall_sec,
 )
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
+from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import (
@@ -45,12 +46,15 @@ from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import QuotaGate
 
 from ._node_groups import NodeGroups
-from ._nodes import NodeSpec, load_nodes
+from ._node_state import NodeState, audit_nodes_reload_failed
+from ._nodes import NodesFile, NodeSpec
 from ._process_host import (
     LocalProcessHost,
     NodeInputError,
     SshProcessHost,
+    _stderr_tail,
     plan_node_inputs,
+    split_wrapper_marker,
 )
 from ._util import _extract_tee_target, _stderr_reader, _stdout_reader
 from .circuit_breaker import CircuitBreakerPolicy
@@ -335,13 +339,21 @@ class TaskLauncher:
         self._quota_waiting = QuotaWaitingGate(state_dir, self._quota_gate_holder)
         self._node_groups = NodeGroups(state_dir / "node-groups.json", time.time)
         self._process_host = LocalProcessHost()
+        self._nodes_file: NodesFile | None = None
         self._nodes: list[NodeSpec] = []
         self._node_hosts: dict[str, SshProcessHost] = {}
         if config.nodes_path is not None:
-            self._nodes = load_nodes(config.nodes_path)
+            self._nodes_file = NodesFile(config.nodes_path)
+            self._nodes = self._nodes_file.nodes
             self._node_hosts = {
                 n.name: SshProcessHost(n) for n in self._nodes if not n.local
             }
+        self._audit_path = Path(config.audit_path or state_dir / "audit.jsonl")
+        self._node_state = NodeState(
+            state_dir,
+            time.time,
+            audit_path=self._audit_path,
+        )
         self._quota_probe_fn = quota_probe_fn
         self._monotonic_fn = monotonic_fn
         self._gates = build_launch_gates(
@@ -349,10 +361,11 @@ class TaskLauncher:
             waiting=self._quota_waiting,
             nodes=self._nodes,
             node_groups=self._node_groups,
+            node_state=self._node_state,
             quota_gate_holder=self._quota_gate_holder,
             quota_probe_fn=self._quota_probe_fn,
             monotonic_fn=self._monotonic_fn,
-            audit_path=Path(config.audit_path or state_dir / "audit.jsonl"),
+            audit_path=self._audit_path,
             timezone=config.timezone,
         )
         self._orphans = OrphanAdopter(
@@ -588,6 +601,57 @@ class TaskLauncher:
             task.annotations.pop("resumed_session_id", None)
         return False
 
+    def _restore_task_after_resume(self, task: Task, command_before_resume: str) -> None:
+        if task.command != command_before_resume:
+            task.command = command_before_resume
+            task.annotations.pop("_command_without_resume", None)
+            task.annotations.pop("resumed_session_id", None)
+
+    def _requeue_unreachable_node(
+        self,
+        uuid: str,
+        task: Task,
+        node_name: str,
+        stderr_tail: str,
+        *,
+        command_before_resume: str | None = None,
+        node_group: str | None = None,
+        drop_new_group: bool = False,
+    ) -> bool:
+        self._quota_gate.finish_run(task_uuid=uuid)
+        if command_before_resume is not None:
+            self._restore_task_after_resume(task, command_before_resume)
+        self._node_state.mark_unreachable(
+            node_name,
+            stderr_tail,
+            task_uuid=uuid,
+        )
+        if drop_new_group and node_group:
+            self._node_groups.discard(node_group)
+        return False
+
+    def _refresh_nodes_from_file(self) -> None:
+        if self._nodes_file is None:
+            return
+        try:
+            if self._nodes_file.refresh():
+                for spec in self._nodes_file.nodes:
+                    if spec.local or spec.name in self._node_hosts:
+                        continue
+                    self._node_hosts[spec.name] = SshProcessHost(spec)
+        except GhdagError as exc:
+            logger.warning(
+                "nodes file reload failed (%s): %s — keeping previous definition",
+                self._nodes_file.path,
+                exc.message,
+            )
+            audit_nodes_reload_failed(
+                self._audit_path,
+                path=str(self._nodes_file.path),
+                error=exc.message,
+                observed_at=datetime.now(timezone.utc),
+            )
+
     def launch(
         self,
         uuid: str,
@@ -595,6 +659,7 @@ class TaskLauncher:
         deps: Sequence[Task] = (),
     ) -> bool:
         """Start a subprocess for the given task and register it in _running."""
+        self._refresh_nodes_from_file()
         cwd = str(self._config.cwd) if self._config.cwd else None
         launch_engine = task.engine
         if launch_engine is None:
@@ -641,6 +706,13 @@ class TaskLauncher:
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
 
         spawn_command = task.command
+        group = plan.node_group
+        label = task.annotations.get("node_label")
+        group_was_new = (
+            isinstance(group, str)
+            and bool(group)
+            and self._node_groups.lookup(group) is None
+        )
         if spawn_host is not None and spawn_node_name is not None:
             base_dir = cwd or os.getcwd()
             dep_paths = [
@@ -668,10 +740,23 @@ class TaskLauncher:
             if isinstance(spawn_host, SshProcessHost):
                 push_err = spawn_host.push_inputs(uuid, inputs.files)
                 if push_err is not None:
+                    if push_err.unreachable:
+                        tail = push_err.message
+                        if ": " in tail:
+                            tail = tail.rsplit(": ", 1)[-1]
+                        return self._requeue_unreachable_node(
+                            uuid,
+                            task,
+                            spawn_node_name,
+                            tail,
+                            command_before_resume=command_before_resume,
+                            node_group=group if isinstance(group, str) else None,
+                            drop_new_group=group_was_new,
+                        )
                     return self._fail_node_delivery(
                         uuid,
                         task,
-                        push_err,
+                        push_err.message,
                         command_before_resume=command_before_resume,
                     )
             spawn_command = inputs.command
@@ -705,8 +790,6 @@ class TaskLauncher:
             interrupted_reruns,
             node=spawn_node_name,
         )
-        group = plan.node_group
-        label = task.annotations.get("node_label")
         if (
             isinstance(group, str)
             and group
@@ -845,8 +928,34 @@ class TaskLauncher:
             rt.host.release_inputs(uuid)
         self._join_reader_threads(rt)
         stderr_bytes = rt.stderr_buf.getvalue()
+        if isinstance(rt.host, SshProcessHost):
+            started, stderr_bytes = split_wrapper_marker(stderr_bytes)
+        else:
+            started = False
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
         returncode = rt.proc.returncode if rt.proc.returncode is not None else 1
+
+        if (
+            isinstance(rt.host, SshProcessHost)
+            and not was_cancelled
+            and not was_interrupted
+            and rt.term_sent_at is None
+            and returncode == 255
+            and not started
+            and rt.node is not None
+        ):
+            try:
+                self._quota_gate.finish_run(task_uuid=uuid)
+            except ValueError:
+                logger.exception("Failed to update running registry for [%s]", uuid)
+            tail = _stderr_tail(stderr_bytes)
+            self._node_state.mark_unreachable(
+                rt.node,
+                tail,
+                task_uuid=uuid,
+            )
+            self._cleanup_control_files(uuid)
+            return None
 
         task = rt.task
         engine = task.engine
