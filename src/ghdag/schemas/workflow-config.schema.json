@@ -185,6 +185,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Remote node label copied to task annotations after context expansion."
+        },
+        "node_group": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Node group name copied to task annotations after context expansion; tasks with the same group run on the same node."
         }
       }
     },
