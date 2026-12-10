@@ -27,6 +27,17 @@ if TYPE_CHECKING:
     from ghdag.core.models.workflow import StepConfig
 
 
+def _expand_step_annotation(
+    raw: str | None, context: dict[str, Any], key: str
+) -> str | None:
+    """Expand a step annotation template; return None when unset or blank."""
+    if raw is None:
+        return None
+    tmpl = string.Template(raw)
+    _check_missing_vars(tmpl, context, key)
+    return tmpl.substitute(context).strip() or None
+
+
 class TaskQueue:
     """Handles order/result files, exec.jsonl enqueue, and pipeline bookkeeping."""
 
@@ -299,13 +310,10 @@ class TaskQueue:
                 else:
                     context[f"{dep_id}_result_content"] = ""
 
-            resolved_node_label: str | None = None
-            if step.node_label is not None:
-                label_tmpl = string.Template(step.node_label)
-                _check_missing_vars(label_tmpl, context, "node_label")
-                stripped = label_tmpl.substitute(context).strip()
-                if stripped:
-                    resolved_node_label = stripped
+            resolved_annotations = {
+                "node_label": _expand_step_annotation(step.node_label, context, "node_label"),
+                "node_group": _expand_step_annotation(step.node_group, context, "node_group"),
+            }
 
             order_content = order_builder.build_order(step.template, context)
             order_filename = self.write_order(
@@ -340,8 +348,9 @@ class TaskQueue:
             else:
                 record = _record(engine, step.model)
             record.setdefault("annotations", {})["step_name"] = step_id
-            if resolved_node_label is not None:
-                record.setdefault("annotations", {})["node_label"] = resolved_node_label
+            for key, value in resolved_annotations.items():
+                if value is not None:
+                    record.setdefault("annotations", {})[key] = value
             if step.resume_from:
                 record.setdefault("annotations", {})["resume_from_uuid"] = step_uuid_map[
                     step.resume_from
