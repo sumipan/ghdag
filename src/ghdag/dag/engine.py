@@ -157,6 +157,7 @@ class DagEngine:
                     known_done.add(inv_uuid)
 
             self._propagate_dep_failed(known_done, known_succeeded)
+            self._launcher.release_node_groups(self._tasks, known_done)
 
             gate = self._exclusive_gate(known_done, known_succeeded)
             self._write_exclusive_state(gate)

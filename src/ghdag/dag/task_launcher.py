@@ -44,6 +44,7 @@ from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
 from ghdag.quota import QuotaGate
 
+from ._node_groups import NodeGroups
 from ._nodes import NodeSpec, load_nodes
 from ._process_host import (
     LocalProcessHost,
@@ -332,6 +333,7 @@ class TaskLauncher:
         self._last_deferred: dict[str, str] = {}
         state_dir = self._state_dir()
         self._quota_waiting = QuotaWaitingGate(state_dir, self._quota_gate_holder)
+        self._node_groups = NodeGroups(state_dir / "node-groups.json", time.time)
         self._process_host = LocalProcessHost()
         self._nodes: list[NodeSpec] = []
         self._node_hosts: dict[str, SshProcessHost] = {}
@@ -346,6 +348,7 @@ class TaskLauncher:
             quarantine=self._engine_quarantine,
             waiting=self._quota_waiting,
             nodes=self._nodes,
+            node_groups=self._node_groups,
             quota_gate_holder=self._quota_gate_holder,
             quota_probe_fn=self._quota_probe_fn,
             monotonic_fn=self._monotonic_fn,
@@ -493,10 +496,22 @@ class TaskLauncher:
     ) -> LocalProcessHost | SshProcessHost:
         return rt.host or self._process_host
 
+    def _task_uses_node_group(self, task: Task) -> bool:
+        group = task.annotations.get("node_group")
+        label = task.annotations.get("node_label")
+        return (
+            isinstance(group, str)
+            and bool(group)
+            and isinstance(label, str)
+            and bool(label)
+        )
+
     def _node_busy_counts(self) -> dict[str, dict[str, int]]:
         counts: dict[str, dict[str, int]] = {}
 
         def bump(node: str, task: Task) -> None:
+            if self._task_uses_node_group(task):
+                return
             label = task.annotations.get("node_label")
             if not isinstance(label, str) or not label:
                 return
@@ -509,7 +524,18 @@ class TaskLauncher:
         for at in self._adopted.values():
             if at.node:
                 bump(at.node, at.task)
+        for node_name, labels in self._node_groups.held_slots().items():
+            node_counts = counts.setdefault(node_name, {})
+            for label, occupied in labels.items():
+                node_counts[label] = node_counts.get(label, 0) + occupied
         return counts
+
+    def release_node_groups(
+        self,
+        tasks: dict[str, Task],
+        done: set[str],
+    ) -> list[str]:
+        return self._node_groups.release_finished(tasks, done)
 
     def _report_gate_failure(self, uuid: str, task: Task, message: str) -> None:
         if task.result_path is not None:
@@ -679,6 +705,16 @@ class TaskLauncher:
             interrupted_reruns,
             node=spawn_node_name,
         )
+        group = plan.node_group
+        label = task.annotations.get("node_label")
+        if (
+            isinstance(group, str)
+            and group
+            and spawn_node_name is not None
+            and isinstance(label, str)
+            and label
+        ):
+            self._node_groups.acquire(group, spawn_node_name, label)
         try:
             self._hooks.on_task_start(uuid, task)
         except Exception as exc:
