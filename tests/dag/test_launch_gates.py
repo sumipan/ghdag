@@ -179,7 +179,7 @@ def test_node_gate_waits_fails_or_picks_node() -> None:
         ),
     ]
     gate = NodeGate(nodes)
-    plan = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={"n1": 1})
+    plan = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={"n1": {"gpu": 1}})
     task_wait = Task(
         uuid="nw",
         command="echo",
