@@ -33,39 +33,35 @@ from ghdag.core.models.workflow import (
 logger = logging.getLogger(__name__)
 
 _ROUTE_ITEM_KEYS = frozenset({"engine", "model"})
-_NODE_LABEL_HINT = (
-    "node_label must be a non-empty string, e.g. 'gpu' or '${node}'"
-)
+_STEP_TEMPLATE_KEY_EXAMPLES = {
+    "node_label": "'gpu' or '${node}'",
+    "node_group": "'impl' or '${pipeline_id}'",
+}
 
 
-def _validate_step_node_label(
+def _validate_step_template_key(
+    key: str,
     value: object,
     *,
     handler_name: str,
     step_index: int,
     filename: str,
 ) -> None:
+    code = f"STEP_{key.upper()}_INVALID"
+    hint = f"{key} must be a non-empty string, e.g. {_STEP_TEMPLATE_KEY_EXAMPLES[key]}"
+    where = f"handler '{handler_name}' step[{step_index}].{key}"
     if not isinstance(value, str):
         raise ValidationError(
-            f"handler '{handler_name}' step[{step_index}].node_label "
-            f"must be a string: {filename}",
-            code="STEP_NODE_LABEL_INVALID",
-            hint=_NODE_LABEL_HINT,
+            f"{where} must be a string: {filename}", code=code, hint=hint,
         )
     tmpl = string.Template(value)
     if not tmpl.is_valid():
         raise ValidationError(
-            f"handler '{handler_name}' step[{step_index}].node_label "
-            f"has invalid template syntax: {filename}",
-            code="STEP_NODE_LABEL_INVALID",
-            hint=_NODE_LABEL_HINT,
+            f"{where} has invalid template syntax: {filename}", code=code, hint=hint,
         )
     if not tmpl.get_identifiers() and not value.strip():
         raise ValidationError(
-            f"handler '{handler_name}' step[{step_index}].node_label "
-            f"must not be empty: {filename}",
-            code="STEP_NODE_LABEL_INVALID",
-            hint=_NODE_LABEL_HINT,
+            f"{where} must not be empty: {filename}", code=code, hint=hint,
         )
 
 
@@ -492,13 +488,15 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].render must be 'frozen' or 'live' "
                     f"(got {render!r}): {filename}"
                 )
-            if "node_label" in step:
-                _validate_step_node_label(
-                    step["node_label"],
-                    handler_name=handler_name,
-                    step_index=i,
-                    filename=filename,
-                )
+            for key in ("node_label", "node_group"):
+                if key in step:
+                    _validate_step_template_key(
+                        key,
+                        step[key],
+                        handler_name=handler_name,
+                        step_index=i,
+                        filename=filename,
+                    )
             step_id = step.get("id")
             if isinstance(step_id, str):
                 step_engine_by_id[step_id] = _step_primary_engine(step)
@@ -687,6 +685,7 @@ def _parse(
                     render=s.get("render", "frozen"),
                     env_passthrough=list(s.get("env_passthrough") or []),
                     node_label=s.get("node_label"),
+                    node_group=s.get("node_group"),
                 )
             )
 
