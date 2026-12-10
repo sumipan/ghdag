@@ -103,11 +103,11 @@ class NodeState:
                 out[name] = f"drained: {reason}"
             else:
                 out[name] = "drained"
-        for name, entry in self._unreachable.items():
-            until_ts = entry.get("until_ts")
+        for name, uentry in self._unreachable.items():
+            until_ts = uentry.get("until_ts")
             if isinstance(until_ts, (int, float)) and now < float(until_ts):
-                until_iso = entry.get("until")
-                tail = entry.get("stderr_tail")
+                until_iso = uentry.get("until")
+                tail = uentry.get("stderr_tail")
                 tail_s = tail if isinstance(tail, str) else ""
                 until_s = until_iso if isinstance(until_iso, str) else ""
                 out[name] = f"unreachable until {until_s}: {tail_s}"
@@ -130,20 +130,20 @@ class NodeState:
                     until=None,
                 )
             )
-        for name, entry in sorted(self._unreachable.items()):
-            until_ts = entry.get("until_ts")
+        for name, uentry in sorted(self._unreachable.items()):
+            until_ts = uentry.get("until_ts")
             if not isinstance(until_ts, (int, float)) or now >= float(until_ts):
                 continue
-            at = entry.get("at")
-            until = entry.get("until")
-            tail = entry.get("stderr_tail")
+            u_at = uentry.get("at")
+            u_until = uentry.get("until")
+            u_tail = uentry.get("stderr_tail")
             items.append(
                 NodeStatus(
                     name=name,
                     state="unreachable",
-                    reason=tail if isinstance(tail, str) else None,
-                    at=at if isinstance(at, str) else "",
-                    until=until if isinstance(until, str) else None,
+                    reason=u_tail if isinstance(u_tail, str) else None,
+                    at=u_at if isinstance(u_at, str) else "",
+                    until=u_until if isinstance(u_until, str) else None,
                 )
             )
         return items
