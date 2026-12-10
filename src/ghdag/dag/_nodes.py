@@ -21,6 +21,8 @@ class NodeSpec:
     ssh: str
     workdir: str
     max_parallel: int = 1
+    label_limits: tuple[tuple[str, int], ...] = ()
+    local: bool = False
 
 
 def load_nodes(path: str | Path) -> list[NodeSpec]:
@@ -58,6 +60,7 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         )
     specs: list[NodeSpec] = []
     seen_names: set[str] = set()
+    local_nodes = 0
     for idx, item in enumerate(entries):
         prefix = f"nodes file {p}: nodes[{idx}]"
         if not isinstance(item, dict):
@@ -74,7 +77,14 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
                 code="NODES_FILE_INVALID",
             )
         seen_names.add(spec.name)
+        if spec.local:
+            local_nodes += 1
         specs.append(spec)
+    if local_nodes > 1:
+        raise GhdagError(
+            f"nodes file {p}: at most one node may have 'local: true'",
+            code="NODES_FILE_INVALID",
+        )
     return specs
 
 
@@ -82,30 +92,36 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
     name = item.get("name")
     if not isinstance(name, str) or not name:
         raise GhdagError(f"{prefix}: 'name' must be a non-empty string", code="NODES_FILE_INVALID")
-    raw_labels = item.get("labels")
-    if not isinstance(raw_labels, list) or not raw_labels:
+    local_raw = item.get("local", False)
+    if not isinstance(local_raw, bool):
         raise GhdagError(
-            f"{prefix}: 'labels' must be a non-empty list of strings",
+            f"{prefix}: 'local' must be a boolean",
             code="NODES_FILE_INVALID",
         )
-    labels: list[str] = []
-    for i, lab in enumerate(raw_labels):
-        if not isinstance(lab, str) or not lab:
+    local = local_raw
+    labels, label_limits, default_max_parallel = _parse_labels(item.get("labels"), prefix)
+    if local:
+        if "ssh" in item or "workdir" in item:
             raise GhdagError(
-                f"{prefix}: labels[{i}] must be a non-empty string",
+                f"{prefix}: 'local: true' cannot be combined with 'ssh' or 'workdir'",
                 code="NODES_FILE_INVALID",
             )
-        labels.append(lab)
-    ssh = item.get("ssh")
-    if not isinstance(ssh, str) or not ssh:
-        raise GhdagError(f"{prefix}: 'ssh' must be a non-empty string", code="NODES_FILE_INVALID")
-    workdir = item.get("workdir")
-    if not isinstance(workdir, str) or not workdir:
-        raise GhdagError(
-            f"{prefix}: 'workdir' must be a non-empty string",
-            code="NODES_FILE_INVALID",
-        )
-    max_parallel = item.get("max_parallel", 1)
+        ssh = ""
+        workdir = ""
+    else:
+        ssh = item.get("ssh")
+        if not isinstance(ssh, str) or not ssh:
+            raise GhdagError(f"{prefix}: 'ssh' must be a non-empty string", code="NODES_FILE_INVALID")
+        workdir = item.get("workdir")
+        if not isinstance(workdir, str) or not workdir:
+            raise GhdagError(
+                f"{prefix}: 'workdir' must be a non-empty string",
+                code="NODES_FILE_INVALID",
+            )
+    if "max_parallel" in item:
+        max_parallel = item["max_parallel"]
+    else:
+        max_parallel = default_max_parallel if default_max_parallel is not None else 1
     if isinstance(max_parallel, bool) or not isinstance(max_parallel, int):
         raise GhdagError(
             f"{prefix}: 'max_parallel' must be a positive integer",
@@ -118,23 +134,93 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         )
     return NodeSpec(
         name=name,
-        labels=tuple(labels),
+        labels=labels,
         ssh=ssh,
         workdir=workdir,
         max_parallel=max_parallel,
+        label_limits=label_limits,
+        local=local,
+    )
+
+
+def _parse_labels(
+    raw_labels: object,
+    prefix: str,
+) -> tuple[tuple[str, ...], tuple[tuple[str, int], ...], int | None]:
+    if isinstance(raw_labels, list):
+        if not raw_labels:
+            raise GhdagError(
+                f"{prefix}: 'labels' must be a non-empty list of strings",
+                code="NODES_FILE_INVALID",
+            )
+        labels: list[str] = []
+        for i, lab in enumerate(raw_labels):
+            if not isinstance(lab, str) or not lab:
+                raise GhdagError(
+                    f"{prefix}: labels[{i}] must be a non-empty string",
+                    code="NODES_FILE_INVALID",
+                )
+            labels.append(lab)
+        return tuple(labels), (), None
+    if isinstance(raw_labels, dict):
+        if not raw_labels:
+            raise GhdagError(
+                f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
+                code="NODES_FILE_INVALID",
+            )
+        limits: list[tuple[str, int]] = []
+        active: list[str] = []
+        total = 0
+        for key, value in raw_labels.items():
+            if not isinstance(key, str) or not key:
+                raise GhdagError(
+                    f"{prefix}: 'labels' keys must be non-empty strings",
+                    code="NODES_FILE_INVALID",
+                )
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise GhdagError(
+                    f"{prefix}: 'labels' value for {key!r} must be a non-negative integer",
+                    code="NODES_FILE_INVALID",
+                )
+            if value < 0:
+                raise GhdagError(
+                    f"{prefix}: 'labels' value for {key!r} must be non-negative",
+                    code="NODES_FILE_INVALID",
+                )
+            limits.append((key, value))
+            total += value
+            if value >= 1:
+                active.append(key)
+        if not active:
+            raise GhdagError(
+                f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
+                code="NODES_FILE_INVALID",
+            )
+        return tuple(active), tuple(limits), total if total >= 1 else None
+    raise GhdagError(
+        f"{prefix}: 'labels' must be a non-empty list of strings or a mapping",
+        code="NODES_FILE_INVALID",
     )
 
 
 def pick_node(
     nodes: Sequence[NodeSpec],
     label: str,
-    busy: Mapping[str, int],
+    busy: Mapping[str, Mapping[str, int]],
 ) -> NodeSpec | Literal["wait", "missing"]:
     """Pick the first matching node with capacity, or wait / missing."""
     matching = [n for n in nodes if label in n.labels]
     if not matching:
         return "missing"
+    limits_by_node = {n.name: dict(n.label_limits) for n in matching}
     for node in matching:
-        if busy.get(node.name, 0) < node.max_parallel:
-            return node
+        node_busy = busy.get(node.name, {})
+        total = sum(node_busy.values())
+        label_busy = node_busy.get(label, 0)
+        label_cap = limits_by_node[node.name].get(label)
+        if label_cap is not None and label_busy >= label_cap:
+            continue
+        if total >= node.max_parallel:
+            continue
+        return node
     return "wait"

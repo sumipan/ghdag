@@ -141,6 +141,66 @@ def _make_launcher(
     )
 
 
+def test_local_node_runs_in_controller_cwd_when_ssh_node_full(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs sumipan/nexus#9390 AC2 — local node runs when SSH capacity is full."""
+    _install_fake_ssh(tmp_path, monkeypatch)
+    ctrl = tmp_path / "ctrl"
+    node = tmp_path / "remote"
+    ctrl.mkdir()
+    node.mkdir()
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: remote-1\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: build-1\n"
+        f"    workdir: {node}\n"
+        "  - name: controller-main\n"
+        "    local: true\n"
+        "    labels: {impl: 1}\n",
+        encoding="utf-8",
+    )
+    baseline_result = ctrl / "baseline-pwd.md"
+    local_result = ctrl / "local-fallback-pwd.md"
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    baseline = Task(
+        uuid="baseline",
+        command=f"pwd > {baseline_result}",
+    )
+    assert launcher.launch("baseline", baseline) is True
+    _wait_launcher_idle(launcher, "baseline")
+    expected_pwd = baseline_result.read_text(encoding="utf-8")
+
+    remote = Task(
+        uuid="remote-task",
+        command="sleep 600",
+        annotations={"node_label": "impl"},
+    )
+    local_fallback = Task(
+        uuid="local-task",
+        command=f"pwd > {local_result}",
+        result_path=str(local_result),
+        annotations={"node_label": "impl"},
+    )
+    assert launcher.launch("remote-task", remote) is True
+    assert launcher.launch("local-task", local_fallback) is True
+    running_path = tmp_path / "jobs" / "running" / "local-task.json"
+    assert running_path.is_file()
+    running = json.loads(running_path.read_text(encoding="utf-8"))
+    assert running["node"] == "controller-main"
+    remote_rt = launcher._running["remote-task"]
+    assert remote_rt.node == "remote-1"
+
+    _wait_launcher_idle(launcher, "local-task")
+    assert local_result.read_text(encoding="utf-8") == expected_pwd
+    assert launcher._running["remote-task"].node == "remote-1"
+    launcher._process_host.terminate_group(remote_rt.proc.pid)
+    remote_rt.proc.wait()
+
+
 @patch("ghdag.dag._process_host.subprocess.Popen")
 def test_task_without_node_label_runs_locally(
     mock_popen: MagicMock,

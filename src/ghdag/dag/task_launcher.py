@@ -337,7 +337,9 @@ class TaskLauncher:
         self._node_hosts: dict[str, SshProcessHost] = {}
         if config.nodes_path is not None:
             self._nodes = load_nodes(config.nodes_path)
-            self._node_hosts = {n.name: SshProcessHost(n) for n in self._nodes}
+            self._node_hosts = {
+                n.name: SshProcessHost(n) for n in self._nodes if not n.local
+            }
         self._quota_probe_fn = quota_probe_fn
         self._monotonic_fn = monotonic_fn
         self._gates = build_launch_gates(
@@ -491,14 +493,22 @@ class TaskLauncher:
     ) -> LocalProcessHost | SshProcessHost:
         return rt.host or self._process_host
 
-    def _node_busy_counts(self) -> dict[str, int]:
-        counts: dict[str, int] = {}
+    def _node_busy_counts(self) -> dict[str, dict[str, int]]:
+        counts: dict[str, dict[str, int]] = {}
+
+        def bump(node: str, task: Task) -> None:
+            label = task.annotations.get("node_label")
+            if not isinstance(label, str) or not label:
+                return
+            node_counts = counts.setdefault(node, {})
+            node_counts[label] = node_counts.get(label, 0) + 1
+
         for rt in self._running.values():
             if rt.node:
-                counts[rt.node] = counts.get(rt.node, 0) + 1
+                bump(rt.node, rt.task)
         for at in self._adopted.values():
             if at.node:
-                counts[at.node] = counts.get(at.node, 0) + 1
+                bump(at.node, at.task)
         return counts
 
     def _report_gate_failure(self, uuid: str, task: Task, message: str) -> None:
@@ -589,7 +599,7 @@ class TaskLauncher:
         spawn_host: LocalProcessHost | SshProcessHost | None = None
         spawn_node_name = plan.node
         if spawn_node_name is not None:
-            spawn_host = self._node_hosts[spawn_node_name]
+            spawn_host = self._node_hosts.get(spawn_node_name)
 
         logger.info("Launching [%s]: %s", uuid, task.command)
 

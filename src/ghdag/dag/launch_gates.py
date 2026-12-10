@@ -47,7 +47,7 @@ class GateVerdict:
 class LaunchPlan:
     cwd: str | None
     engine: str | None
-    busy_counts: dict[str, int]
+    busy_counts: dict[str, dict[str, int]]
     node: str | None = None
 
 
