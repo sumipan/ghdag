@@ -16,6 +16,7 @@ from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
+from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._nodes import NodeSpec, pick_node
 from ghdag.dag._process_host import _STDIN_REDIR_RE
 from ghdag.dag.engine_quarantine import EngineQuarantine
@@ -49,6 +50,7 @@ class LaunchPlan:
     engine: str | None
     busy_counts: dict[str, dict[str, int]]
     node: str | None = None
+    node_group: str | None = None
 
 
 class LaunchGate(Protocol):
@@ -94,6 +96,7 @@ def build_launch_gates(
     quarantine: EngineQuarantine,
     waiting: QuotaWaitingGate,
     nodes: list[NodeSpec],
+    node_groups: NodeGroups,
     quota_gate_holder: list[QuotaGate],
     quota_probe_fn: Callable[..., QuotaProbeResult],
     monotonic_fn: Callable[[], float],
@@ -104,7 +107,7 @@ def build_launch_gates(
         EngineQuarantineGate(quarantine, audit_path=audit_path),
         StdinInputGate(),
         waiting,
-        NodeGate(nodes),
+        NodeGate(nodes, node_groups),
         RouteAdmissionGate(
             quarantine=quarantine,
             quota_gate_holder=quota_gate_holder,
@@ -276,12 +279,65 @@ class QuotaWaitingGate:
 @dataclass
 class NodeGate:
     _nodes: list[NodeSpec]
+    _node_groups: NodeGroups
 
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
         node_label = task.annotations.get("node_label")
-        if not node_label:
+        if not isinstance(node_label, str) or not node_label:
             return GateVerdict("pass")
-        pick = pick_node(self._nodes, node_label, plan.busy_counts)
+        node_group = task.annotations.get("node_group")
+        if not isinstance(node_group, str) or not node_group:
+            return self._check_pick(uuid, node_label, None, plan)
+
+        binding = self._node_groups.lookup(node_group)
+        if binding is None:
+            return self._check_pick(uuid, node_label, node_group, plan)
+
+        bound = self._node_by_name(binding.node)
+        if bound is None:
+            return GateVerdict(
+                "fail",
+                done_code=DONE_UNKNOWN_FAILURE,
+                failure_message=(
+                    "node group '%s' is bound to node '%s', which is no longer defined"
+                    % (node_group, binding.node)
+                ),
+            )
+        if node_label not in bound.labels:
+            return GateVerdict(
+                "fail",
+                done_code=DONE_UNKNOWN_FAILURE,
+                failure_message=(
+                    "node group '%s' is bound to node '%s', "
+                    "which no longer has label '%s'"
+                    % (node_group, binding.node, node_label)
+                ),
+            )
+        if binding.holding:
+            plan.node = binding.node
+            plan.node_group = node_group
+            return GateVerdict("pass")
+        return self._check_pick(
+            uuid, node_label, node_group, plan, candidates=[bound],
+        )
+
+    def _node_by_name(self, name: str) -> NodeSpec | None:
+        for node in self._nodes:
+            if node.name == name:
+                return node
+        return None
+
+    def _check_pick(
+        self,
+        uuid: str,
+        node_label: str,
+        node_group: str | None,
+        plan: LaunchPlan,
+        *,
+        candidates: Sequence[NodeSpec] | None = None,
+    ) -> GateVerdict:
+        nodes = candidates if candidates is not None else self._nodes
+        pick = pick_node(nodes, node_label, plan.busy_counts)
         if pick == "wait":
             reason = "Task [%s] launch deferred: no free node for label %s" % (
                 uuid,
@@ -295,6 +351,8 @@ class NodeGate:
                 failure_message="no node has label '%s'" % node_label,
             )
         plan.node = pick.name
+        if node_group is not None:
+            plan.node_group = node_group
         return GateVerdict("pass")
 
 

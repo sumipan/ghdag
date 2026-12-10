@@ -34,6 +34,15 @@ def _resolve_depends_uuids(parent_uuid: str, depends: tuple[str, ...]) -> list[s
     return [_sibling_uuid(parent_uuid, dep) for dep in depends]
 
 
+def _inherit_node_annotations(parent_task: Task) -> dict[str, str]:
+    inherited: dict[str, str] = {}
+    for key in ("node_label", "node_group"):
+        value = parent_task.annotations.get(key)
+        if isinstance(value, str) and value:
+            inherited[key] = value
+    return inherited
+
+
 class FanOutManager:
     """Manage child task spawning and parent join for fan-out/join semantics."""
 
@@ -70,6 +79,7 @@ class FanOutManager:
         workflow_dir = (
             parent_workflow_dir if isinstance(parent_workflow_dir, str) else None
         )
+        inherited_annotations = _inherit_node_annotations(parent_task)
         staged_children: list[tuple[str, str]] = []
         for child in spec.children:
             child_uuid = _sibling_uuid(parent_uuid, child.id)
@@ -82,14 +92,18 @@ class FanOutManager:
                     child_uuid=child_uuid,
                     queue_dir=queue,
                     workflow_dir=workflow_dir,
+                    inherited_annotations=inherited_annotations,
                 )
-            elif workflow_dir is not None:
+            elif workflow_dir is not None or inherited_annotations:
+                annotations = dict(inherited_annotations)
+                if workflow_dir is not None:
+                    annotations["workflow_dir"] = workflow_dir
                 line = build_child_record_json(
                     {
                         "uuid": child_uuid,
                         "command": child.command or "",
                         "depends": [],
-                        "annotations": {"workflow_dir": workflow_dir},
+                        "annotations": annotations,
                     }
                 )
             else:
@@ -279,6 +293,7 @@ class FanOutManager:
         child_uuid: str,
         queue_dir: Path,
         workflow_dir: str | None = None,
+        inherited_annotations: dict[str, str] | None = None,
     ) -> str:
         effective_engine = child.engine or parent_engine
         if not effective_engine:
@@ -340,6 +355,8 @@ class FanOutManager:
         annotations = dict(record.get("annotations") or {})
         annotations["fanout_parent"] = parent_uuid
         annotations["step_name"] = child.id
+        if inherited_annotations:
+            annotations.update(inherited_annotations)
         if workflow_dir is not None:
             annotations["workflow_dir"] = workflow_dir
         record["annotations"] = annotations
