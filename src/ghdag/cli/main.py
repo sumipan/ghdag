@@ -107,6 +107,7 @@ def _build_parser() -> argparse.ArgumentParser:
     from ghdag.cli.commands.cleanup import add_parser as add_cleanup_parser
     from ghdag.cli.commands.llm import add_parser as add_llm_parser
     from ghdag.cli.commands.mcp import add_parser as add_mcp_parser
+    from ghdag.cli.commands.node import add_parser as add_node_parser
     from ghdag.cli.commands.quota import add_parser as add_quota_parser
     from ghdag.cli.commands.recover import add_parser as add_recover_parser
     from ghdag.cli.commands.run import add_parser as add_run_parser
@@ -152,6 +153,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_audit_query_parser(subparsers)
     _register_tools_parser(subparsers)
     add_quota_parser(subparsers)
+    add_node_parser(subparsers)
     add_validate_parser(subparsers)
     add_schema_parser(subparsers)
 

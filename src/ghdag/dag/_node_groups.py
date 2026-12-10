@@ -35,6 +35,12 @@ class NodeGroups:
     def lookup(self, group: str) -> GroupBinding | None:
         return self._groups.get(group)
 
+    def discard(self, group: str) -> None:
+        if group not in self._groups:
+            return
+        del self._groups[group]
+        self._save()
+
     def acquire(self, group: str, node: str, label: str) -> None:
         now = self._now_fn()
         existing = self._groups.get(group)

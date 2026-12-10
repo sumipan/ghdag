@@ -508,3 +508,308 @@ def test_push_failure_fails_task_without_launch(
     assert "a-result.md" in body
     assert "build-1" in body
     hooks.on_task_failure.assert_called_once()
+
+
+def test_nodes_file_change_applies_new_label_limit_without_restart(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 AC1."""
+    _install_fake_ssh(tmp_path, monkeypatch)
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/w\n",
+        encoding="utf-8",
+    )
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path)
+    first = Task(
+        uuid="first",
+        command="sleep 600",
+        annotations={"node_label": "impl"},
+    )
+    assert launcher.launch("first", first) is True
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: {impl: 2}\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/w\n",
+        encoding="utf-8",
+    )
+    second = Task(
+        uuid="second",
+        command="echo ok",
+        annotations={"node_label": "impl"},
+    )
+    assert launcher.launch("second", second) is True
+    launcher._process_host.terminate_group(launcher._running["first"].proc.pid)
+    launcher._running["first"].proc.wait()
+
+
+def test_invalid_nodes_file_keeps_previous_definition_and_audits_once(
+    tmp_path: Path,
+) -> None:
+    """Refs #9392 AC2."""
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [linux]\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/w\n",
+        encoding="utf-8",
+    )
+    done = tmp_path / "jobs" / "done"
+    done.mkdir(parents=True, exist_ok=True)
+    audit = tmp_path / "jobs" / "audit.jsonl"
+    config = DagConfig(
+        exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
+        exec_done_dir=done,
+        nodes_path=nodes_path,
+        audit_path=audit,
+    )
+    hooks = MagicMock()
+    hooks.check_rejected.return_value = False
+    hooks.check_pipeline_status.return_value = None
+    launcher = TaskLauncher(
+        config,
+        hooks,
+        CircuitBreakerPolicy(float("inf"), 2**31),
+        MagicMock(),
+        lambda _: None,
+    )
+    nodes_path.write_text("not: valid: yaml: [", encoding="utf-8")
+    task = Task(
+        uuid="gpu-1",
+        command="echo",
+        result_path=str(tmp_path / "result.md"),
+        annotations={"node_label": "gpu"},
+    )
+    launcher.launch("gpu-1", task)
+    launcher.launch("gpu-1", task)
+    lines = audit.read_text(encoding="utf-8").strip().splitlines()
+    reload_lines = [
+        json.loads(line)
+        for line in lines
+        if json.loads(line).get("event_type") == "nodes_reload_failed"
+    ]
+    assert len(reload_lines) == 1
+
+
+def _install_ssh_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    ssh_bin = tmp_path / "ssh"
+    ssh_bin.write_text(body, encoding="utf-8")
+    ssh_bin.chmod(ssh_bin.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv(
+        "PATH",
+        f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+    )
+
+
+def test_launch_ssh_255_before_wrapper_requeues_to_local_node(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 AC6."""
+    log_path = tmp_path / "ssh-log.txt"
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        f"""#!/usr/bin/env bash
+echo "CALL $*" >> {shlex.quote(str(log_path))}
+if [[ "$*" == *ghdag-wrap* ]]; then exit 255; fi
+if [[ "$*" == *ghdag-push* ]]; then exit 0; fi
+exec /bin/bash -c "${{@: -1}}"
+""",
+    )
+    ctrl = tmp_path / "ctrl"
+    ctrl.mkdir()
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [impl]\n"
+        "    ssh: build-1\n"
+        f"    workdir: {ctrl}\n"
+        "    max_parallel: 1\n"
+        "  - name: mini\n"
+        "    local: true\n"
+        "    labels: [impl]\n",
+        encoding="utf-8",
+    )
+    result_remote = ctrl / "remote.md"
+    result_local = ctrl / "local.md"
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    remote = Task(
+        uuid="remote",
+        command=f"echo remote > {result_remote}",
+        result_path=str(result_remote),
+        annotations={"node_label": "impl"},
+    )
+    assert launcher.launch("remote", remote) is True
+    _wait_launcher_idle(launcher, "remote")
+    assert not is_done(tmp_path / "jobs" / "done", "remote")
+
+    audit = tmp_path / "jobs" / "audit.jsonl"
+    events = [
+        json.loads(line)
+        for line in audit.read_text(encoding="utf-8").splitlines()
+        if json.loads(line).get("event_type") == "node_unreachable"
+    ]
+    assert len(events) == 1
+    assert events[0]["node"] == "build-1"
+
+    local = Task(
+        uuid="local",
+        command=f"echo local > {result_local}",
+        result_path=str(result_local),
+        annotations={"node_label": "impl"},
+    )
+    assert launcher.launch("local", local) is True
+    _wait_launcher_idle(launcher, "local")
+    assert result_local.read_text(encoding="utf-8") == "local\n"
+
+
+def test_push_inputs_255_requeues_and_waits_without_other_node(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 AC7."""
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-push* ]]; then exit 255; fi
+if [[ "$*" == *ghdag-wrap* ]]; then exec /bin/bash -c "${@: -1}"; fi
+exec /bin/bash -c "${@: -1}"
+""",
+    )
+    ctrl, node = _node_dirs(tmp_path)
+    dep_file = ctrl / "queue" / "a-result.md"
+    dep_file.parent.mkdir(parents=True)
+    dep_file.write_text("payload\n", encoding="utf-8")
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    task_b = Task(
+        uuid="b",
+        command="cat queue/a-result.md",
+        result_path=str(ctrl / "b-result.md"),
+        annotations={"node_label": "linux"},
+    )
+    dep_task = Task(uuid="a", command=":", result_path=str(dep_file))
+    assert launcher.launch("b", task_b, deps=[dep_task]) is False
+    assert not is_done(tmp_path / "jobs" / "done", "b")
+    assert launcher.launch("b", task_b, deps=[dep_task]) is False
+
+
+def test_ssh_nonzero_other_than_255_still_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 AC9."""
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-wrap* ]]; then
+  echo "ghdag-wrap: started" >&2
+  exit 1
+fi
+if [[ "$*" == *ghdag-push* ]]; then exit 0; fi
+exec /bin/bash -c "${@: -1}"
+""",
+    )
+    ctrl, node = _node_dirs(tmp_path)
+    result_path = ctrl / "out.md"
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    task = Task(
+        uuid="fail-1",
+        command="exit 0",
+        result_path=str(result_path),
+        annotations={"node_label": "linux"},
+    )
+    hooks = launcher._hooks
+    assert launcher.launch("fail-1", task) is True
+    _wait_launcher_idle(launcher, "fail-1")
+    assert read_done_content(tmp_path / "jobs" / "done", "fail-1") == "1"
+    hooks.on_task_failure.assert_called_once()
+    assert launcher._node_state.excluded() == {}
+
+
+def test_ssh_255_after_wrapper_started_still_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 AC10."""
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-wrap* ]]; then
+  echo "ghdag-wrap: started" >&2
+  exit 255
+fi
+if [[ "$*" == *ghdag-push* ]]; then exit 0; fi
+exec /bin/bash -c "${@: -1}"
+""",
+    )
+    ctrl, node = _node_dirs(tmp_path)
+    result_path = ctrl / "out.md"
+    nodes_path = _nodes_yaml_for_workdir(tmp_path, node)
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    task = Task(
+        uuid="fail-255",
+        command="exit 0",
+        result_path=str(result_path),
+        annotations={"node_label": "linux"},
+    )
+    assert launcher.launch("fail-255", task) is True
+    _wait_launcher_idle(launcher, "fail-255")
+    assert read_done_content(tmp_path / "jobs" / "done", "fail-255") == "255"
+    if result_path.is_file():
+        assert "ghdag-wrap: started" not in result_path.read_text(encoding="utf-8")
+    assert launcher._node_state.excluded() == {}
+
+
+def test_launch_ssh_255_before_wrapper_discards_new_node_group(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9392 — a group first bound by the requeued launch is released."""
+    _install_ssh_script(
+        tmp_path,
+        monkeypatch,
+        """#!/usr/bin/env bash
+if [[ "$*" == *ghdag-wrap* ]]; then exit 255; fi
+exit 0
+""",
+    )
+    ctrl = tmp_path / "ctrl"
+    ctrl.mkdir()
+    nodes_path = tmp_path / "nodes.yml"
+    nodes_path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: [impl]\n"
+        "    ssh: build-1\n"
+        f"    workdir: {ctrl}\n"
+        "    max_parallel: 1\n",
+        encoding="utf-8",
+    )
+    launcher = _make_launcher(tmp_path, nodes_path=nodes_path, cwd=ctrl)
+    task = Task(
+        uuid="grouped",
+        command="echo hi",
+        annotations={"node_label": "impl", "node_group": "G"},
+    )
+    assert launcher.launch("grouped", task) is True
+    assert launcher._node_groups.lookup("G") is not None
+    _wait_launcher_idle(launcher, "grouped")
+    assert not is_done(tmp_path / "jobs" / "done", "grouped")
+    assert launcher._node_groups.lookup("G") is None
+    assert task.command == "echo hi"

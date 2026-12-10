@@ -12,6 +12,7 @@ import pytest
 
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._node_groups import NodeGroups
+from ghdag.dag._node_state import NodeState
 from ghdag.dag._nodes import NodeSpec
 from ghdag.dag.engine_quarantine import EngineQuarantine
 from ghdag.dag.launch_gates import (
@@ -41,6 +42,7 @@ def test_build_launch_gates_order(tmp_path: Path) -> None:
         waiting=waiting,
         nodes=[],
         node_groups=NodeGroups(tmp_path / "node-groups.json", lambda: 0.0),
+        node_state=NodeState(tmp_path, lambda: 0.0, tmp_path / "audit.jsonl"),
         quota_gate_holder=holder,
         quota_probe_fn=MagicMock(),
         monotonic_fn=lambda: 0.0,
@@ -181,7 +183,7 @@ def test_node_gate_waits_fails_or_picks_node(tmp_path: Path) -> None:
         ),
     ]
     node_groups = NodeGroups(tmp_path / "node-groups.json", lambda: 0.0)
-    gate = NodeGate(nodes, node_groups)
+    gate = NodeGate(nodes, node_groups, _node_state(tmp_path))
     plan = LaunchPlan(cwd="/tmp", engine="claude", busy_counts={"n1": {"gpu": 1}})
     task_wait = Task(
         uuid="nw",
@@ -353,6 +355,10 @@ def test_apply_resume_respects_workspace_binding(
     assert "resumed_session_id" not in task2.annotations
 
 
+def _node_state(tmp_path: Path) -> NodeState:
+    return NodeState(tmp_path, lambda: 0.0, tmp_path / "audit.jsonl")
+
+
 def _two_impl_nodes() -> list[NodeSpec]:
     return [
         NodeSpec(
@@ -377,7 +383,7 @@ def test_bound_node_missing_fails_with_group_and_node_name(tmp_path: Path) -> No
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, lambda: 1.0)
     groups.acquire("g", "vanished", "impl")
-    gate = NodeGate(_two_impl_nodes(), groups)
+    gate = NodeGate(_two_impl_nodes(), groups, _node_state(tmp_path))
     task = Task(
         uuid="t1",
         command="echo",
@@ -404,7 +410,7 @@ def test_released_group_waits_for_bound_node_only(tmp_path: Path) -> None:
         )},
         {"first"},
     )
-    gate = NodeGate(_two_impl_nodes(), groups)
+    gate = NodeGate(_two_impl_nodes(), groups, _node_state(tmp_path))
     task = Task(
         uuid="second",
         command="echo",
@@ -417,3 +423,66 @@ def test_released_group_waits_for_bound_node_only(tmp_path: Path) -> None:
     )
     verdict = gate.check("second", task, plan)
     assert verdict.outcome == "wait"
+
+
+def test_drained_node_is_skipped_and_waits_when_no_other_candidate(
+    tmp_path: Path,
+) -> None:
+    """Refs #9392 AC5."""
+    state = _node_state(tmp_path)
+    state.drain("build-1", "maint")
+    nodes = [
+        NodeSpec("build-1", ("linux",), "h1", "/w", max_parallel=1),
+        NodeSpec("build-2", ("linux",), "h2", "/w", max_parallel=1),
+    ]
+    gate = NodeGate(nodes, NodeGroups(tmp_path / "g.json", lambda: 0.0), state)
+    task = Task(
+        uuid="t1",
+        command="echo",
+        annotations={"node_label": "linux"},
+    )
+    busy_free = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
+    verdict = gate.check("t1", task, busy_free)
+    assert verdict.outcome == "pass"
+    assert busy_free.node == "build-2"
+
+    busy_full = LaunchPlan(
+        cwd="/tmp",
+        engine="shell",
+        busy_counts={"build-2": {"linux": 1}},
+    )
+    verdict_wait = gate.check("t2", task, busy_full)
+    assert verdict_wait.outcome == "wait"
+    assert verdict_wait.reason is not None
+    assert "drained" in verdict_wait.reason
+
+
+def test_bound_node_group_waits_while_node_drained_then_launches(
+    tmp_path: Path,
+) -> None:
+    """Refs #9392 AC11."""
+    groups = NodeGroups(tmp_path / "node-groups.json", lambda: 1.0)
+    groups.acquire("G", "build-1", "impl")
+    state = _node_state(tmp_path)
+    nodes = [
+        NodeSpec("build-1", ("impl",), "h1", "/w1", max_parallel=1),
+        NodeSpec("build-2", ("impl",), "h2", "/w2", max_parallel=1),
+    ]
+    gate = NodeGate(nodes, groups, state)
+    task = Task(
+        uuid="t1",
+        command="echo",
+        annotations={"node_label": "impl", "node_group": "G"},
+    )
+    plan = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
+    state.drain("build-1", "down")
+    verdict = gate.check("t1", task, plan)
+    assert verdict.outcome == "wait"
+    assert verdict.reason is not None
+    assert "G" in verdict.reason
+    assert "build-1" in verdict.reason
+
+    state.resume("build-1")
+    verdict2 = gate.check("t1", task, plan)
+    assert verdict2.outcome == "pass"
+    assert plan.node == "build-1"
