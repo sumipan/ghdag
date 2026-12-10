@@ -1,4 +1,4 @@
-"""NodeGroups persistence and release — sumipan/nexus#9391."""
+"""NodeGroups persistence and release."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _task(
 
 
 def test_acquire_binds_group_to_first_node(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC1."""
+    """AC1."""
     path = tmp_path / "node-groups.json"
     now = 1000.0
     groups = NodeGroups(path, now_fn=lambda: now)
@@ -36,7 +36,7 @@ def test_acquire_binds_group_to_first_node(tmp_path: Path) -> None:
 
 
 def test_release_waits_for_pending_tasks(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC3."""
+    """AC3."""
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, now_fn=lambda: 1.0)
     groups.acquire("g", "n1", "impl")
@@ -55,7 +55,7 @@ def test_release_waits_for_pending_tasks(tmp_path: Path) -> None:
 
 
 def test_rebind_after_release_uses_same_node(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC4."""
+    """AC4."""
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, now_fn=lambda: 1.0)
     groups.acquire("g", "n1", "impl")
@@ -68,7 +68,7 @@ def test_rebind_after_release_uses_same_node(tmp_path: Path) -> None:
 
 
 def test_binding_survives_reload(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC6."""
+    """AC6."""
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, now_fn=lambda: 42.0)
     groups.acquire("g", "n1", "impl")
@@ -80,7 +80,7 @@ def test_binding_survives_reload(tmp_path: Path) -> None:
 
 
 def test_released_binding_expires_after_ttl(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9391 AC7."""
+    """AC7."""
     t = 1000.0
     path = tmp_path / "node-groups.json"
     groups = NodeGroups(path, now_fn=lambda: t)
