@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from ghdag.config.project import PROJECT_CONFIG_KEYS
 from ghdag.core import vocabulary as vocab
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.models.metrics import FailureClass
@@ -277,6 +278,12 @@ def test_exec_record_keys_subset_of_schema(tmp_path: Path) -> None:
     for record in records:
         assert set(record) <= schema_keys
         assert set(record.get("annotations", {})) <= annotation_keys
+
+
+def test_project_config_schema_properties_match_keys() -> None:
+    """Refs #9584 AC12."""
+    schema = load_schema("project-config")
+    assert set(schema["properties"]) == set(PROJECT_CONFIG_KEYS)
 
 
 def test_schema_names_match_package_files() -> None:

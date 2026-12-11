@@ -7,7 +7,7 @@ import re
 import sys
 from pathlib import Path
 
-from ghdag.config.env import ghdag_engine_modules
+from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec
 from ghdag.core.exceptions import ConfigError
 
@@ -55,7 +55,7 @@ def load_engine_modules() -> None:
     if _LOAD_COMPLETE or _LOADING:
         return
 
-    raw = ghdag_engine_modules()
+    raw = resolve_settings().engine_modules
     if raw is None:
         _LOAD_COMPLETE = True
         return

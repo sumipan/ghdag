@@ -195,7 +195,7 @@ def cmd_run(args) -> None:
         nodes_path=getattr(args, "nodes", None),
     )
     hook_modules = args.hooks
-    if run_recorder_enabled():
+    if getattr(args, "recorder", True) and run_recorder_enabled():
         runtime = resolve_runtime_paths(args.exec_jsonl)
         recorder = _RunRecorder(
             cast(Path, config.audit_path),
@@ -317,5 +317,14 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         metavar="PATH",
         help="YAML file listing remote SSH execution nodes",
     )
-    run_parser.set_defaults(func=cmd_run)
+    run_parser.add_argument(
+        "--no-recorder",
+        action="store_false",
+        dest="recorder",
+        help=(
+            "Disable the built-in audit/metrics recorder "
+            "(same as GHDAG_RUN_RECORDER=0 when unset)"
+        ),
+    )
+    run_parser.set_defaults(func=cmd_run, recorder=True)
     return cast(argparse.ArgumentParser, run_parser)

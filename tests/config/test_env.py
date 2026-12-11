@@ -69,6 +69,26 @@ def test_enable_git_falsy(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     assert env.enable_git() is False
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("", None),
+        ("0", "0"),
+        ("1", "1"),
+    ],
+)
+def test_enable_git_raw(
+    monkeypatch: pytest.MonkeyPatch, value: str | None, expected: str | None
+) -> None:
+    """Refs #9584 AC9."""
+    monkeypatch.delenv("ENABLE_GIT", raising=False)
+    if value is not None:
+        monkeypatch.setenv("ENABLE_GIT", value)
+    assert env.enable_git_raw() == expected
+    assert "enable_git_raw" in env.__all__
+
+
 def test_enable_git_unset(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENABLE_GIT", raising=False)
     assert env.enable_git() is False

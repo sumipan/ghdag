@@ -414,6 +414,58 @@ def test_probe_engine_uses_adapter_usage_hooks(
         _unregister_engine(_SAMPLE_PROBE)
 
 
+def test_project_config_engine_modules_load_without_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9584 AC10."""
+    import sys
+
+    import yaml
+
+    from ghdag.llm import registry
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GHDAG_ENGINE_MODULES", raising=False)
+    module_name = "register_project_engine"
+    (tmp_path / f"{module_name}.py").write_text(
+        "\n".join(
+            [
+                "from ghdag.core.engine_spec import EngineSpec, InputMode, PromptFlag",
+                "from ghdag.llm.registry import register_engine",
+                "register_engine(EngineSpec(",
+                '    name="project-only-engine",',
+                '    cli="proj-cli",',
+                "    input_mode=InputMode.STDIN,",
+                "    prompt_flag=PromptFlag.FLAG_ONLY,",
+                '    prompt_flag_token="-p",',
+                '    model_flag="--model",',
+                '    default_model="m",',
+                "))",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir()
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump({"engine_modules": [module_name]}),
+        encoding="utf-8",
+    )
+    registry._LOAD_COMPLETE = False
+    registry._LOADED_MODULES.clear()
+    monkeypatch.delitem(sys.modules, module_name, raising=False)
+    try:
+        from ghdag.llm.registry import load_engine_modules
+
+        load_engine_modules()
+        assert "project-only-engine" in ENGINE_SPECS
+    finally:
+        _unregister_engine("project-only-engine")
+        registry._LOAD_COMPLETE = False
+        registry._LOADED_MODULES.clear()
+        sys.modules.pop(module_name, None)
+
+
 def test_workflow_agy_engine_is_unknown(tmp_path: Path) -> None:
     """A removed built-in engine is rejected by workflow validation."""
     with pytest.raises(ValidationError) as exc_info:

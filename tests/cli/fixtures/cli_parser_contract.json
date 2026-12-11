@@ -1468,6 +1468,19 @@
           "const": null
         },
         {
+          "class": "_StoreFalseAction",
+          "option_strings": [
+            "--no-recorder"
+          ],
+          "dest": "recorder",
+          "required": false,
+          "nargs": 0,
+          "default": true,
+          "metavar": null,
+          "help": "Disable the built-in audit/metrics recorder (same as GHDAG_RUN_RECORDER=0 when unset)",
+          "const": false
+        },
+        {
           "class": "_StoreAction",
           "option_strings": [
             "--task-timeout"
