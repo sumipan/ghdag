@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.163.3 - 2026-12-12
+
+### Added
+
+- config: load settings from .ghdag/ with env override
+- config: wire callers to resolve_settings() for project paths
+
 ## 0.163.2 - 2026-12-11
 
 ### Added
