@@ -29,7 +29,7 @@ def load_engine_models(
 
     Args:
         config_path: YAML file path. If None, resolved in this order:
-            1. GHDAG_LLM_MODELS env var path if set
+            1. GHDAG_LLM_MODELS env var, else .ghdag/ models (resolve_settings)
             2. llm-models.yml in cwd
             3. Falls back to models from ENGINE_SPECS
 
@@ -47,7 +47,7 @@ def load_engine_models(
             raise FileNotFoundError(f"Config file not found: {path}")
         return _load_and_validate(path)
 
-    # env var
+    # env var → .ghdag/
     env_path = resolve_settings().llm_models
     if env_path:
         env_file = Path(env_path)
