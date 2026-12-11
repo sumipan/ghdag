@@ -17,14 +17,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.config.env import (
-    ghdag_redact_patterns_path,
     ghdag_task_env_allow,
-    ghdag_task_env_deny,
     set_pending_env_denied_count,
     stall_guard_enabled,
     stall_guard_interval_sec,
     stall_guard_stall_sec,
 )
+from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.stall_guard import StallTracker
@@ -84,7 +83,7 @@ from .orphans import (
 
 logger = logging.getLogger(__name__)
 
-init_redact_patterns(ghdag_redact_patterns_path())
+init_redact_patterns(resolve_settings().redact_patterns)
 
 _BASE_TASK_ENV_KEYS = frozenset({"PATH", "HOME", "LANG", "TMPDIR"})
 
@@ -176,7 +175,7 @@ def _apply_task_env_policy(
 ) -> tuple[dict[str, str], int]:
     passthrough = _task_env_passthrough(task)
     allow_patterns = _parse_env_pattern_list(ghdag_task_env_allow())
-    deny_patterns = _parse_env_pattern_list(ghdag_task_env_deny())
+    deny_patterns = _parse_env_pattern_list(resolve_settings().task_env_deny)
     denied_count = 0
 
     if allow_patterns:

@@ -5,10 +5,38 @@ import io
 from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher, _task_env
+
+
+def test_task_env_deny_from_project_config(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9623 AC2."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
+    monkeypatch.delenv("GHDAG_TASK_ENV_ALLOW", raising=False)
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump({"task_env_deny": ["SECRET_*"]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SECRET_X", "hidden")
+    monkeypatch.setenv("PUBLIC_X", "visible")
+    task = Task(
+        uuid="u-deny",
+        command="true",
+        engine="shell",
+        model="bash",
+        result_path="/tmp/out.md",
+    )
+    env = _task_env("u-deny", task)
+    assert "SECRET_X" not in env
+    assert env.get("PUBLIC_X") == "visible"
 
 
 def test_task_env_without_result_path_is_empty_string():

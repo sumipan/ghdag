@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-from ghdag.config.env import enable_git, ghdag_audit_path, ghdag_vcs_config
+from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import ConfigError
 from ghdag.vcs.sink import GitSink, NullSink
 
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 def git_enabled() -> bool:
     """Return whether ``ENABLE_GIT`` allows sinks to write to git."""
-    return enable_git()
+    return resolve_settings().git_sink
 
 
 def _load_config(path: str) -> dict[str, Any]:
@@ -40,11 +40,12 @@ def get_sink(name: str) -> GitSink | NullSink:
     ``NullSink`` when ``ENABLE_GIT`` is off or ``GHDAG_VCS_CONFIG`` is unset;
     ``ValueError`` when the config has no ``sinks.<name>`` entry.
     """
-    env_audit = ghdag_audit_path()
-    if not git_enabled():
+    settings = resolve_settings()
+    env_audit = settings.audit_path
+    if not settings.git_sink:
         return NullSink(name, reason="ENABLE_GIT unset", audit_path=Path(env_audit) if env_audit else None)
 
-    config_path = ghdag_vcs_config()
+    config_path = settings.vcs_config
     if config_path is None:
         logger.warning("ENABLE_GIT is set but GHDAG_VCS_CONFIG is unset; sink %r is disabled", name)
         return NullSink(
