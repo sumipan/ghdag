@@ -3,10 +3,31 @@
 from __future__ import annotations
 
 import pytest
+import yaml
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.llm._config import load_engine_models
 from ghdag.llm.engines import EngineModelError, validate_engine_model
+
+
+def test_project_models_file_used_when_env_unset(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9584 AC2."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir()
+    custom = {
+        "engines": {
+            name: ["only-custom-model"]
+            for name in ENGINE_SPECS
+        }
+    }
+    (project_dir / "models.yml").write_text(yaml.safe_dump(custom), encoding="utf-8")
+    models = load_engine_models()
+    for name in ENGINE_SPECS:
+        assert models[name] == ["only-custom-model"]
 
 
 class TestDefaultEngineModels:
