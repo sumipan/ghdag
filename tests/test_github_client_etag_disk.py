@@ -108,6 +108,29 @@ def _no_env_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GHDAG_ETAG_CACHE", raising=False)
 
 
+def test_get_writes_etag_entry_under_project_cache_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Refs #9623 AC5."""
+    import yaml
+
+    monkeypatch.chdir(tmp_path)
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump({"etag_cache": "cache/etag"}),
+        encoding="utf-8",
+    )
+    _install_urlopen(
+        monkeypatch,
+        [_FakeResp([{"number": 1}], _rate_headers("4999"))],
+    )
+    GitHubClient(token=_TOK, repo="owner/repo")._request("GET", _URL1, etag=True)
+    cache_dir = tmp_path / "cache" / "etag"
+    entries = list(cache_dir.glob("*.json"))
+    assert len(entries) == 1
+
+
 def test_304_response_preserves_rate_limit_remaining(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

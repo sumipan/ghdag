@@ -24,11 +24,11 @@ from pathlib import Path
 from typing import Any, cast
 
 from ghdag.config.env import (
-    ghdag_etag_cache,
     ghdag_rate_limit_max_wait_sec,
     github_repositories_raw,
     github_token,
 )
+from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import (
     AuthError,
     ConfigError,
@@ -203,8 +203,8 @@ class GitHubClient:
         self._etag_cache: dict[str, tuple[str, Any]] = {}
         self._last_rate_limit: dict[str, int] | None = None
         if etag_cache_path is None:
-            env_path = ghdag_etag_cache()
-            etag_cache_path = Path(env_path) if env_path else None
+            cache_setting = resolve_settings().etag_cache
+            etag_cache_path = Path(cache_setting) if cache_setting else None
         self._etag_cache_path = etag_cache_path
         self._etag_cache_dir: Path | None = None
         self._etag_last_prune = 0.0
