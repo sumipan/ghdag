@@ -66,6 +66,23 @@ def test_default_is_en(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_language_pack() is EN
 
 
+def test_project_language_file_used_when_env_unset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9584 AC1."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir()
+    pack_path = project_dir / "language.yml"
+    data = _full_data()
+    data["ui"] = dict(data["ui"])
+    data["ui"]["tab_tasks"] = "ProjTasks"
+    pack_path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    pack = get_language_pack()
+    assert pack.ui["tab_tasks"] == "ProjTasks"
+
+
 def test_load_accepts_str_path(tmp_path: Path) -> None:
     path = _write(tmp_path, _full_data())
     assert load_language_pack(str(path)) == load_language_pack(path)

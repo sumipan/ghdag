@@ -15,6 +15,7 @@ SCHEMA_NAMES: tuple[str, ...] = (
     "issue-status",
     "context-hook-output",
     "reply-block",
+    "project-config",
 )
 
 

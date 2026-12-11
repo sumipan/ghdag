@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/project-config.schema.json",
+  "title": "ghdag project config",
+  "description": "Optional keys in .ghdag/config.yml (project-local ghdag settings).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "engine_modules": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Python module names to import for register_engine hooks."
+    },
+    "task_env_deny": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "fnmatch patterns for environment variables withheld from tasks."
+    },
+    "etag_cache": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the ETag cache file (relative to project root or absolute)."
+    },
+    "audit_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the audit jsonl file (relative to project root or absolute)."
+    },
+    "models": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the LLM models YAML (overrides .ghdag/models.yml default)."
+    },
+    "language": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to the language pack YAML (overrides .ghdag/language.yml default)."
+    },
+    "redact": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to redact patterns YAML (overrides .ghdag/redact.yml default)."
+    },
+    "vcs": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to VCS sink YAML (overrides .ghdag/vcs.yml default; enables git sink)."
+    }
+  },
+  "examples": [
+    {
+      "engine_modules": ["my_host.engines"],
+      "models": "configs/llm-models.yml",
+      "language": "configs/language.yml"
+    }
+  ]
+}

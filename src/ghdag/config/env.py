@@ -25,6 +25,7 @@ __all__ = [
     "ghdag_engine_modules",
     "engine_isolation_enabled",
     "enable_git",
+    "enable_git_raw",
     "ghdag_vcs_config",
     "ghdag_state_dir",
     "state_dir",
@@ -91,6 +92,15 @@ def engine_isolation_enabled() -> bool:
         "yes",
         "on",
     }
+
+
+def enable_git_raw() -> str | None:
+    """Return raw ``ENABLE_GIT`` when set and non-empty, else ``None``."""
+    raw = os.environ.get("ENABLE_GIT")
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    return stripped if stripped else None
 
 
 def enable_git() -> bool:
