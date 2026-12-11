@@ -108,6 +108,84 @@ def test_unknown_sink_name_raises(configured: Path, monkeypatch: pytest.MonkeyPa
         get_sink("missing")
 
 
+def _write_project_vcs_sink(tmp_path: Path, *, work: Path) -> None:
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "vcs.yml").write_text(
+        yaml.safe_dump(
+            {
+                "sinks": {
+                    "notes": {
+                        "repo_root": str(work),
+                        "branch": "main",
+                        "owner": "host",
+                        "allow_prefixes": ["journal/"],
+                        "push": "immediate",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_get_sink_returns_git_sink_from_project_vcs_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9623 AC3."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ENABLE_GIT", raising=False)
+    monkeypatch.delenv("GHDAG_VCS_CONFIG", raising=False)
+    monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+    LocalGitSink.create(tmp_path / "repo", owner="host", allow_prefixes=["journal/"])
+    work = tmp_path / "work"
+    (work / "journal").mkdir(parents=True)
+    _write_project_vcs_sink(tmp_path, work=work)
+
+    sink = get_sink("notes")
+
+    assert isinstance(sink, GitSink)
+
+
+def test_get_sink_returns_null_sink_when_enable_git_zero_and_project_vcs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9623 AC4."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ENABLE_GIT", "0")
+    monkeypatch.delenv("GHDAG_VCS_CONFIG", raising=False)
+    LocalGitSink.create(tmp_path / "repo", owner="host", allow_prefixes=["journal/"])
+    work = tmp_path / "work"
+    (work / "journal").mkdir(parents=True)
+    _write_project_vcs_sink(tmp_path, work=work)
+
+    sink = get_sink("notes")
+
+    assert isinstance(sink, NullSink)
+
+
+def test_null_sink_audit_from_project_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9623 AC6."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("ENABLE_GIT", raising=False)
+    monkeypatch.delenv("GHDAG_VCS_CONFIG", raising=False)
+    monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump({"audit_path": "logs/audit.jsonl"}),
+        encoding="utf-8",
+    )
+    audit_file = tmp_path / "logs" / "audit.jsonl"
+    audit_file.parent.mkdir(parents=True)
+
+    get_sink("notes").commit(["journal/a.md"], "host(journal): a")
+
+    assert '"vcs_skipped"' in audit_file.read_text(encoding="utf-8")
+
+
 def test_null_sink_audit_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("ENABLE_GIT", raising=False)
     monkeypatch.setenv("GHDAG_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
