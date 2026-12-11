@@ -35,7 +35,6 @@ from typing import Any
 
 import yaml
 
-from ghdag.config import env
 from ghdag.core.exceptions import GhdagError
 
 __all__ = [
@@ -236,7 +235,9 @@ def get_language_pack() -> LanguagePack:
     The result is cached for the process; call ``get_language_pack.cache_clear()``
     to reload.
     """
-    path = env.ghdag_language_pack()
+    from ghdag.config.project import resolve_settings
+
+    path = resolve_settings().language_pack
     if path:
         return load_language_pack(path)
     return EN

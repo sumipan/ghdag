@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from ghdag.config.env import ghdag_llm_models
+from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 
@@ -48,7 +48,7 @@ def load_engine_models(
         return _load_and_validate(path)
 
     # env var
-    env_path = ghdag_llm_models()
+    env_path = resolve_settings().llm_models
     if env_path:
         env_file = Path(env_path)
         if env_file.exists():
