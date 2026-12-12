@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
+from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
 from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED, PIPELINE_WAIT_QUOTA
 from ghdag.dag._util import WaitQuotaParseError, _extract_tee_target, parse_wait_quota_result_path
 from ghdag.dag.completion import (
@@ -150,7 +151,11 @@ def read_completion_facts(
         if task.result_path is not None:
             rp = Path(task.result_path)
             policy = task.result_finalize or "preserve_nonempty"
-            if policy == "stdout_only" or not (rp.exists() and rp.stat().st_size > 0):
+            preserve_existing = False
+            if rp.exists():
+                existing = rp.read_text(encoding="utf-8", errors="replace")
+                preserve_existing = not is_empty_result_text(existing)
+            if policy == "stdout_only" or not preserve_existing:
                 rp.write_bytes(transformed)
             effective_result_path = task.result_path
         else:
@@ -184,8 +189,13 @@ def read_completion_facts(
             elif pipeline_status and pipeline_status.endswith("_FAILED"):
                 pass
             elif (
-                os.path.exists(effective_result_path)
-                and os.path.getsize(effective_result_path) == 0
+                empty_result_is_failure(exit_ctx.engine)
+                and os.path.exists(effective_result_path)
+                and is_empty_result_text(
+                    Path(effective_result_path).read_text(
+                        encoding="utf-8", errors="replace"
+                    )
+                )
             ):
                 result_empty = True
             else:
