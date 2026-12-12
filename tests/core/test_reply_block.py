@@ -10,6 +10,7 @@ from ghdag.core.reply_block import (
     find_reply_block,
     is_rejected_reply,
     parse_reply_block,
+    split_reply_block,
 )
 
 
@@ -252,6 +253,45 @@ class TestReplyBlockProblems:
                 f"  - {blank}\n"
                 "```\n"
             )
+
+
+class TestSplitReplyBlock:
+    def test_removes_last_reply_block_and_parses_ok(self) -> None:
+        """Issue #9704 AC1."""
+        text = "body\n\n```ghdag\nstatus: ok\n```\n"
+        prose, block = split_reply_block(text)
+        assert prose.strip() == "body"
+        assert block == ReplyBlock(status="ok")
+
+    def test_without_fence_returns_original_and_none(self) -> None:
+        """Issue #9704 AC2."""
+        text = "plain prose only"
+        assert split_reply_block(text) == (text, None)
+
+    def test_keeps_earlier_fence_and_trailing_prose(self) -> None:
+        """Issue #9704 AC3."""
+        text = (
+            "```ghdag\n"
+            "status: ok\n"
+            "code: FIRST_DONE\n"
+            "```\n"
+            "middle\n"
+            "```ghdag\n"
+            "status: ok\n"
+            "code: LAST_DONE\n"
+            "```\n"
+            "after\n"
+        )
+        prose, block = split_reply_block(text)
+        assert "```ghdag" in prose
+        assert "middle" in prose
+        assert "after" in prose
+        assert block == ReplyBlock(status="ok", code="LAST_DONE")
+
+    def test_invalid_status_raises_reply_block_error(self) -> None:
+        """Issue #9704 AC4."""
+        with pytest.raises(ReplyBlockError):
+            split_reply_block("```ghdag\nstatus: nope\n```\n")
 
 
 class TestIsRejectedReply:
