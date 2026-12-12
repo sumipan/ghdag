@@ -37,7 +37,6 @@ def test_notify_continues_after_observer_raises(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Refs #9685 AC-5."""
-    sink: list[CallObservation] = []
     recorded: list[CallObservation] = []
 
     def recording(event: CallObservation) -> None:
