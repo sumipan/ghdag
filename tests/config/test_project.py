@@ -71,6 +71,7 @@ def test_resolve_settings_empty_when_no_project_dir(
     assert settings.etag_cache is None
     assert settings.audit_path is None
     assert settings.git_sink is False
+    assert settings.call_observers == ()
 
 
 def test_config_models_path_resolves_from_project_root(
@@ -141,6 +142,29 @@ def test_enable_git_zero_disables_git_sink_even_with_vcs_file(
     monkeypatch.setenv("ENABLE_GIT", "0")
     _write_project(tmp_path, named_files={"vcs.yml": "sink: git\n"})
     assert resolve_settings().git_sink is False
+
+
+def test_call_observers_read_from_project_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9685 AC-1."""
+    monkeypatch.chdir(tmp_path)
+    _write_project(tmp_path, config={"call_observers": ["pkg.mod:fn"]})
+    assert load_project_config().call_observers == ("pkg.mod:fn",)
+    assert resolve_settings().call_observers == ("pkg.mod:fn",)
+
+
+def test_call_observers_reject_name_without_colon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9685 AC-2."""
+    monkeypatch.chdir(tmp_path)
+    _write_project(tmp_path, config={"call_observers": ["pkg.mod"]})
+    with pytest.raises(ConfigError) as exc_info:
+        load_project_config()
+    err = exc_info.value
+    assert err.code == "PROJECT_CONFIG_INVALID"
+    assert "call_observers[0]" in err.message
 
 
 def test_unknown_config_key_raises(
