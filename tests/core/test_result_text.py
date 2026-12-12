@@ -1,4 +1,4 @@
-"""Empty result text helpers — Refs sumipan/nexus#9680."""
+"""Empty result text helpers — Refs sumipan/ghdag#9680."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
     ],
 )
 def test_is_empty_result_text(text: str, expected: bool) -> None:
-    """Refs sumipan/nexus#9680 AC5."""
+    """Refs sumipan/ghdag#9680 AC5."""
     assert is_empty_result_text(text) is expected
 
 
@@ -32,5 +32,5 @@ def test_is_empty_result_text(text: str, expected: bool) -> None:
     ],
 )
 def test_empty_result_is_failure(engine: str | None, expected: bool) -> None:
-    """Refs sumipan/nexus#9680 AC6."""
+    """Refs sumipan/ghdag#9680 AC6."""
     assert empty_result_is_failure(engine) is expected
