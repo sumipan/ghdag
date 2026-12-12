@@ -107,7 +107,7 @@ def _body_and_reply(raw: str) -> tuple[str, ReplyBlock | None]:
 
 
 def _newest_stderr_log_path(exec_done_dir: Path, uuid: str) -> Path | None:
-    stderr_dir = exec_done_dir.parent / "stderr" / uuid.lower()
+    stderr_dir = exec_done_dir.parent / "stderr" / uuid
     if not stderr_dir.is_dir():
         return None
     candidates = [
