@@ -119,7 +119,17 @@ class TestRepairJobsDone:
         assert stats == {"restored": 1, "skipped": 0}
         assert (done_dir / "aaa").read_text() == "0"
 
-    def test_empty_result_writes_empty_result_status(self, tmp_path):
+    @pytest.mark.parametrize(
+        ("engine", "expected_status"),
+        [
+            ("shell", "0"),
+            ("claude", "EMPTY_RESULT"),
+        ],
+    )
+    def test_repair_jobs_done_empty_result_by_engine(
+        self, tmp_path, engine, expected_status
+    ):
+        """Refs sumipan/ghdag#9680 AC8."""
         jobs_dir = tmp_path / "jobs"
         jobs_dir.mkdir()
         done_dir = jobs_dir / "done"
@@ -127,11 +137,11 @@ class TestRepairJobsDone:
         self._make_result_file(jobs_dir, "result-a.md", "")
         exec_jsonl = jobs_dir / "exec.jsonl"
         self._make_exec_jsonl(exec_jsonl, [
-            {"uuid": "aaa", "result_path": "result-a.md"},
+            {"uuid": "aaa", "result_path": "result-a.md", "engine": engine},
         ])
         stats = repair_jobs_done(exec_jsonl, done_dir)
         assert stats == {"restored": 1, "skipped": 0}
-        assert (done_dir / "aaa").read_text() == "EMPTY_RESULT"
+        assert (done_dir / "aaa").read_text() == expected_status
 
     def test_existing_marker_skipped(self, tmp_path):
         jobs_dir = tmp_path / "jobs"

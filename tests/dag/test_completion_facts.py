@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass
-from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED
-from ghdag.dag.completion import FanoutState
+from ghdag.core.vocabulary import DONE_EMPTY_RESULT, PIPELINE_REPLY_BLOCK_FAILED
+from ghdag.dag.completion import FanoutState, HookKind, decide_completion
 from ghdag.dag.completion_facts import ExitContext, observe_exit, read_completion_facts
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import Task
@@ -30,6 +30,8 @@ def _exit_ctx(
     stdout_data: bytes,
     task: Task,
     was_cancelled: bool = False,
+    engine: str | None = "claude",
+    model: str | None = "claude-sonnet-4-6",
 ) -> ExitContext:
     return ExitContext(
         was_cancelled=was_cancelled,
@@ -40,8 +42,8 @@ def _exit_ctx(
         stdout_data=stdout_data,
         stderr_bytes=b"",
         task=task,
-        engine="claude",
-        model="claude-sonnet-4-6",
+        engine=engine,
+        model=model,
         started_at=1_700_000_000.0,
     )
 
@@ -137,3 +139,99 @@ def test_observe_exit_skips_session_when_cancelled(tmp_path: Path) -> None:
         cwd=str(tmp_path),
     )
     assert store.lookup("u5") is None
+
+
+def _empty_tee_task(tmp_path: Path, *, engine: str | None) -> tuple[Task, ExitContext]:
+    result_file = tmp_path / "tee-result.md"
+    result_file.write_bytes(b"")
+    command = f": | tee {result_file}"
+    task_kwargs: dict = {
+        "uuid": "empty-tee",
+        "command": command,
+    }
+    if engine is not None:
+        task_kwargs["engine"] = engine
+        if engine != "shell":
+            task_kwargs["model"] = "m"
+    task = Task(**task_kwargs)
+    exit_ctx = _exit_ctx(
+        stdout_data=b"",
+        task=task,
+        engine=engine,
+        model="m" if engine and engine != "shell" else None,
+    )
+    return task, exit_ctx
+
+
+def _assert_non_llm_empty_success(facts, decision) -> None:
+    assert facts.result_empty is False
+    assert facts.fanout is not None
+    assert facts.fanout.state == FanoutState.NONE
+    assert decision.done == 0
+    assert decision.hook is not None and decision.hook.kind == HookKind.SUCCESS
+
+
+def test_read_completion_facts_empty_shell_task_is_success(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9680 AC1."""
+    _, exit_ctx = _empty_tee_task(tmp_path, engine="shell")
+    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    _assert_non_llm_empty_success(facts, decision)
+
+
+def test_read_completion_facts_empty_raw_command_is_success(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9680 AC2."""
+    _, exit_ctx = _empty_tee_task(tmp_path, engine=None)
+    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    _assert_non_llm_empty_success(facts, decision)
+
+
+def test_read_completion_facts_empty_llm_task_is_empty_result(tmp_path: Path) -> None:
+    """Refs sumipan/ghdag#9680 AC3."""
+    _, exit_ctx = _empty_tee_task(tmp_path, engine="claude")
+    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    assert facts.result_empty is True
+    assert decision.done == DONE_EMPTY_RESULT
+    assert decision.hook is not None and decision.hook.kind == HookKind.EMPTY_RESULT
+
+
+def test_read_completion_facts_whitespace_only_llm_result_is_empty_result(
+    tmp_path: Path,
+) -> None:
+    """Refs sumipan/ghdag#9680 AC4."""
+    result_file = tmp_path / "ws-result.md"
+    result_file.write_text("  \n\t\n", encoding="utf-8")
+    task = Task(
+        uuid="ws",
+        command=f": | tee {result_file}",
+        engine="claude",
+        model="m",
+    )
+    exit_ctx = _exit_ctx(stdout_data=b"", task=task)
+    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    assert facts.result_empty is True
+    assert decision.done == DONE_EMPTY_RESULT
+    assert decision.hook is not None and decision.hook.kind == HookKind.EMPTY_RESULT
+
+
+def test_read_completion_facts_overwrites_whitespace_only_existing_result(
+    tmp_path: Path,
+) -> None:
+    """Refs sumipan/ghdag#9680 AC7."""
+    result_path = tmp_path / "result.md"
+    result_path.write_text("\n\n", encoding="utf-8")
+    task = Task(
+        uuid="overwrite",
+        command="claude -p",
+        engine="claude",
+        model="m",
+        result_path=str(result_path),
+        result_finalize="preserve_nonempty",
+    )
+    exit_ctx = _exit_ctx(stdout_data=_claude_success_bytes(), task=task)
+    read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    body = result_path.read_text(encoding="utf-8")
+    assert body.startswith("Implementation complete.")
