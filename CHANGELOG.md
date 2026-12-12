@@ -7,6 +7,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.163.4 - 2026-12-13
+
+### Added
+
+- llm: add call observers and codex session quota windows
+- pipeline: add TaskResult entry points and split_reply_block
+
+### Changed
+
+- note TaskQueue result naming in task_result docstring (#9704)
+
+### Fixed
+
+- config: resolve audit_path via project settings for remaining callers
+- repair: annotate call_observers empty tuple for mypy (#9685)
+- repair: add CallObservation to curated ghdag.llm exports (#9685)
+- address CP2 review findings (#9685)
+- dag: treat empty output of non-LLM tasks as success; whitespace-only LLM output is EMPTY_RESULT
+- repair: replace sumipan/nexus issue refs with sumipan/ghdag (#9680)
+- address CP2 review findings (#9704)
+
 ## 0.163.3 - 2026-12-12
 
 ### Added
