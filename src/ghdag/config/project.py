@@ -23,6 +23,7 @@ PROJECT_CONFIG_KEYS: frozenset[str] = frozenset(
         "language",
         "redact",
         "vcs",
+        "call_observers",
     }
 )
 
@@ -45,6 +46,7 @@ class ProjectConfig:
     language: Path | None = None
     redact: Path | None = None
     vcs: Path | None = None
+    call_observers: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,7 @@ class Settings:
     task_env_deny: str | None
     etag_cache: str | None
     audit_path: str | None
+    call_observers: tuple[str, ...] = ()
 
 
 def load_project_config(root: Path | None = None) -> ProjectConfig:
@@ -115,6 +118,7 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
         vcs=_parse_optional_path(
             data, "vcs", base, project_dir, config_path, named_file=_NAMED_FILE_BY_KEY["vcs"]
         ),
+        call_observers=_parse_call_observers(data, config_path),
     )
 
 
@@ -170,6 +174,7 @@ def resolve_settings(root: Path | None = None) -> Settings:
         task_env_deny=task_env_deny,
         etag_cache=etag_cache,
         audit_path=audit_path,
+        call_observers=project.call_observers,
     )
 
 
@@ -188,6 +193,35 @@ def _reject_unknown_keys(
             code="PROJECT_CONFIG_UNKNOWN_KEY",
             hint=f"Allowed: {allowed_hint}",
         )
+
+
+def _parse_call_observers(data: dict, config_path: Path) -> tuple[str, ...]:
+    if "call_observers" not in data:
+        return ()
+    value = data["call_observers"]
+    if not isinstance(value, list):
+        raise ConfigError(
+            f"{config_path}: config.call_observers must be a list of strings",
+            code="PROJECT_CONFIG_TYPE",
+            hint="check the expected type for this key",
+        )
+    result: list[str] = []
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise ConfigError(
+                f"{config_path}: config.call_observers[{index}] must be str",
+                code="PROJECT_CONFIG_TYPE",
+                hint="check the expected type for this key",
+            )
+        if item.count(":") != 1 or not item.split(":", 1)[0] or not item.split(":", 1)[1]:
+            raise ConfigError(
+                f"{config_path}: config.call_observers[{index}] must be "
+                f'<module>:<callable>, got {item!r}',
+                code="PROJECT_CONFIG_INVALID",
+                hint='use "<module>:<callable>"',
+            )
+        result.append(item)
+    return tuple(result)
 
 
 def _parse_string_list(data: dict, key: str, config_path: Path) -> tuple[str, ...]:

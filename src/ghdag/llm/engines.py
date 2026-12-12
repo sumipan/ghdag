@@ -25,6 +25,7 @@ from ghdag.config.env import (
     stall_guard_interval_sec,
     stall_guard_stall_sec,
 )
+from ghdag.config.project import resolve_settings
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import (
     _build_claude_flags,
@@ -34,13 +35,18 @@ from ghdag.core.command import (
 )
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
 from ghdag.core.exceptions import ConfigError, LLMParseError
-from ghdag.core.models.metrics import FailureClass, TokenUsage
+from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError
 from ghdag.core.ports.quota import QuotaCallPort
 from ghdag.core.stall_guard import StallEvent, StallTracker
 from ghdag.llm._config import load_engine_models
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.json_extract import extract_json_text
+from ghdag.llm.observers import (
+    CallObservation,
+    load_call_observers,
+    notify_call_observers,
+)
 
 _NEXT_CANDIDATE_CLASSES = frozenset(
     {
@@ -779,7 +785,7 @@ def _record_quota_usage(
     quota_gate: QuotaCallPort,
     engine: str,
     result: LLMResult,
-) -> None:
+) -> tuple[QuotaWindow, ...]:
     adapter = get_output_adapter(engine)
     stdout_raw = result.raw_stdout if result.raw_stdout is not None else result.stdout
     windows = adapter.extract_quota_windows(
@@ -794,6 +800,7 @@ def _record_quota_usage(
         )
     except (OSError, ValueError) as exc:
         logger.warning("quota usage observe failed for %s: %s", engine, exc)
+    return windows
 
 
 def call(
@@ -826,6 +833,11 @@ def call(
     quota_reported = False
     last_result: LLMResult | None = None
     skipped_paused: list[str] = []
+    call_observers = ()
+    observer_names: tuple[str, ...] = ()
+    if quota_gate is not None:
+        observer_names = resolve_settings().call_observers
+        call_observers = load_call_observers(observer_names)
 
     for index, (engine, model) in enumerate(route):
         if _engine_paused(quota_gate, engine):
@@ -848,7 +860,18 @@ def call(
         attempts += 1
         last_result = result
         if quota_gate is not None:
-            _record_quota_usage(quota_gate, engine, result)
+            windows = _record_quota_usage(quota_gate, engine, result)
+            notify_call_observers(
+                call_observers,
+                CallObservation(
+                    engine=engine,
+                    model=model,
+                    result=result,
+                    windows=windows,
+                    quota_gate=quota_gate,
+                ),
+                observer_names=observer_names,
+            )
 
         if result.ok:
             if quota_gate is not None:

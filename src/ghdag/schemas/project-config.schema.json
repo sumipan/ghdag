@@ -45,11 +45,21 @@
       "type": "string",
       "minLength": 1,
       "description": "Path to VCS sink YAML (overrides .ghdag/vcs.yml default; enables git sink)."
+    },
+    "call_observers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[A-Za-z_][\\w.]*:[A-Za-z_]\\w*$"
+      },
+      "description": "module:callable hooks invoked after each LLM candidate attempt."
     }
   },
   "examples": [
     {
       "engine_modules": ["my_host.engines"],
+      "call_observers": ["my_host.observers:on_call"],
       "models": "configs/llm-models.yml",
       "language": "configs/language.yml"
     }

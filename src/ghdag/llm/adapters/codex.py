@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from ghdag.config import env
-from ghdag.core.models.metrics import FailureClass, TokenUsage
+from ghdag.core.engine_spec import ENGINE_SPECS
+from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineErrorKind
 from ghdag.llm.adapters.failure_classification import (
     classify_common_failure,
@@ -71,8 +73,19 @@ class CodexAdapter:
                 )
         return None
 
-    def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:
-        return ()
+    def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple[QuotaWindow, ...]:
+        thread_id = self.extract_session_id(stdout, stderr)
+        if not thread_id:
+            return ()
+        homes = _codex_quota_homes()
+        rollout: Path | None = None
+        for home in homes:
+            rollout = _find_rollout_record(home, thread_id)
+            if rollout is not None:
+                break
+        if rollout is None:
+            return ()
+        return _quota_windows_from_rollout(rollout)
 
     def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
         """Prefer thread.started.thread_id; accept legacy session_id for backward compatibility."""
@@ -253,3 +266,93 @@ def _decode_streams(stdout: bytes, stderr: bytes) -> str:
     if stdout_text and stderr_text:
         return f"{stdout_text}\n{stderr_text}"
     return stdout_text or stderr_text
+
+
+def _codex_quota_homes() -> list[Path]:
+    homes: list[Path] = [env.codex_home()]
+    spec = ENGINE_SPECS.get("codex")
+    if spec is not None and spec.isolation_home is not None:
+        _, isolation_path = spec.isolation_home
+        isolated = Path(isolation_path)
+        if isolated not in homes:
+            homes.append(isolated)
+    return homes
+
+
+def _session_day_dirs(home: Path) -> list[Path]:
+    sessions = home / "sessions"
+    if not sessions.is_dir():
+        return []
+    day_dirs: list[Path] = []
+    for year_dir in sessions.iterdir():
+        if not year_dir.is_dir():
+            continue
+        for month_dir in year_dir.iterdir():
+            if not month_dir.is_dir():
+                continue
+            for day_dir in month_dir.iterdir():
+                if day_dir.is_dir():
+                    day_dirs.append(day_dir)
+    return sorted(day_dirs, key=lambda path: str(path), reverse=True)
+
+
+def _find_rollout_record(home: Path, thread_id: str) -> Path | None:
+    suffix = f"-{thread_id}.jsonl"
+    for day_dir in _session_day_dirs(home):
+        for path in sorted(day_dir.glob("rollout-*"), reverse=True):
+            if path.name.endswith(suffix) and path.is_file():
+                return path
+    return None
+
+
+def _quota_window_from_limit(payload: object) -> QuotaWindow | None:
+    if not isinstance(payload, dict):
+        return None
+    window_minutes = payload.get("window_minutes")
+    used_percent = payload.get("used_percent")
+    resets_at = payload.get("resets_at")
+    if not isinstance(window_minutes, int):
+        return None
+    if not isinstance(used_percent, (int, float)):
+        return None
+    if not isinstance(resets_at, int):
+        return None
+    return QuotaWindow(
+        window_minutes,
+        float(used_percent),
+        datetime.fromtimestamp(resets_at, tz=timezone.utc),
+    )
+
+
+def _quota_windows_from_rollout(path: Path) -> tuple[QuotaWindow, ...]:
+    last_limits: dict | None = None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return ()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        if obj.get("type") != "event_msg":
+            continue
+        payload = obj.get("payload")
+        if not isinstance(payload, dict) or payload.get("type") != "token_count":
+            continue
+        rate_limits = payload.get("rate_limits")
+        if isinstance(rate_limits, dict):
+            last_limits = rate_limits
+    if last_limits is None:
+        return ()
+    windows: list[QuotaWindow] = []
+    for key in ("primary", "secondary"):
+        window = _quota_window_from_limit(last_limits.get(key))
+        if window is not None:
+            windows.append(window)
+    return tuple(windows)
