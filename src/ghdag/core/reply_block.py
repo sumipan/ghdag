@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 import yaml
 
@@ -42,18 +42,26 @@ class ReplyBlock:
     problems: tuple[str, ...] = ()
 
 
-def find_reply_block(text: str) -> str | None:
-    """Return YAML body of the last top-level REPLY_BLOCK_INFO fence, or None."""
-    lines = text.splitlines()
+class _ClosedGhdagFence(NamedTuple):
+    start: int
+    end: int
+    body: str
+
+
+def _last_closed_ghdag_fence(lines: list[str]) -> tuple[_ClosedGhdagFence | None, bool]:
+    """Return the last closed top-level ghdag fence and whether a trailing fence is open."""
     generic_depth = 0
     in_ghdag = False
+    ghdag_start = 0
     body_lines: list[str] = []
-    last_body: str | None = None
+    last_closed: _ClosedGhdagFence | None = None
 
-    for line in lines:
+    for index, line in enumerate(lines):
         if in_ghdag and line.startswith("```"):
             in_ghdag = False
-            last_body = "\n".join(body_lines)
+            last_closed = _ClosedGhdagFence(
+                ghdag_start, index, "\n".join(body_lines)
+            )
             body_lines = []
             continue
 
@@ -66,7 +74,9 @@ def find_reply_block(text: str) -> str | None:
         info = m.group(1) or ""
         if in_ghdag:
             in_ghdag = False
-            last_body = "\n".join(body_lines)
+            last_closed = _ClosedGhdagFence(
+                ghdag_start, index, "\n".join(body_lines)
+            )
             body_lines = []
             continue
 
@@ -77,11 +87,34 @@ def find_reply_block(text: str) -> str | None:
 
         if info == REPLY_BLOCK_INFO:
             in_ghdag = True
+            ghdag_start = index
             body_lines = []
         else:
             generic_depth += 1
 
-    return last_body
+    return last_closed, in_ghdag
+
+
+def find_reply_block(text: str) -> str | None:
+    """Return YAML body of the last top-level REPLY_BLOCK_INFO fence, or None."""
+    closed, _ = _last_closed_ghdag_fence(text.splitlines())
+    return closed.body if closed is not None else None
+
+
+def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
+    """Split the last top-level ghdag fence from surrounding prose.
+
+    Returns the text with that fence removed (whitespace preserved) and the parsed
+    block. When no closed fence is present, or the last ghdag fence is unclosed,
+    returns ``(text, None)``. Invalid fence YAML raises :class:`ReplyBlockError`.
+    """
+    lines = text.splitlines()
+    closed, trailing_open = _last_closed_ghdag_fence(lines)
+    if closed is None or trailing_open:
+        return (text, None)
+    block = parse_reply_block(text)
+    remainder = "\n".join(lines[: closed.start] + lines[closed.end + 1 :])
+    return (remainder, block)
 
 
 def parse_reply_block(text: str) -> ReplyBlock | None:

@@ -1,6 +1,11 @@
 """ghdag.dag — Generic DAG execution engine."""
 
-from ghdag.core.reply_block import ReplyBlockError, find_reply_block, parse_reply_block
+from ghdag.core.reply_block import (
+    ReplyBlockError,
+    find_reply_block,
+    parse_reply_block,
+    split_reply_block,
+)
 from ghdag.core.vocabulary import (
     DONE_SUCCESS,
     PIPELINE_REPLY_BLOCK_FAILED,
@@ -32,6 +37,7 @@ __all__ = [
     "execute_recover",
     "extract_tee_target",
     "find_reply_block",
+    "split_reply_block",
     "parse_fanout_spec",
     "parse_reply_block",
     "parse_wait_quota_signal",

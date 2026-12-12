@@ -1,0 +1,131 @@
+"""Read pipeline task results with reply-block splitting and failure tails.
+
+The runner may write the done marker before the newest stderr log is flushed;
+``stderr_path`` / ``output_tail`` can be empty or stale if read immediately at
+completion. Callers can invoke :func:`read_result` again after completion settles.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+from dataclasses import dataclass
+from pathlib import Path
+
+from ghdag.core.reply_block import ReplyBlock, ReplyBlockError, split_reply_block
+from ghdag.io.done import interpret_done, read_done_content
+from ghdag.io.queue import QueueTaskStore
+from ghdag.pipeline.wait import wait_for_result
+
+OUTPUT_TAIL_MAX_LEN = 2000
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """Structured view of a finished queue task's result body and completion marker."""
+
+    outcome: str
+    done: str
+    body: str
+    reply: ReplyBlock | None
+    output_tail: str
+    stderr_path: str | None
+
+
+def wait_result(
+    exec_done_dir: Path,
+    jobs_dir: Path,
+    uuid: str,
+    *,
+    timeout: float,
+) -> TaskResult:
+    """Poll until the task completes, then return the same shape as :func:`read_result`."""
+    outcome, done = wait_for_result(exec_done_dir, uuid, timeout=timeout)
+    return _assemble_task_result(exec_done_dir, jobs_dir, uuid, outcome, done)
+
+
+def read_result(
+    exec_done_dir: Path,
+    jobs_dir: Path,
+    uuid: str,
+) -> TaskResult | None:
+    """Return a finished task's structured result, or ``None`` if not yet complete."""
+    raw = read_done_content(exec_done_dir, uuid)
+    if raw is None:
+        return None
+    outcome = interpret_done(raw)
+    assert outcome is not None
+    lines = raw.strip().splitlines()
+    done = lines[0].strip() if lines else ""
+    return _assemble_task_result(exec_done_dir, jobs_dir, uuid, outcome, done)
+
+
+def _assemble_task_result(
+    exec_done_dir: Path,
+    jobs_dir: Path,
+    uuid: str,
+    outcome: str,
+    done: str,
+) -> TaskResult:
+    raw_result = _read_result_text(jobs_dir, exec_done_dir, uuid)
+    body, reply = _body_and_reply(raw_result)
+    stderr_path = _newest_stderr_log_path(exec_done_dir, uuid)
+    output_tail = _output_tail(outcome, body, stderr_path)
+    if outcome == "success":
+        return TaskResult(
+            outcome=outcome,
+            done=done,
+            body=body,
+            reply=reply,
+            output_tail="",
+            stderr_path=None,
+        )
+    return TaskResult(
+        outcome=outcome,
+        done=done,
+        body=body,
+        reply=reply,
+        output_tail=output_tail,
+        stderr_path=str(stderr_path) if stderr_path is not None else None,
+    )
+
+
+def _read_result_text(jobs_dir: Path, exec_done_dir: Path, uuid: str) -> str:
+    path = QueueTaskStore(jobs_dir, exec_done_dir).get_result_path(uuid)
+    if path is None:
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _body_and_reply(raw: str) -> tuple[str, ReplyBlock | None]:
+    if not raw:
+        return ("", None)
+    try:
+        remainder, reply = split_reply_block(raw)
+    except ReplyBlockError:
+        return (raw.strip(), None)
+    return (remainder.strip(), reply)
+
+
+def _newest_stderr_log_path(exec_done_dir: Path, uuid: str) -> Path | None:
+    stderr_dir = exec_done_dir.parent / "stderr" / uuid.lower()
+    if not stderr_dir.is_dir():
+        return None
+    candidates = [
+        path
+        for path in stderr_dir.iterdir()
+        if path.is_file() and fnmatch.fnmatch(path.name, "[0-9]*.log")
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.name)
+
+
+def _output_tail(outcome: str, body: str, stderr_path: Path | None) -> str:
+    if outcome == "success":
+        return ""
+    if body:
+        return body[-OUTPUT_TAIL_MAX_LEN:]
+    if stderr_path is not None and stderr_path.is_file():
+        text = stderr_path.read_text(encoding="utf-8", errors="replace").strip()
+        return text[-OUTPUT_TAIL_MAX_LEN:]
+    return ""
