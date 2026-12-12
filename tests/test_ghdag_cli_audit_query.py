@@ -32,6 +32,16 @@ def _ts(offset_sec: float = 0.0) -> str:
     return dt.isoformat()
 
 
+def _write_ghdag_audit_config(work_dir: Path) -> None:
+    ghdag_dir = work_dir / ".ghdag"
+    ghdag_dir.mkdir(parents=True, exist_ok=True)
+    ghdag_dir.joinpath("config.yml").write_text(
+        "audit_path: logs/audit.jsonl\n",
+        encoding="utf-8",
+    )
+    (work_dir / "logs").mkdir(parents=True, exist_ok=True)
+
+
 class TestAuditQueryLegacyEventKey:
     """Refs sumipan/ghdag#7552 — event_type filter matches legacy event rows."""
 
@@ -87,6 +97,34 @@ class TestAuditQueryLegacyEventKey:
 
         assert len(result) == 1
         assert result[0]["event"] == "llm_call"
+
+
+class TestAuditQueryProjectConfig:
+    def test_correlation_id_reads_project_audit_path(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refs #9624 AC6."""
+        from ghdag.cli import main
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+        _write_ghdag_audit_config(tmp_path)
+        audit = tmp_path / "logs" / "audit.jsonl"
+        _write_events(audit, [
+            {
+                "event_type": "task_complete",
+                "uuid": "u1",
+                "status": "success",
+                "correlation_id": "c1",
+                "timestamp": _ts(),
+            },
+        ])
+
+        main(["audit-query", "--correlation-id", "c1"])
+
+        lines = [line for line in capsys.readouterr().out.strip().split("\n") if line]
+        assert len(lines) == 1
+        assert json.loads(lines[0])["correlation_id"] == "c1"
 
 
 class TestAuditQueryCorrelationId:

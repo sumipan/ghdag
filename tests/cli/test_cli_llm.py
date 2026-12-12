@@ -23,6 +23,16 @@ def _worktree_src() -> Path:
     return Path(__file__).resolve().parents[2] / "src"
 
 
+def _write_ghdag_audit_config(work_dir: Path) -> None:
+    ghdag_dir = work_dir / ".ghdag"
+    ghdag_dir.mkdir(parents=True, exist_ok=True)
+    ghdag_dir.joinpath("config.yml").write_text(
+        "audit_path: logs/audit.jsonl\n",
+        encoding="utf-8",
+    )
+    (work_dir / "logs").mkdir(parents=True, exist_ok=True)
+
+
 class TestLlmAuditPath:
     """Tests for --audit-path and --correlation-id in ghdag llm."""
 
@@ -43,6 +53,26 @@ class TestLlmAuditPath:
 
         r = json.loads(audit_path.read_text().strip())
         assert r["timeout_sec"] is None
+
+    def test_project_audit_path_writes_llm_call_event(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refs #9624 AC1."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+        _write_ghdag_audit_config(tmp_path)
+        mock_result = self._make_result(returncode=0)
+
+        with patch("ghdag.llm.engines.call", return_value=mock_result), \
+             patch("ghdag.llm.engines.validate_engine_model", return_value="claude-sonnet-4-6"):
+            from ghdag.cli import main
+            with pytest.raises(SystemExit) as exc:
+                main(["llm", "hello"])
+            assert exc.value.code == 0
+
+        audit_file = tmp_path / "logs" / "audit.jsonl"
+        record = json.loads(audit_file.read_text(encoding="utf-8").strip())
+        assert record["event_type"] == "llm_call"
 
 
 def test_permission_preset_is_forwarded():

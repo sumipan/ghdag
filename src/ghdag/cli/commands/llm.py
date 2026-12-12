@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from ghdag.config.env import ghdag_audit_path
+from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import CliUsageError
 
 
@@ -83,7 +83,7 @@ def cmd_llm(args) -> None:
         if result.stderr:
             print(result.stderr, end="", file=sys.stderr)
 
-    audit_path = args.audit_path or ghdag_audit_path()
+    audit_path = args.audit_path or resolve_settings().audit_path
     if audit_path and result.ok:
         from ghdag.io.audit import (
             compute_prompt_hash,
@@ -174,7 +174,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--audit-path",
         default=None,
         dest="audit_path",
-        help="Path to audit.jsonl (env: GHDAG_AUDIT_PATH)",
+        help=(
+            "Path to audit.jsonl (env: GHDAG_AUDIT_PATH; else "
+            ".ghdag/config.yml audit_path)"
+        ),
     )
     llm_parser.add_argument(
         "--correlation-id",

@@ -59,7 +59,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Path to audit.jsonl (default: $GHDAG_AUDIT_PATH or jobs/audit.jsonl)",
+          "help": "Path to audit.jsonl (default: $GHDAG_AUDIT_PATH, .ghdag/config.yml audit_path, or jobs/audit.jsonl)",
           "const": null
         },
         {
@@ -476,7 +476,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Path to audit.jsonl (env: GHDAG_AUDIT_PATH)",
+          "help": "Path to audit.jsonl (env: GHDAG_AUDIT_PATH; else .ghdag/config.yml audit_path)",
           "const": null
         },
         {
