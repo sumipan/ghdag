@@ -129,7 +129,7 @@ class TestRepairJobsDone:
     def test_repair_jobs_done_empty_result_by_engine(
         self, tmp_path, engine, expected_status
     ):
-        """Refs sumipan/nexus#9680 AC8."""
+        """Refs sumipan/ghdag#9680 AC8."""
         jobs_dir = tmp_path / "jobs"
         jobs_dir.mkdir()
         done_dir = jobs_dir / "done"

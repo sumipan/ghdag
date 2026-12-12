@@ -172,7 +172,7 @@ def _assert_non_llm_empty_success(facts, decision) -> None:
 
 
 def test_read_completion_facts_empty_shell_task_is_success(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9680 AC1."""
+    """Refs sumipan/ghdag#9680 AC1."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine="shell")
     facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
@@ -180,7 +180,7 @@ def test_read_completion_facts_empty_shell_task_is_success(tmp_path: Path) -> No
 
 
 def test_read_completion_facts_empty_raw_command_is_success(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9680 AC2."""
+    """Refs sumipan/ghdag#9680 AC2."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine=None)
     facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
@@ -188,7 +188,7 @@ def test_read_completion_facts_empty_raw_command_is_success(tmp_path: Path) -> N
 
 
 def test_read_completion_facts_empty_llm_task_is_empty_result(tmp_path: Path) -> None:
-    """Refs sumipan/nexus#9680 AC3."""
+    """Refs sumipan/ghdag#9680 AC3."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine="claude")
     facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
@@ -200,7 +200,7 @@ def test_read_completion_facts_empty_llm_task_is_empty_result(tmp_path: Path) ->
 def test_read_completion_facts_whitespace_only_llm_result_is_empty_result(
     tmp_path: Path,
 ) -> None:
-    """Refs sumipan/nexus#9680 AC4."""
+    """Refs sumipan/ghdag#9680 AC4."""
     result_file = tmp_path / "ws-result.md"
     result_file.write_text("  \n\t\n", encoding="utf-8")
     task = Task(
@@ -220,7 +220,7 @@ def test_read_completion_facts_whitespace_only_llm_result_is_empty_result(
 def test_read_completion_facts_overwrites_whitespace_only_existing_result(
     tmp_path: Path,
 ) -> None:
-    """Refs sumipan/nexus#9680 AC7."""
+    """Refs sumipan/ghdag#9680 AC7."""
     result_path = tmp_path / "result.md"
     result_path.write_text("\n\n", encoding="utf-8")
     task = Task(
