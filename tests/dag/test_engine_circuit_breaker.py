@@ -21,11 +21,22 @@ def _make_config(tmp_path):
     )
 
 
-def _make_running_task(uuid="cb-uuid", returncode=1, stderr=b"", command="echo test"):
+def _make_running_task(
+    uuid="cb-uuid",
+    returncode=1,
+    stderr=b"",
+    command="echo test",
+    engine=None,
+):
     proc = MagicMock()
     proc.poll.return_value = returncode
     proc.returncode = returncode
-    task = Task(uuid=uuid, command=command)
+    task_kwargs = {"uuid": uuid, "command": command}
+    if engine is not None:
+        task_kwargs["engine"] = engine
+        if engine != "shell":
+            task_kwargs["model"] = "m"
+    task = Task(**task_kwargs)
     return _RunningProcess(
         uuid=uuid,
         task=task,
@@ -99,6 +110,7 @@ class TestTaskLauncherCircuitBreakerIntegration:
         rt = _make_running_task(
             returncode=0,
             command=f"echo test | tee {result_file}",
+            engine="claude",
         )
         engine._launcher._running[rt.uuid] = rt
 
