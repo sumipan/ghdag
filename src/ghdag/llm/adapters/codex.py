@@ -298,10 +298,13 @@ def _session_day_dirs(home: Path) -> list[Path]:
 
 def _find_rollout_record(home: Path, thread_id: str) -> Path | None:
     suffix = f"-{thread_id}.jsonl"
-    for day_dir in _session_day_dirs(home):
-        for path in sorted(day_dir.glob("rollout-*"), reverse=True):
-            if path.name.endswith(suffix) and path.is_file():
-                return path
+    try:
+        for day_dir in _session_day_dirs(home):
+            for path in sorted(day_dir.glob("rollout-*"), reverse=True):
+                if path.name.endswith(suffix) and path.is_file():
+                    return path
+    except OSError:
+        return None
     return None
 
 
@@ -317,18 +320,18 @@ def _quota_window_from_limit(payload: object) -> QuotaWindow | None:
         return None
     if not isinstance(resets_at, int):
         return None
-    return QuotaWindow(
-        window_minutes,
-        float(used_percent),
-        datetime.fromtimestamp(resets_at, tz=timezone.utc),
-    )
+    try:
+        resets = datetime.fromtimestamp(resets_at, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return QuotaWindow(window_minutes, float(used_percent), resets)
 
 
 def _quota_windows_from_rollout(path: Path) -> tuple[QuotaWindow, ...]:
     last_limits: dict | None = None
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return ()
     for line in text.splitlines():
         line = line.strip()

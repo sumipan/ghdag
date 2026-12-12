@@ -129,3 +129,37 @@ def test_extract_quota_windows_empty_without_record(
     adapter = CodexJsonlAdapter()
     assert adapter.extract_quota_windows(b"not json\n", b"") == ()
     assert adapter.extract_quota_windows(_EMPTY, b"") == ()
+
+
+def _isolate_codex_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "home"))
+    codex = dataclasses.replace(
+        ENGINE_SPECS["codex"],
+        isolation_home=("CODEX_HOME", str(tmp_path / "isolated")),
+    )
+    monkeypatch.setitem(ENGINE_SPECS, "codex", codex)
+
+
+def test_extract_quota_windows_empty_when_thread_has_no_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9685 AC-10."""
+    _isolate_codex_homes(tmp_path, monkeypatch)
+    _install_rollout(tmp_path, home=tmp_path / "home", thread_id="other-thread")
+    adapter = CodexJsonlAdapter()
+    assert adapter.extract_quota_windows(_SUCCESS, b"") == ()
+
+
+def test_extract_quota_windows_empty_when_sessions_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9685 — unreadable session dirs are skipped, not raised."""
+    _isolate_codex_homes(tmp_path, monkeypatch)
+    _install_rollout(tmp_path, home=tmp_path / "home")
+
+    def _deny(self: Path):
+        raise PermissionError(str(self))
+
+    monkeypatch.setattr(Path, "iterdir", _deny)
+    adapter = CodexJsonlAdapter()
+    assert adapter.extract_quota_windows(_SUCCESS, b"") == ()
