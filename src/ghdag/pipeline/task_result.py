@@ -3,6 +3,9 @@
 The runner may write the done marker before the newest stderr log is flushed;
 ``stderr_path`` / ``output_tail`` can be empty or stale if read immediately at
 completion. Callers can invoke :func:`read_result` again after completion settles.
+
+Result files are located via :meth:`QueueTaskStore.get_result_path`, so only files
+named the way :class:`TaskQueue` names them are found.
 """
 
 from __future__ import annotations
