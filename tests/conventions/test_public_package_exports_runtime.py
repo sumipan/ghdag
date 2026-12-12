@@ -55,6 +55,7 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "InputMode",
             "PERMISSIONS",
             "PromptFlag",
+            "CallObservation",
             "classify_common_failure",
             "container_prefix",
             "register_engine",
