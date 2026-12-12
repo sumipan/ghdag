@@ -44,6 +44,7 @@ from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.json_extract import extract_json_text
 from ghdag.llm.observers import (
     CallObservation,
+    CallObserver,
     load_call_observers,
     notify_call_observers,
 )
@@ -833,7 +834,7 @@ def call(
     quota_reported = False
     last_result: LLMResult | None = None
     skipped_paused: list[str] = []
-    call_observers = ()
+    call_observers: tuple[CallObserver, ...] = ()
     observer_names: tuple[str, ...] = ()
     if quota_gate is not None:
         observer_names = resolve_settings().call_observers
