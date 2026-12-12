@@ -171,7 +171,6 @@ def _write_call_observer_project(tmp_path: Path, module_name: str) -> None:
 
 
 def _load_observer_module(tmp_path: Path, module_name: str):
-    path = tmp_path / f"{module_name}.py"
     sys.path.insert(0, str(tmp_path))
     try:
         return importlib.import_module(module_name)
