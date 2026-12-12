@@ -3,7 +3,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from ghdag.config.env import ghdag_audit_path
+from ghdag.config.project import resolve_settings
 from ghdag.core.models.files import AppendStatus, PathTraversalError, PromoteResult, PromoteStatus
 from ghdag.files.append import md_append
 from ghdag.files.reader import md_read
@@ -53,6 +53,13 @@ def md_promote(
     if not resolved_target.is_relative_to(root.resolve()):
         raise PathTraversalError(f"Path traversal detected: {target_path}")
 
+    settings_audit = resolve_settings().audit_path
+    audit_path = (
+        Path(settings_audit)
+        if settings_audit
+        else resolved_target.parent / "audit.jsonl"
+    )
+
     source_file = md_read(source_path, repo_root=root)
 
     key = idempotency_key if idempotency_key is not None else f"promote:{source_path}"
@@ -70,8 +77,6 @@ def md_promote(
     else:
         promote_status = PromoteStatus.PROMOTED
 
-    audit_env = ghdag_audit_path()
-    audit_path = Path(audit_env) if audit_env else resolved_target.parent / "audit.jsonl"
     try:
         _write_promote_audit(
             audit_path,

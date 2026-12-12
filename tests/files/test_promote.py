@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.files import PathTraversalError, PromoteStatus
 
 
@@ -17,6 +18,16 @@ def repo_root(tmp_path: Path) -> Path:
 def write_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
+
+
+def _write_ghdag_audit_config(work_dir: Path, *, extra_key: bool = False) -> None:
+    ghdag_dir = work_dir / ".ghdag"
+    ghdag_dir.mkdir(parents=True, exist_ok=True)
+    body = "audit_path: logs/audit.jsonl\n"
+    if extra_key:
+        body += "unexpected: true\n"
+    ghdag_dir.joinpath("config.yml").write_text(body, encoding="utf-8")
+    (work_dir / "logs").mkdir(parents=True, exist_ok=True)
 
 
 class TestMdPromoteIdempotency:
@@ -171,3 +182,41 @@ class TestMdPromoteAuditPath:
         local_audit = repo_root / "notes" / "audit.jsonl"
         record = json.loads(local_audit.read_text(encoding="utf-8").strip())
         assert record["event_type"] == "md_promote"
+
+    def test_project_audit_path_without_env(
+        self, repo_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refs #9624 AC2."""
+        from ghdag.files.promote import md_promote
+
+        monkeypatch.chdir(repo_root)
+        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+        _write_ghdag_audit_config(repo_root)
+
+        write_file(repo_root / "result" / "r1.md", "content\n")
+        write_file(repo_root / "notes" / "summary.md", "# Summary\n")
+
+        md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
+
+        audit_file = repo_root / "logs" / "audit.jsonl"
+        record = json.loads(audit_file.read_text(encoding="utf-8").strip())
+        assert record["event_type"] == "md_promote"
+        assert not (repo_root / "notes" / "audit.jsonl").exists()
+
+    def test_invalid_project_config_leaves_target_unchanged(
+        self, repo_root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refs #9624 AC8."""
+        from ghdag.files.promote import md_promote
+
+        monkeypatch.chdir(repo_root)
+        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+        _write_ghdag_audit_config(repo_root, extra_key=True)
+        write_file(repo_root / "result" / "r1.md", "content\n")
+        target = repo_root / "notes" / "summary.md"
+        write_file(target, "# Summary\n")
+
+        with pytest.raises(ConfigError):
+            md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
+
+        assert target.read_text(encoding="utf-8") == "# Summary\n"
