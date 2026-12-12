@@ -30,6 +30,7 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "execute_recover",
             "extract_tee_target",
             "find_reply_block",
+            "split_reply_block",
             "parse_fanout_spec",
             "parse_reply_block",
             "parse_wait_quota_signal",
