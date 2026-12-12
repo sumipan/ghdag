@@ -113,7 +113,8 @@ def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
     if closed is None or trailing_open:
         return (text, None)
     block = parse_reply_block(text)
-    remainder = "\n".join(lines[: closed.start] + lines[closed.end + 1 :])
+    kept = text.splitlines(keepends=True)
+    remainder = "".join(kept[: closed.start] + kept[closed.end + 1 :])
     return (remainder, block)
 
 
