@@ -7,7 +7,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ghdag.config.env import ghdag_audit_path, ghdag_token_warn_threshold
+from ghdag.config.env import ghdag_token_warn_threshold
+from ghdag.config.project import resolve_settings
 from ghdag.io.audit_query import read_task_exit_events
 
 __all__ = [
@@ -32,10 +33,10 @@ _DEFAULT_WINDOW_MINUTES = 60
 
 
 def resolve_audit_path(repo_root: Path) -> Path:
-    """Return audit.jsonl path from GHDAG_AUDIT_PATH or jobs/audit.jsonl."""
-    audit_env = ghdag_audit_path()
-    if audit_env:
-        return Path(audit_env)
+    """Return audit.jsonl from env, ``.ghdag/config.yml`` audit_path, or repo jobs/."""
+    settings_audit = resolve_settings().audit_path
+    if settings_audit:
+        return Path(settings_audit)
     return repo_root / "jobs" / "audit.jsonl"
 
 

@@ -15,7 +15,7 @@ def cmd_audit_query(args) -> None:
     from datetime import datetime
     from pathlib import Path
 
-    from ghdag.config.env import ghdag_audit_path
+    from ghdag.config.project import resolve_settings
     from ghdag.io.audit_query import (
         detect_correlation_bursts,
         read_task_exit_events,
@@ -37,7 +37,9 @@ def cmd_audit_query(args) -> None:
             hint="example: ghdag audit-query --correlation-id <id>",
         )
 
-    audit_path = Path(args.audit_path or ghdag_audit_path() or "jobs/audit.jsonl")
+    audit_path = Path(
+        args.audit_path or resolve_settings().audit_path or "jobs/audit.jsonl"
+    )
 
     if has_burst:
         bursts = detect_correlation_bursts(
@@ -96,7 +98,10 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--audit-path",
         default=None,
         dest="audit_path",
-        help="Path to audit.jsonl (default: $GHDAG_AUDIT_PATH or jobs/audit.jsonl)",
+        help=(
+            "Path to audit.jsonl (default: $GHDAG_AUDIT_PATH, "
+            ".ghdag/config.yml audit_path, or jobs/audit.jsonl)"
+        ),
     )
     audit_query_parser.add_argument(
         "--window-sec",

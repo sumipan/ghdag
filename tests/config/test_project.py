@@ -13,6 +13,7 @@ from ghdag.core.exceptions import ConfigError
 
 _DIRECT_ENV_ACCESSORS = frozenset(
     {
+        "ghdag_audit_path",
         "ghdag_llm_models",
         "ghdag_language_pack",
         "ghdag_engine_modules",

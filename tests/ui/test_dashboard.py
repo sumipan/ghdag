@@ -25,6 +25,30 @@ def _ts(offset_hours: float = 0) -> str:
     return (base + timedelta(hours=offset_hours)).isoformat()
 
 
+def _write_ghdag_audit_config(work_dir: Path) -> None:
+    ghdag_dir = work_dir / ".ghdag"
+    ghdag_dir.mkdir(parents=True, exist_ok=True)
+    ghdag_dir.joinpath("config.yml").write_text(
+        "audit_path: logs/audit.jsonl\n",
+        encoding="utf-8",
+    )
+    (work_dir / "logs").mkdir(parents=True, exist_ok=True)
+
+
+def test_resolve_audit_path_uses_project_config_from_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9624 AC4."""
+    from ghdag.ui.dashboard import resolve_audit_path
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+    _write_ghdag_audit_config(tmp_path)
+    repo_root = tmp_path / "queue"
+
+    assert resolve_audit_path(repo_root) == tmp_path / "logs" / "audit.jsonl"
+
+
 @pytest.fixture
 def audit_path(tmp_path):
     return tmp_path / "jobs" / "audit.jsonl"
