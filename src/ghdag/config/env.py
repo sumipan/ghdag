@@ -44,6 +44,7 @@ __all__ = [
     "ghdag_forge",
     "ghdag_forge_root",
     "ghdag_exec_jsonl",
+    "codex_home",
     "run_recorder_enabled",
     "set_pending_env_denied_count",
     "pending_env_denied_count",
@@ -265,6 +266,14 @@ def ghdag_forge_root() -> str | None:
 def ghdag_exec_jsonl() -> str | None:
     """Return raw ``GHDAG_EXEC_JSONL`` if set."""
     return os.environ.get("GHDAG_EXEC_JSONL")
+
+
+def codex_home() -> Path:
+    """Return codex config directory (``CODEX_HOME`` or ``~/.codex``)."""
+    raw = os.environ.get("CODEX_HOME")
+    if raw is not None and raw.strip():
+        return Path(raw).expanduser()
+    return Path.home() / ".codex"
 
 
 def run_recorder_enabled() -> bool:

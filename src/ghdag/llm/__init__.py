@@ -25,6 +25,7 @@ from ghdag.llm.engines import (
     supports_capability,
     validate_engine_model,
 )
+from ghdag.llm.observers import CallObservation
 from ghdag.llm.session import SessionRecord
 
 from . import _config as _config
@@ -40,6 +41,7 @@ __all__ = [
     "InputMode",
     "PERMISSIONS",
     "PromptFlag",
+    "CallObservation",
     "classify_common_failure",
     "container_prefix",
     "register_engine",

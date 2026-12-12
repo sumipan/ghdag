@@ -2,15 +2,31 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+import yaml
 
 from ghdag.core import engine_spec
 from ghdag.core.capabilities import TEXT_ONLY
+from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm import DANGEROUS_FULL_ACCESS, Permission, call
 from ghdag.llm.engines import EngineModelError, build_llm_cmd
+from ghdag.quota import QuotaGate
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_CODEX_THREAD_ID = "01a085df-dac8-7060-8452-030f649c1b94"
+_CODEX_SUCCESS_STDOUT = (
+    (_FIXTURES / "codex_jsonl_success.jsonl").read_text(encoding="utf-8")
+)
+_PRIMARY_RESET = 1765503600
+_SECONDARY_RESET = 1766103600
 
 
 @pytest.fixture(autouse=True)
@@ -136,6 +152,142 @@ class TestCallCapabilities:
         """DANGEROUS_FULL_ACCESS on cursor argv adds --force (build_llm_cmd path)."""
         cmd = build_llm_cmd("cursor", "auto", "test", permission=DANGEROUS_FULL_ACCESS)
         assert "--force" in cmd
+
+
+def _write_call_observer_project(tmp_path: Path, module_name: str) -> None:
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True)
+    config = {"call_observers": [f"{module_name}:record"]}
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump(config, sort_keys=False),
+        encoding="utf-8",
+    )
+    (tmp_path / f"{module_name}.py").write_text(
+        "OBSERVATIONS = []\n"
+        "def record(event):\n"
+        "    OBSERVATIONS.append(event)\n",
+        encoding="utf-8",
+    )
+
+
+def _load_observer_module(tmp_path: Path, module_name: str):
+    path = tmp_path / f"{module_name}.py"
+    sys.path.insert(0, str(tmp_path))
+    try:
+        return importlib.import_module(module_name)
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+
+
+def _install_codex_rollout(tmp_path: Path) -> None:
+    day_dir = tmp_path / "sessions" / "2026" / "12" / "12"
+    day_dir.mkdir(parents=True)
+    target = day_dir / f"rollout-2026-12-12T00-00-00-{_CODEX_THREAD_ID}.jsonl"
+    shutil.copy(_FIXTURES / "codex_rollout_rate_limits.jsonl", target)
+
+
+class TestCallObservers:
+    """Refs #9685 — notify observers after quota recording."""
+
+    @patch("ghdag.llm.engines.subprocess.run")
+    def test_call_notifies_observer_with_windows(
+        self,
+        mock_run: MagicMock,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Refs #9685 AC-3."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+        _write_call_observer_project(tmp_path, "call_obs")
+        _install_codex_rollout(tmp_path)
+        mock_run.return_value = MagicMock(
+            stdout=_CODEX_SUCCESS_STDOUT,
+            stderr="",
+            returncode=0,
+        )
+        gate = QuotaGate(tmp_path / "quota.json")
+        result = call(
+            "hello",
+            route=[("codex", "gpt-5.5")],
+            quota_gate=gate,
+            permission=TEXT_ONLY,
+        )
+        call_obs = _load_observer_module(tmp_path, "call_obs")
+
+        assert len(call_obs.OBSERVATIONS) == 1
+        obs = call_obs.OBSERVATIONS[0]
+        assert obs.engine == "codex"
+        assert obs.model == "gpt-5.5"
+        assert obs.result is result
+        assert obs.windows == (
+            QuotaWindow(
+                300,
+                85.0,
+                datetime.fromtimestamp(_PRIMARY_RESET, tz=timezone.utc),
+            ),
+            QuotaWindow(
+                10080,
+                13.0,
+                datetime.fromtimestamp(_SECONDARY_RESET, tz=timezone.utc),
+            ),
+        )
+
+    @patch("ghdag.llm.engines.subprocess.run")
+    def test_call_notifies_observer_for_each_candidate(
+        self,
+        mock_run: MagicMock,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Refs #9685 AC-4."""
+        monkeypatch.chdir(tmp_path)
+        _write_call_observer_project(tmp_path, "call_obs_multi")
+        mock_run.side_effect = [
+            MagicMock(
+                stdout="",
+                stderr="claude: command not found",
+                returncode=127,
+            ),
+            MagicMock(
+                stdout=_CODEX_SUCCESS_STDOUT,
+                stderr="",
+                returncode=0,
+            ),
+        ]
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+        _install_codex_rollout(tmp_path)
+        gate = QuotaGate(tmp_path / "quota.json")
+        call(
+            "hello",
+            route=[("claude", None), ("codex", None)],
+            quota_gate=gate,
+            permission=TEXT_ONLY,
+        )
+        call_obs_multi = _load_observer_module(tmp_path, "call_obs_multi")
+
+        assert len(call_obs_multi.OBSERVATIONS) == 2
+        assert [obs.engine for obs in call_obs_multi.OBSERVATIONS] == [
+            "claude",
+            "codex",
+        ]
+
+    @patch("ghdag.llm.engines.subprocess.run")
+    def test_call_without_quota_gate_skips_observers(
+        self,
+        mock_run: MagicMock,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Refs #9685 AC-6."""
+        monkeypatch.chdir(tmp_path)
+        _write_call_observer_project(tmp_path, "call_obs_skip")
+        mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
+        call("hello", route=[("cursor", None)], permission=TEXT_ONLY)
+        call_obs_skip = _load_observer_module(tmp_path, "call_obs_skip")
+
+        assert call_obs_skip.OBSERVATIONS == []
 
 
 class TestEngineIsolation:
