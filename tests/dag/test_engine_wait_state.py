@@ -29,15 +29,7 @@ def _make_engine(tmp_path: Path):
     )
     config = DagConfig(exec_jsonl_path=exec_path, exec_done_dir=done_dir, poll_interval=0.01)
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.side_effect = lambda path: _read_pipeline_status(path)
     return DagEngine(config, hooks), done_dir, config.quota_audit_path
-
-
-def _read_pipeline_status(path: str) -> str | None:
-    from ghdag.dag._util import check_pipeline_status
-
-    return check_pipeline_status(path)
 
 
 def test_parse_wait_quota_signal_unknown_engine_in_block() -> None:

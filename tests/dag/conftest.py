@@ -63,8 +63,6 @@ def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeClock:
 class MemoryHooks(DefaultHooks):
     def __init__(self) -> None:
         super().__init__()
-        self.rejected = False
-        self.pipeline_status = None
         self.starts: list[tuple] = []
         self.successes: list[tuple] = []
         self.failures: list[tuple] = []
@@ -115,12 +113,6 @@ class MemoryHooks(DefaultHooks):
         with self._cond:
             self.shutdown_signum = signum
             self._cond.notify_all()
-
-    def check_rejected(self, result_path: str) -> bool:
-        return self.rejected
-
-    def check_pipeline_status(self, result_path: str):
-        return self.pipeline_status
 
 
 _MD_LINE_RE = _re.compile(r"^([a-zA-Z0-9\-]+)((?:\[[^\]]+\])*)\s*:\s*(.+)$")

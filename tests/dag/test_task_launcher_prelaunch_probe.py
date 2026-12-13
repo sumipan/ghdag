@@ -104,8 +104,6 @@ def _make_launcher(
         quota_state_path=jobs / "quota-gate.json",
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     kwargs: dict = {}
     if quota_probe_fn is not None:
         kwargs["quota_probe_fn"] = quota_probe_fn

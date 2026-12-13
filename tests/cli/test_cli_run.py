@@ -67,7 +67,6 @@ class TestRunHooks:
             def on_task_dep_failed(self, uuid, task, failed_dep): pass
             def on_task_empty_result(self, uuid, task, stderr_text): pass
             def on_shutdown(self, signum): pass
-            def check_rejected(self, result_path): return False
 
         mod = types.ModuleType("my_hooks")
         mod.HOOKS_CLASS = MyHooks
@@ -231,7 +230,7 @@ class TestRunCliOptions:
         hooks.on_task_success("u", None, sample_metrics)
         assert calls == ["a", "b"]
 
-    def test_run_single_partial_hook_is_wrapped_with_default_checks(self, tmp_path):
+    def test_run_single_partial_hook_is_wrapped_with_hook_chain(self, tmp_path):
         """Refs sumipan/ghdag#8060 AC2 — recorder on wraps a partial custom hook."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
@@ -249,14 +248,9 @@ class TestRunCliOptions:
             main(["run", str(exec_md), "--hooks", "hook_partial"])
 
         from ghdag.cli.commands.run import _HookChain
-        from ghdag.dag import _util
 
         hooks = _RecordingEngine.last_hooks
         assert isinstance(hooks, _HookChain)
-        result_path = str(tmp_path / "pipeline-result.md")
-        assert hooks.check_pipeline_status(result_path) == _util.check_pipeline_status(
-            result_path,
-        )
         for method in (
             "on_task_start",
             "on_task_success",
@@ -267,8 +261,6 @@ class TestRunCliOptions:
             "on_task_cancelled",
             "on_task_progress",
             "on_shutdown",
-            "check_rejected",
-            "check_pipeline_status",
             "check_promote_target",
         ):
             assert callable(getattr(hooks, method))
@@ -322,68 +314,6 @@ class TestRunCliOptions:
 
         assert isinstance(_RecordingEngine.last_hooks, MyHooks)
         assert not isinstance(_RecordingEngine.last_hooks, _HookChain)
-
-    def test_run_two_hooks_check_rejected_any_true(self, tmp_path):
-        """Refs #7095 AC5."""
-        exec_md = tmp_path / "exec.jsonl"
-        exec_md.write_text("")
-
-        class HookA:
-            def check_rejected(self, result_path):
-                return False
-
-        class HookB:
-            def check_rejected(self, result_path):
-                return True
-
-        mod_a = self._hooks_module("hook_a", HookA)
-        mod_b = self._hooks_module("hook_b", HookB)
-
-        def import_side_effect(name):
-            if name == "hook_a":
-                return mod_a
-            if name == "hook_b":
-                return mod_b
-            raise ImportError(name)
-
-        with patch("ghdag.dag.engine.DagEngine", _RecordingEngine), \
-             patch("ghdag.dag.models.DagConfig", _capture_config), \
-             patch("importlib.import_module", side_effect=import_side_effect):
-            from ghdag.cli import main
-            main(["run", str(exec_md), "--hooks", "hook_a", "--hooks", "hook_b"])
-
-        assert _RecordingEngine.last_hooks.check_rejected("/any/result.md") is True
-
-    def test_run_two_hooks_check_pipeline_status_first_non_none(self, tmp_path):
-        """Refs #7095 AC6."""
-        exec_md = tmp_path / "exec.jsonl"
-        exec_md.write_text("")
-
-        class HookA:
-            def check_pipeline_status(self, result_path):
-                return None
-
-        class HookB:
-            def check_pipeline_status(self, result_path):
-                return "X_FAILED"
-
-        mod_a = self._hooks_module("hook_a", HookA)
-        mod_b = self._hooks_module("hook_b", HookB)
-
-        def import_side_effect(name):
-            if name == "hook_a":
-                return mod_a
-            if name == "hook_b":
-                return mod_b
-            raise ImportError(name)
-
-        with patch("ghdag.dag.engine.DagEngine", _RecordingEngine), \
-             patch("ghdag.dag.models.DagConfig", _capture_config), \
-             patch("importlib.import_module", side_effect=import_side_effect):
-            from ghdag.cli import main
-            main(["run", str(exec_md), "--hooks", "hook_a", "--hooks", "hook_b"])
-
-        assert _RecordingEngine.last_hooks.check_pipeline_status("/any/result.md") == "X_FAILED"
 
     def test_run_hooks_missing_second_module_exits_with_name(self, tmp_path, capsys):
         """Refs #7095 AC7."""

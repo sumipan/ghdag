@@ -952,9 +952,7 @@ class TaskLauncher:
             session_store=self._session_store,
             cwd=cwd,
         )
-        facts, effective_result_path = read_completion_facts(
-            exit_ctx, hooks=self._hooks
-        )
+        facts, effective_result_path = read_completion_facts(exit_ctx)
         # Shell failure output is written only on the plain non-zero exit path.
         adapter = get_output_adapter(exit_ctx.engine)
         exit_spec = ENGINE_SPECS.get(exit_ctx.engine or "")

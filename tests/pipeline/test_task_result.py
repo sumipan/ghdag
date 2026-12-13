@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -187,8 +188,30 @@ class TestWaitResult:
         actual = wait_result(exec_done_dir, jobs_dir, UUID, timeout=0)
         assert actual == expected
 
-    def test_timeout_when_done_missing(self, job_dirs: tuple[Path, Path]) -> None:
-        """Issue #9704 AC13."""
+    def test_polls_until_done_marker_appears(self, job_dirs: tuple[Path, Path]) -> None:
+        """Issue #9720 AC7 — wait_result returns once the done marker appears."""
         exec_done_dir, jobs_dir = job_dirs
-        with pytest.raises(TimeoutError, match=UUID):
-            wait_result(exec_done_dir, jobs_dir, UUID, timeout=0)
+        done_path = exec_done_dir / UUID
+        _write_result(jobs_dir, "done-body")
+
+        def create_done_on_poll(_seconds: float) -> None:
+            done_path.write_text("0\n", encoding="utf-8")
+
+        with patch("ghdag.pipeline.task_result.time.sleep", side_effect=create_done_on_poll):
+            result = wait_result(exec_done_dir, jobs_dir, UUID, timeout=2.0)
+        assert result.done == "0"
+        assert result.outcome == "success"
+
+    def test_timeout_when_done_missing(self, job_dirs: tuple[Path, Path]) -> None:
+        """Issue #9704 AC13 / #9720 AC8."""
+        exec_done_dir, jobs_dir = job_dirs
+        monotonic_values = iter([0.0, 1.0])
+        with (
+            patch(
+                "ghdag.pipeline.task_result.time.monotonic",
+                side_effect=lambda: next(monotonic_values),
+            ),
+            patch("ghdag.pipeline.task_result.time.sleep"),
+            pytest.raises(TimeoutError, match=UUID),
+        ):
+            wait_result(exec_done_dir, jobs_dir, UUID, timeout=0.5)

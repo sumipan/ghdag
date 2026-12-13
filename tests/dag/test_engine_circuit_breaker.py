@@ -50,8 +50,6 @@ def _make_running_task(
 
 def _make_engine(tmp_path):
     hooks = MagicMock(spec=DagHooks)
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(_make_config(tmp_path), hooks)
     return engine, hooks
 
@@ -129,8 +127,6 @@ class TestTaskLauncherCircuitBreakerIntegration:
             max_consecutive_failures=1,
         )
         hooks = MagicMock(spec=DagHooks)
-        hooks.check_rejected.return_value = False
-        hooks.check_pipeline_status.return_value = None
         engine = DagEngine(config, hooks)
 
         for suffix in ("a", "b"):

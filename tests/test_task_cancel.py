@@ -63,12 +63,6 @@ class TestTaskCancel:
             def on_task_start(self, uuid, task):
                 pass
 
-            def check_rejected(self, result_path):
-                return False
-
-            def check_pipeline_status(self, result_path):
-                return None
-
         config = _make_config(
             tmp_path,
             [{"uuid": "uuid-a", "command": "sleep 60", "depends": []}],

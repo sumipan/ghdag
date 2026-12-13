@@ -77,16 +77,8 @@ def _done_value(tmp_path, uuid: str) -> str:
 class MemoryHooks(DefaultHooks):
     def __init__(self) -> None:
         super().__init__()
-        self.rejected = False
-        self.pipeline_status = None
         self.failures: list[tuple] = []
         self.successes: list[tuple] = []
-
-    def check_rejected(self, result_path: str) -> bool:
-        return self.rejected
-
-    def check_pipeline_status(self, result_path: str):
-        return self.pipeline_status
 
     def on_task_failure(self, uuid, task, returncode, stderr_text, metrics):
         self.failures.append((uuid, task, returncode, stderr_text, metrics))

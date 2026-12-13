@@ -23,7 +23,6 @@ class TestMaxConcurrency:
             max_concurrency=1,
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = False
         engine = DagEngine(config, hooks)
 
         _run_engine_with_timeout(engine, timeout=8.0)

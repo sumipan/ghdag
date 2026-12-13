@@ -12,7 +12,13 @@ from ghdag.core.models.metrics import FailureClass
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
 from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED, PIPELINE_WAIT_QUOTA
-from ghdag.dag._util import WaitQuotaParseError, _extract_tee_target, parse_wait_quota_result_path
+from ghdag.dag._util import (
+    WaitQuotaParseError,
+    _extract_tee_target,
+    check_pipeline_status,
+    default_check_rejected,
+    parse_wait_quota_result_path,
+)
 from ghdag.dag.completion import (
     CompletionFacts,
     ContractErrorFact,
@@ -22,7 +28,6 @@ from ghdag.dag.completion import (
     WaitQuotaFact,
 )
 from ghdag.dag.fanout import FanoutError, parse_fanout_spec
-from ghdag.dag.hooks import DagHooks
 from ghdag.dag.launch_gates import _effective_cwd
 from ghdag.dag.models import Task
 from ghdag.llm.adapters import get_output_adapter
@@ -112,8 +117,6 @@ def reply_block_error_from_result(result_path: str | None) -> ReplyBlockError | 
 
 def read_completion_facts(
     exit_ctx: ExitContext,
-    *,
-    hooks: DagHooks,
 ) -> tuple[CompletionFacts, str | None]:
     adapter = get_output_adapter(exit_ctx.engine)
 
@@ -161,10 +164,10 @@ def read_completion_facts(
         else:
             effective_result_path = _extract_tee_target(task.command)
 
-        if effective_result_path and hooks.check_rejected(effective_result_path):
+        if effective_result_path and default_check_rejected(effective_result_path):
             rejected = True
         elif effective_result_path:
-            pipeline_status = hooks.check_pipeline_status(effective_result_path)
+            pipeline_status = check_pipeline_status(effective_result_path)
             if pipeline_status == PIPELINE_WAIT_QUOTA:
                 known = frozenset(list_engines())
                 parsed = parse_wait_quota_result_path(

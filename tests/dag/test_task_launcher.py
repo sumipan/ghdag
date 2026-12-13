@@ -33,8 +33,6 @@ def _make_launcher(tmp_path: Path):
         exec_done_dir=done,
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     return TaskLauncher(
         config,
         hooks,

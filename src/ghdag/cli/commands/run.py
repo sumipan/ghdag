@@ -131,31 +131,6 @@ class _HookChain:
     def on_shutdown(self, signum: int) -> None:
         self._call_all("on_shutdown", signum)
 
-    def check_rejected(self, result_path: str) -> bool:
-        saw_checker = False
-        for hook in self._hooks:
-            if hasattr(hook, "check_rejected"):
-                saw_checker = True
-                if hook.check_rejected(result_path):
-                    return True
-        if not saw_checker:
-            from ghdag.dag._util import default_check_rejected
-            return default_check_rejected(result_path)
-        return False
-
-    def check_pipeline_status(self, result_path: str) -> str | None:
-        saw_checker = False
-        for hook in self._hooks:
-            if hasattr(hook, "check_pipeline_status"):
-                saw_checker = True
-                status = hook.check_pipeline_status(result_path)
-                if status is not None:
-                    return status
-        if not saw_checker:
-            from ghdag.dag._util import check_pipeline_status
-            return check_pipeline_status(result_path)
-        return None
-
     def check_promote_target(self, result_path: str) -> str | None:
         for hook in self._hooks:
             if hasattr(hook, "check_promote_target"):

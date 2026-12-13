@@ -25,7 +25,6 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "PIPELINE_WAIT_QUOTA",
             "Task",
             "WaitQuotaSignal",
-            "check_pipeline_status",
             "default_check_rejected",
             "execute_recover",
             "find_reply_block",

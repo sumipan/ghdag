@@ -8,7 +8,6 @@ from ghdag.core.models.metrics import FailureClass
 from ghdag.core.vocabulary import DONE_EMPTY_RESULT, PIPELINE_REPLY_BLOCK_FAILED
 from ghdag.dag.completion import FanoutState, HookKind, decide_completion
 from ghdag.dag.completion_facts import ExitContext, observe_exit, read_completion_facts
-from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import Task
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
@@ -59,7 +58,7 @@ def test_read_completion_facts_success_writes_result(tmp_path: Path) -> None:
         result_path=str(result_path),
     )
     exit_ctx = _exit_ctx(stdout_data=_claude_success_bytes(), task=task)
-    facts, effective = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, effective = read_completion_facts(exit_ctx)
     body = result_path.read_text(encoding="utf-8")
     assert body.startswith("Implementation complete.")
     assert effective == str(result_path)
@@ -76,7 +75,7 @@ def test_read_completion_facts_interactive_prompt(tmp_path: Path) -> None:
         stdout_data=_claude_interactive_bytes(),
         task=task,
     )
-    facts, effective = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, effective = read_completion_facts(exit_ctx)
     assert facts.failure_class == FailureClass.INTERACTIVE_PROMPT
     assert facts.failure_class_reason
     assert effective is None
@@ -94,7 +93,7 @@ def test_read_completion_facts_reply_block_error(tmp_path: Path) -> None:
         result_path=str(result_path),
     )
     exit_ctx = _exit_ctx(stdout_data=_claude_success_bytes(), task=task)
-    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, _ = read_completion_facts(exit_ctx)
     assert facts.pipeline_status == PIPELINE_REPLY_BLOCK_FAILED
     assert facts.reply_block_error is not None
 
@@ -174,7 +173,7 @@ def _assert_non_llm_empty_success(facts, decision) -> None:
 def test_read_completion_facts_empty_shell_task_is_success(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#9680 AC1."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine="shell")
-    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, _ = read_completion_facts(exit_ctx)
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
     _assert_non_llm_empty_success(facts, decision)
 
@@ -182,7 +181,7 @@ def test_read_completion_facts_empty_shell_task_is_success(tmp_path: Path) -> No
 def test_read_completion_facts_empty_raw_command_is_success(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#9680 AC2."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine=None)
-    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, _ = read_completion_facts(exit_ctx)
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
     _assert_non_llm_empty_success(facts, decision)
 
@@ -190,7 +189,7 @@ def test_read_completion_facts_empty_raw_command_is_success(tmp_path: Path) -> N
 def test_read_completion_facts_empty_llm_task_is_empty_result(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#9680 AC3."""
     _, exit_ctx = _empty_tee_task(tmp_path, engine="claude")
-    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, _ = read_completion_facts(exit_ctx)
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
     assert facts.result_empty is True
     assert decision.done == DONE_EMPTY_RESULT
@@ -210,7 +209,7 @@ def test_read_completion_facts_whitespace_only_llm_result_is_empty_result(
         model="m",
     )
     exit_ctx = _exit_ctx(stdout_data=b"", task=task)
-    facts, _ = read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    facts, _ = read_completion_facts(exit_ctx)
     decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
     assert facts.result_empty is True
     assert decision.done == DONE_EMPTY_RESULT
@@ -232,6 +231,6 @@ def test_read_completion_facts_overwrites_whitespace_only_existing_result(
         result_finalize="preserve_nonempty",
     )
     exit_ctx = _exit_ctx(stdout_data=_claude_success_bytes(), task=task)
-    read_completion_facts(exit_ctx, hooks=DefaultHooks())
+    read_completion_facts(exit_ctx)
     body = result_path.read_text(encoding="utf-8")
     assert body.startswith("Implementation complete.")

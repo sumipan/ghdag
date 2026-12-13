@@ -39,7 +39,6 @@ class TestDependencyResolution:
             "uuid-b[depends:uuid-a]: echo done\n",
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = False
         engine = DagEngine(config, hooks)
 
         _run_engine_with_timeout(engine, timeout=5.0)
@@ -102,7 +101,6 @@ class TestValidateDependenciesEngine:
             "uuid-b[depends:nonexistent-uuid]: echo should-not-run\n",
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = False
         engine = DagEngine(config, hooks)
 
         _run_engine_with_timeout(engine, timeout=3.0)
@@ -125,7 +123,6 @@ class TestStdinMissingInputSkip:
             f"uuid-a: cat < {stdin_file}\n",
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = False
         engine = DagEngine(config, hooks)
 
         _run_engine_with_timeout(engine, timeout=5.0)

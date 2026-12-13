@@ -303,12 +303,6 @@ class TestClaudeDagEvents:
             def on_shutdown(self, signum):
                 pass
 
-            def check_rejected(self, result_path):
-                return False
-
-            def check_pipeline_status(self, result_path):
-                return None
-
             def check_promote_target(self, result_path):
                 return None
 

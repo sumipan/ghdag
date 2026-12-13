@@ -36,27 +36,6 @@ def test_definition_packages_importable():
     assert callable(running_tasks)
 
 
-def test_check_pipeline_status_importable():
-    from ghdag.dag import check_pipeline_status
-    assert check_pipeline_status is not None
-
-
-def test_check_pipeline_status_in_dag_all():
-    import ghdag.dag
-    assert "check_pipeline_status" in ghdag.dag.__all__
-
-
-def test_check_pipeline_status_is_same_object():
-    import ghdag.dag
-    import ghdag.dag._util
-    assert ghdag.dag.check_pipeline_status is ghdag.dag._util.check_pipeline_status
-
-
-def test_check_pipeline_status_missing_file_returns_none(tmp_path):
-    from ghdag.dag import check_pipeline_status
-    assert check_pipeline_status(str(tmp_path / "nonexistent.md")) is None
-
-
 def test_default_check_rejected_importable():
     from ghdag.dag import default_check_rejected
     assert callable(default_check_rejected)

@@ -86,8 +86,6 @@ class TestStreamFallback:
             ],
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = False
-        hooks.check_pipeline_status.return_value = None
         engine = DagEngine(config, hooks)
         _run_engine_until_success(engine, hooks)
 

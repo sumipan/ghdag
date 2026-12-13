@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ghdag.dag import check_pipeline_status
+from ghdag.dag._util import check_pipeline_status
 
 
 class TestCheckPipelineStatus:
