@@ -16,7 +16,9 @@ from ghdag.dag._process_host import (
     NodeInputError,
     SshProcessHost,
     _encode_push_payload,
+    build_push_argv,
     build_push_receiver_script,
+    build_release_argv,
     build_remote_signal_argv,
     build_ssh_argv,
     build_wrapper_script,
@@ -35,14 +37,43 @@ def test_split_stdin_redirect() -> None:
     assert split_stdin_redirect("cat <<EOF") == ("cat <<EOF", None)
 
 
+def _ssh_connect_options(argv: list[str]) -> list[str]:
+    assert argv[0] == "ssh"
+    options: list[str] = []
+    index = 1
+    while index + 1 < len(argv) and argv[index] == "-o":
+        options.append(argv[index + 1])
+        index += 2
+    return options
+
+
+def test_ssh_argv_builders_share_connect_options() -> None:
+    """Refs #9869 — push, release, task, and signal ssh calls use the same -o flags."""
+    node = NodeSpec("n1", ("linux",), "node-host", "/srv/w", (("linux", 1),), max_parallel=1)
+    expected = [
+        "BatchMode=yes",
+        "ConnectTimeout=5",
+        "ServerAliveInterval=15",
+        "ServerAliveCountMax=4",
+    ]
+    builders = [
+        build_push_argv(node),
+        build_release_argv(node, ["queue/a.md"]),
+        build_ssh_argv(node, "task-uuid", "echo ok", None),
+        build_remote_signal_argv(node, "u-1", signal.SIGTERM),
+    ]
+    for argv in builders:
+        assert _ssh_connect_options(argv) == expected
+        assert argv.count("-o") == 4
+
+
 def test_build_ssh_argv() -> None:
     """Refs sumipan/ghdag#7651 — ssh argv has batch mode and quoted remote command."""
     node = NodeSpec("n1", ("linux",), "build-1", "/srv/ghdag", (("linux", 1),), max_parallel=1)
     argv = build_ssh_argv(node, "task-uuid", "echo $HOME; exit 0", None)
     assert argv[0] == "ssh"
-    assert argv[1:4] == ["-o", "BatchMode=yes", "build-1"]
-    assert len(argv) == 5
-    remote = argv[4]
+    assert argv[-2] == "build-1"
+    remote = argv[-1]
     assert "bash" in remote and "ghdag-wrap" in remote
     assert shlex.split(remote)[-1] == "echo $HOME; exit 0"
 
@@ -51,7 +82,6 @@ def test_build_remote_signal_argv() -> None:
     """Refs sumipan/ghdag#7651 — remote signal argv references pgid file and TERM."""
     node = NodeSpec("n1", ("linux",), "host", "/srv/w", (("linux", 1),), max_parallel=1)
     argv = build_remote_signal_argv(node, "u-1", signal.SIGTERM)
-    assert "ConnectTimeout=5" in argv
     remote = argv[-1]
     assert "/srv/w/.ghdag/u-1.pgid" in remote
     assert "kill -TERM" in remote
