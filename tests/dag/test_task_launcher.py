@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from ghdag.core import engine_spec
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.vocabulary import DONE_UNKNOWN_FAILURE
 from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.completion_apply import stderr_payload_bytes
@@ -50,27 +51,48 @@ def _make_launcher(tmp_path: Path):
 
 
 @patch("ghdag.dag._process_host.subprocess.Popen")
-def test_gemini_spawn_logs_unverified_warning_once(
+def test_unverified_engine_spawn_logs_warning_once(
     mock_popen: MagicMock,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Refs #6937 — TaskLauncher warns once per process for gemini."""
+    """Refs #6937 — TaskLauncher warns once per process for unverified engines."""
+    engine_name = "sample-unverified-spawn"
     proc = MagicMock()
     proc.pid = 1
     proc.stderr = None
     mock_popen.return_value = proc
     monkeypatch.setattr(engine_spec, "_WARNED_ENGINES", set())
+    monkeypatch.setitem(
+        ENGINE_SPECS,
+        engine_name,
+        EngineSpec(
+            name=engine_name,
+            cli="sample-unverified-cli",
+            input_mode=InputMode.STDIN,
+            prompt_flag=PromptFlag.FLAG_ONLY,
+            prompt_flag_token="-p",
+            model_flag="--model",
+            default_model="m",
+            verified=False,
+        ),
+    )
     launcher = _make_launcher(tmp_path)
-    task = Task(uuid="g1", command="gemini -p hi", engine="gemini")
+    task = Task(
+        uuid="g1",
+        command="sample-unverified-cli -p hi",
+        engine=engine_name,
+    )
     with caplog.at_level(logging.WARNING, logger="ghdag.core.engine_spec"):
-        launcher._spawn("g1", task, task.command, "gemini", None)
-        launcher._spawn("g2", task, task.command, "gemini", None)
-    gemini_warnings = [
-        r for r in caplog.records if r.levelno == logging.WARNING and "gemini" in r.message
+        launcher._spawn("g1", task, task.command, engine_name, None)
+        launcher._spawn("g2", task, task.command, engine_name, None)
+    unverified_warnings = [
+        r
+        for r in caplog.records
+        if r.levelno == logging.WARNING and engine_name in r.message
     ]
-    assert len(gemini_warnings) == 1
+    assert len(unverified_warnings) == 1
 
 
 def test_popen_failure_restores_command_without_resume(tmp_path: Path) -> None:

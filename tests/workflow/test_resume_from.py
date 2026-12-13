@@ -115,10 +115,9 @@ handlers:
         load_workflows(tmp_path)
 
 
-@pytest.mark.parametrize("engine", ["gemini", "shell"])
-def test_render_exec_command_degrades_without_resume_for_unsupported_engines(engine):
+def test_render_exec_command_degrades_without_resume_for_unsupported_engines():
     command = render_exec_command(
-        ENGINE_SPECS[engine],
+        ENGINE_SPECS["shell"],
         order_path="queue/order.md",
         prompt="p",
         model="m",

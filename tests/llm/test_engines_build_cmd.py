@@ -97,11 +97,6 @@ def sample_ndjson_engine(monkeypatch: pytest.MonkeyPatch):
 
 class TestBuildLLMCmd:
 
-    def test_basic_gemini(self):
-        """Basic gemini command construction (no capabilities flags)"""
-        cmd = build_llm_cmd("gemini", "gemini-2.5-flash", "hello")
-        assert cmd == ["gemini", "--model", "gemini-2.5-flash", "-p"]
-
     def test_basic_cursor(self):
         """Basic cursor command construction (CLI is cursor-agent, no capabilities flags)"""
         cmd = build_llm_cmd("cursor", "composer-2", "hello")

@@ -14,9 +14,9 @@ from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, warn_if_unverified
 class TestEngineSpec:
     def test_engine_specs_has_all_engines(self):
         assert "claude" in ENGINE_SPECS
-        assert "gemini" in ENGINE_SPECS
         assert "cursor" in ENGINE_SPECS
         assert "shell" in ENGINE_SPECS
+        assert "codex" in ENGINE_SPECS
 
     def test_engine_spec_frozen(self):
         import dataclasses
@@ -26,9 +26,6 @@ class TestEngineSpec:
 
     def test_claude_spec_cli(self):
         assert ENGINE_SPECS["claude"].cli == "claude"
-
-    def test_gemini_spec_cli(self):
-        assert ENGINE_SPECS["gemini"].cli == "gemini"
 
     def test_cursor_spec_cli(self):
         assert ENGINE_SPECS["cursor"].cli == "cursor-agent"
@@ -46,21 +43,12 @@ class TestEngineSpec:
     def test_claude_danger_flag_position_trailing(self):
         assert ENGINE_SPECS["claude"].danger_flag_position == "trailing"
 
-    def test_gemini_model_flag_is_double_dash(self):
-        assert ENGINE_SPECS["gemini"].model_flag == "--model"
-
-    def test_gemini_no_danger_flag(self):
-        assert ENGINE_SPECS["gemini"].danger_flag is None
-
     def test_shell_no_model_flag(self):
         assert ENGINE_SPECS["shell"].model_flag is None
 
     def test_shell_extra_args_pipefail(self):
         assert "-o" in ENGINE_SPECS["shell"].extra_args
         assert "pipefail" in ENGINE_SPECS["shell"].extra_args
-
-    def test_gemini_spec_not_verified(self):
-        assert ENGINE_SPECS["gemini"].verified is False
 
     def test_claude_spec_verified(self):
         assert ENGINE_SPECS["claude"].verified is True
@@ -112,11 +100,6 @@ class TestRenderExecCommand:
         spec = ENGINE_SPECS["claude"]
         cmd = render_exec_command(spec, order_path="queue/order.md", model=None)
         assert cmd == "claude -p --output-format stream-json --verbose --dangerously-skip-permissions < queue/order.md"
-
-    def test_gemini_with_model(self):
-        spec = ENGINE_SPECS["gemini"]
-        cmd = render_exec_command(spec, order_path="queue/order.md", model="gemini-2.5-flash")
-        assert cmd == "gemini -p --model 'gemini-2.5-flash' --approval-mode yolo < queue/order.md"
 
     def test_shell_command(self):
         spec = ENGINE_SPECS["shell"]

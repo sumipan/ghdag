@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import logging
 import shlex
 import sys
 import types
@@ -15,8 +17,7 @@ from ghdag.core.command import build_llm_cmd, inject_resume, render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
-from ghdag.llm import EngineErrorKind, classify_common_failure
-from ghdag.llm.engines import call
+from ghdag.llm import DANGEROUS_FULL_ACCESS, TEXT_ONLY, EngineErrorKind, Permission, call, classify_common_failure
 from ghdag.llm.ndjson_prompt import wrap_prompt
 from ghdag.llm.quota_probe import probe_quota_windows
 from ghdag.llm.registry import register_engine
@@ -31,6 +32,8 @@ _ADAPTER_MODULE = "ghdag._test_sample_engine_adapter_8882"
 _PERM_MODULE = "ghdag._test_sample_ndjson_perm_8983"
 _FULL_ADAPTER_MODULE = "ghdag._test_sample_full_adapter_8983"
 _PROBE_ADAPTER_MODULE = "ghdag._test_sample_probe_adapter_8983"
+_PLAIN_STDIN = "sample-plain"
+_PLAIN_MODEL = "sample-model"
 
 
 def _sample_spec(*, adapter_ref: str) -> EngineSpec:
@@ -78,7 +81,6 @@ def _install_sample_adapter(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _install_ndjson_permission_builder(monkeypatch: pytest.MonkeyPatch) -> None:
-    from ghdag.core.capabilities import Permission
 
     def build_flags(
         permission: Permission, dangerously_skip_permissions: bool
@@ -220,6 +222,41 @@ def _unregister_engine(name: str) -> None:
 
     engines_mod.ENGINE_DEFAULTS.pop(name, None)
     engines_mod._ENGINE_MODELS = None
+
+
+def _plain_stdin_spec() -> EngineSpec:
+    return EngineSpec(
+        name=_PLAIN_STDIN,
+        cli="sample-plain-cli",
+        input_mode=InputMode.STDIN,
+        prompt_flag=PromptFlag.FLAG_ONLY,
+        prompt_flag_token="-p",
+        model_flag="--model",
+        default_model=_PLAIN_MODEL,
+        danger_flag=None,
+        extra_args=("--approval-mode", "yolo"),
+        verified=False,
+        unsupported_permission_attrs=frozenset(
+            {
+                "disallowed_tools",
+                "allowed_tools",
+                "permission_mode",
+                "stream",
+                "sandbox",
+                "resume",
+                "web_search",
+            }
+        ),
+        allowed_models=(_PLAIN_MODEL,),
+    )
+
+
+@pytest.fixture
+def plain_stdin_engine(monkeypatch: pytest.MonkeyPatch):
+    """Register a STDIN engine with gemini-like CLI shape (verified=False)."""
+    register_engine(_plain_stdin_spec())
+    yield
+    _unregister_engine(_PLAIN_STDIN)
 
 
 @pytest.fixture
@@ -471,3 +508,78 @@ def test_workflow_agy_engine_is_unknown(tmp_path: Path) -> None:
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(_workflow_dir(tmp_path, engine="agy"))
     assert exc_info.value.code == "STEP_ENGINE_UNKNOWN"
+
+
+def test_registered_plain_engine_renders_exec_command(
+    plain_stdin_engine: None,
+) -> None:
+    """Refs #9420 AC3 — registered plain STDIN engine renders exec command."""
+    spec = ENGINE_SPECS[_PLAIN_STDIN]
+    cmd = render_exec_command(
+        spec,
+        order_path="queue/order.md",
+        model=_PLAIN_MODEL,
+    )
+    assert (
+        cmd
+        == "sample-plain-cli -p --model 'sample-model' --approval-mode yolo < queue/order.md"
+    )
+
+
+class TestRegisteredPlainStdinCapabilities:
+    """Permission checks for a registered plain STDIN engine (formerly built-in gemini)."""
+
+    @pytest.mark.parametrize(
+        ("permission", "match"),
+        [
+            (TEXT_ONLY, "disallowed_tools"),
+            (DANGEROUS_FULL_ACCESS, "permission_mode"),
+            (Permission(stream=True), "stream"),
+        ],
+    )
+    @patch("ghdag.llm.engines.subprocess.run")
+    def test_unsupported_permission_raises(
+        self,
+        mock_run: MagicMock,
+        plain_stdin_engine: None,
+        permission: Permission,
+        match: str,
+    ) -> None:
+        with pytest.raises(NotImplementedError, match=match):
+            call("hello", permission=permission, route=[(_PLAIN_STDIN, None)])
+        mock_run.assert_not_called()
+
+
+class TestRegisteredPlainStdinUnverifiedWarning:
+    @patch("ghdag.llm.engines.subprocess.run")
+    def test_call_emits_single_unverified_warning(
+        self,
+        mock_run: MagicMock,
+        plain_stdin_engine: None,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from ghdag.core import engine_spec as engine_spec_mod
+
+        _install_sample_adapter(monkeypatch)
+        adapter_ref = f"{_ADAPTER_MODULE}:SampleAdapter"
+        spec = dataclasses.replace(
+            _plain_stdin_spec(),
+            output_adapter=adapter_ref,
+        )
+        _unregister_engine(_PLAIN_STDIN)
+        register_engine(spec)
+        try:
+            monkeypatch.setattr(engine_spec_mod, "_WARNED_ENGINES", set())
+            mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
+            with caplog.at_level(logging.WARNING, logger="ghdag.core.engine_spec"):
+                call("hello", permission=Permission(), route=[(_PLAIN_STDIN, None)])
+                call("hello", permission=Permission(), route=[(_PLAIN_STDIN, None)])
+            warnings = [
+                r
+                for r in caplog.records
+                if r.levelno == logging.WARNING and _PLAIN_STDIN in r.message
+            ]
+            assert len(warnings) == 1
+        finally:
+            _unregister_engine(_PLAIN_STDIN)

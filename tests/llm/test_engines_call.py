@@ -52,16 +52,6 @@ def _last_subprocess_kwargs(mock_run: MagicMock) -> dict:
 
 
 class TestValidateCapabilitiesForEngine:
-    @patch("ghdag.llm.engines.subprocess.run")
-    def test_gemini_with_disallowed_tools_raises(self, mock_run):
-        with pytest.raises(NotImplementedError, match="disallowed_tools"):
-            call("hello", permission=TEXT_ONLY, route=[("gemini", None)])
-
-    @patch("ghdag.llm.engines.subprocess.run")
-    def test_gemini_with_permission_mode_raises(self, mock_run):
-        with pytest.raises(NotImplementedError, match="permission_mode"):
-            call("hello", permission=DANGEROUS_FULL_ACCESS, route=[("gemini", None)])
-
     @pytest.mark.parametrize(
         ("engine", "flag"),
         [("codex", "--dangerously-bypass-approvals-and-sandbox"), ("cursor", "--force")],
@@ -73,11 +63,6 @@ class TestValidateCapabilitiesForEngine:
         mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
         call("hello", permission=DANGEROUS_FULL_ACCESS, route=[(engine, None)])
         assert flag in _last_subprocess_cmd(mock_run)
-
-    @patch("ghdag.llm.engines.subprocess.run")
-    def test_gemini_with_stream_raises(self, mock_run):
-        with pytest.raises(NotImplementedError, match="stream"):
-            call("hello", permission=Permission(stream=True), route=[("gemini", None)])
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_cursor_with_stream_builds_flags(self, mock_run):
@@ -113,22 +98,6 @@ class TestCall:
 
 class TestUnverifiedEngineWarning:
     """Refs #6937 — warn once when launching unverified engine definitions."""
-
-    @patch("ghdag.llm.engines.subprocess.run")
-    def test_gemini_call_emits_single_unverified_warning(
-        self,
-        mock_run: MagicMock,
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        monkeypatch.setattr(engine_spec, "_WARNED_ENGINES", set())
-        mock_run.return_value = MagicMock(stdout="ok", stderr="", returncode=0)
-        with caplog.at_level(logging.WARNING, logger="ghdag.core.engine_spec"):
-            call("hello", permission=Permission(), route=[("gemini", None)])
-        gemini_warnings = [
-            r for r in caplog.records if r.levelno == logging.WARNING and "gemini" in r.message
-        ]
-        assert len(gemini_warnings) == 1
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_claude_call_emits_no_unverified_warning(
