@@ -660,7 +660,8 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 | Value | Meaning | `FailureClass` |
 |---|---|---|
 | `0` | Success | none |
-| `REJECTED` / `REJECTED_FINAL` | Result rejected by `check_rejected` (retryable / final) | `REJECTED` |
+| `REJECTED_FINAL` | The task was rejected: its reply block says `status: rejected`. The result file is kept and the runner does not retry the task | `REJECTED` |
+| `REJECTED` | Not written by current versions; still read as a rejection so that older done markers keep their meaning | `REJECTED` |
 | `ENGINE_ERROR` / `ENGINE_ERROR_FINAL` | Retryable engine error (retries remain / exhausted) | `ENGINE_ERROR` |
 | `ENGINE_ENVIRONMENT_ERROR` | Engine environment problem, such as a missing binary | same name |
 | `INTERACTIVE_PROMPT` | The engine stopped to ask a question | same name |
