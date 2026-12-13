@@ -254,3 +254,100 @@ def test_nodes_file_refresh_updates_in_place(tmp_path: Path) -> None:
     )
     assert nodes_file.refresh() is True
     assert nodes_file.nodes[0].max_parallel == 2
+
+
+def test_pick_node_prefers_least_loaded_label_slot() -> None:
+    """Refs #9874 AC1."""
+    nodes = [
+        NodeSpec(
+            "a",
+            ("impl",),
+            "h1",
+            "/w",
+            (("impl", 4),),
+            max_parallel=4,
+        ),
+        NodeSpec(
+            "b",
+            ("impl",),
+            "h2",
+            "/w",
+            (("impl", 2),),
+            max_parallel=2,
+        ),
+    ]
+    assert pick_node(nodes, "impl", {"a": {"impl": 2}, "b": {"impl": 1}}) is nodes[0]
+    assert pick_node(nodes, "impl", {"a": {"impl": 2}, "b": {}}) is nodes[1]
+    assert pick_node(nodes, "impl", {"a": {"impl": 1}, "b": {"impl": 1}}) is nodes[0]
+
+
+def test_pick_node_defers_spill_while_non_spill_has_capacity() -> None:
+    """Refs #9874 AC2."""
+    spill_first = NodeSpec(
+        "spill",
+        ("impl",),
+        "h0",
+        "/w",
+        (("impl", 1),),
+        spill=True,
+    )
+    primary = NodeSpec(
+        "primary",
+        ("impl",),
+        "h1",
+        "/w",
+        (("impl", 1),),
+    )
+    only_spill = NodeSpec(
+        "only",
+        ("research",),
+        "h2",
+        "/w",
+        (("research", 1),),
+        spill=True,
+    )
+    nodes = [spill_first, primary]
+    assert pick_node(nodes, "impl", {}) is primary
+    busy = {"primary": {"impl": 1}}
+    assert pick_node(nodes, "impl", busy) is spill_first
+    assert pick_node([only_spill], "research", {}) is only_spill
+
+
+def test_load_nodes_spill_flag(tmp_path: Path) -> None:
+    """Refs #9874 AC3."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: plain\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: h\n"
+        "    workdir: /w\n"
+        "  - name: spill-node\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: h2\n"
+        "    workdir: /w2\n"
+        "    spill: true\n",
+        encoding="utf-8",
+    )
+    specs = load_nodes(path)
+    assert specs[0].spill is False
+    assert specs[1].spill is True
+
+
+@pytest.mark.parametrize(
+    "spill_yaml",
+    ["1", '"not-bool"'],
+)
+def test_load_nodes_rejects_non_boolean_spill(
+    tmp_path: Path, spill_yaml: str
+) -> None:
+    """Refs #9874 AC4."""
+    path = tmp_path / "bad.yml"
+    path.write_text(
+        "nodes:\n"
+        f"  - {{name: a, labels: {{impl: 1}}, ssh: h, workdir: /w, spill: {spill_yaml}}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(GhdagError) as exc_info:
+        load_nodes(path)
+    assert exc_info.value.code == "NODES_FILE_INVALID"
