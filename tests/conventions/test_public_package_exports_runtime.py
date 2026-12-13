@@ -41,7 +41,7 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
     ),
     "ghdag.files": frozenset({"md_read", "md_write"}),
     "ghdag.github_cli": frozenset(),
-    "ghdag.io": frozenset({"done", "exec_jsonl", "queue", "redact", "sessions"}),
+    "ghdag.io": frozenset({"done", "exec_jsonl", "queue", "redact"}),
     "ghdag.llm": frozenset(
         {
             "ENGINE_DEFAULTS",
