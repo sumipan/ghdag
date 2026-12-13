@@ -291,12 +291,14 @@ class NodeGate:
         excluded = self._node_state.excluded()
         node_group = task.annotations.get("node_group")
         if not isinstance(node_group, str) or not node_group:
-            return self._check_pick(uuid, node_label, None, plan, excluded=excluded)
+            return self._check_pick(
+                task, uuid, node_label, None, plan, excluded=excluded,
+            )
 
         binding = self._node_groups.lookup(node_group)
         if binding is None:
             return self._check_pick(
-                uuid, node_label, node_group, plan, excluded=excluded,
+                task, uuid, node_label, node_group, plan, excluded=excluded,
             )
 
         bound = self._node_by_name(binding.node)
@@ -327,10 +329,16 @@ class NodeGate:
                 ),
             )
         if binding.holding:
+            unavailable = self._unavailable_engine_verdict(
+                task, plan, bound, node_label,
+            )
+            if unavailable is not None:
+                return unavailable
             plan.node = binding.node
             plan.node_group = node_group
             return GateVerdict("pass")
         return self._check_pick(
+            task,
             uuid,
             node_label,
             node_group,
@@ -345,8 +353,30 @@ class NodeGate:
                 return node
         return None
 
+    def _unavailable_engine_verdict(
+        self,
+        task: Task,
+        plan: LaunchPlan,
+        node: NodeSpec,
+        node_label: str,
+    ) -> GateVerdict | None:
+        task_engines = _task_engines_for_node_filter(task, plan)
+        blocked = task_engines.intersection(node.unavailable_engines)
+        if not blocked:
+            return None
+        engines_str = ",".join(sorted(blocked))
+        return GateVerdict(
+            "fail",
+            done_code=DONE_UNKNOWN_FAILURE,
+            failure_message=(
+                "no node with label '%s' supports engine(s) %s"
+                % (node_label, engines_str)
+            ),
+        )
+
     def _check_pick(
         self,
+        task: Task,
         uuid: str,
         node_label: str,
         node_group: str | None,
@@ -357,7 +387,39 @@ class NodeGate:
     ) -> GateVerdict:
         pool = candidates if candidates is not None else self._nodes
         exc = excluded or {}
-        nodes = [n for n in pool if n.name not in exc]
+        task_engines = _task_engines_for_node_filter(task, plan)
+        nodes = [
+            n
+            for n in pool
+            if n.name not in exc
+            and not task_engines.intersection(n.unavailable_engines)
+        ]
+        if task_engines:
+            blocked = [
+                n
+                for n in pool
+                if n.name not in exc
+                and node_label in n.labels
+                and task_engines.intersection(n.unavailable_engines)
+            ]
+            # Fail only when no label-matching node could ever run the engine.
+            # A supporting node that is merely excluded (unreachable) is
+            # transient, so fall through and wait for it instead.
+            supported_anywhere = any(
+                node_label in n.labels
+                and not task_engines.intersection(n.unavailable_engines)
+                for n in pool
+            )
+            if blocked and not supported_anywhere:
+                engines_str = ",".join(sorted(task_engines))
+                return GateVerdict(
+                    "fail",
+                    done_code=DONE_UNKNOWN_FAILURE,
+                    failure_message=(
+                        "no node with label '%s' supports engine(s) %s"
+                        % (node_label, engines_str)
+                    ),
+                )
         busy = plan.busy_counts
         if candidates is None:
             busy = add_counts(busy, self._node_groups.waiting_slots())
@@ -594,6 +656,32 @@ class RouteAdmissionGate:
             task_uuid=uuid, engine=engine_name,
         )
         return decision, launch_engine
+
+
+def _task_engines_for_node_filter(task: Task, plan: LaunchPlan) -> set[str]:
+    route_raw = task.annotations.get("route")
+    if route_raw:
+        if isinstance(route_raw, str):
+            try:
+                route_raw = json.loads(route_raw)
+            except ValueError:
+                route_raw = None
+        if isinstance(route_raw, list):
+            engines: set[str] = set()
+            for entry in route_raw:
+                if isinstance(entry, dict):
+                    engine = entry.get("engine")
+                    if isinstance(engine, str) and engine:
+                        engines.add(engine)
+            if engines:
+                return engines
+    engine = plan.engine or task.engine
+    if engine is None:
+        parsed, _ = parse_engine_model(task.command)
+        engine = parsed
+    if engine is None:
+        return set()
+    return {engine}
 
 
 def apply_resume(

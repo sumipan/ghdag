@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -325,6 +325,47 @@ def test_apply_completion_wait_quota_records_pause_without_done(tmp_path: Path) 
     audit_lines = (tmp_path / "jobs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     waiting = [json.loads(line) for line in audit_lines if line.strip()]
     assert any(r.get("event_type") == "task_waiting" for r in waiting)
+
+
+def test_apply_completion_wait_quota_respects_prior_manual_override(
+    tmp_path: Path,
+) -> None:
+    """Refs #9892 AC6."""
+    services = _make_services(tmp_path)
+    manual_at = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    services.quota_gate.report(
+        engine="claude",
+        status="available",
+        observed_at=manual_at,
+        kind="manual",
+        set_by="operator",
+    )
+    launch_wall = manual_at - timedelta(hours=1)
+    finished_wall = manual_at + timedelta(minutes=5)
+    task = Task(uuid="wq", command="true")
+    exit_ctx = replace(
+        _exit_ctx(tmp_path, task, engine="claude"),
+        started_at=launch_wall.timestamp(),
+        finished_at=finished_wall.timestamp(),
+    )
+    facts = _base_facts(
+        pipeline_status=PIPELINE_WAIT_QUOTA,
+        wait_quota=WaitQuotaFact(engines=("claude",)),
+    )
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    apply_completion(
+        services,
+        "wq",
+        exit_ctx,
+        facts,
+        decision,
+        effective_result_path=None,
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+    assert services.quota_gate.snapshot(now=manual_at).engines["claude"].status == "available"
 
 
 def test_apply_completion_fanout_failure_returns_repair_relaunch(tmp_path: Path) -> None:

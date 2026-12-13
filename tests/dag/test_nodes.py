@@ -351,3 +351,36 @@ def test_load_nodes_rejects_non_boolean_spill(
     with pytest.raises(GhdagError) as exc_info:
         load_nodes(path)
     assert exc_info.value.code == "NODES_FILE_INVALID"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "nodes:\n"
+            "  - {name: a, labels: {impl: 1}, ssh: h, workdir: /w, unavailable_engines: codex}\n"
+        ),
+        (
+            "nodes:\n"
+            "  - {name: a, labels: {impl: 1}, ssh: h, workdir: /w, unavailable_engines: [1]}\n"
+        ),
+        (
+            "nodes:\n"
+            "  - {name: a, labels: {impl: 1}, ssh: h, workdir: /w, unavailable_engines: [nope]}\n"
+        ),
+        (
+            "nodes:\n"
+            "  - {name: a, local: true, labels: {impl: 1}, unavailable_engines: [codex]}\n"
+        ),
+    ],
+    ids=["scalar", "non_string_list", "unknown_engine", "local_with_unavailable"],
+)
+def test_load_nodes_rejects_invalid_unavailable_engines(
+    tmp_path: Path, body: str,
+) -> None:
+    """Refs #9892 AC10."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(GhdagError) as exc_info:
+        load_nodes(path)
+    assert exc_info.value.code == "NODES_FILE_INVALID"

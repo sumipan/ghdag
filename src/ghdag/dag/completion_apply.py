@@ -7,7 +7,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
@@ -325,13 +325,19 @@ def _apply_completion_state(
         and decision.wait_quota.invalid_reason is None
         and decision.wait_quota.engines
     ):
-        observed = datetime.now(timezone.utc)
+        launch_observed = datetime.fromtimestamp(exit_ctx.started_at, tz=timezone.utc)
+        finished_observed = datetime.fromtimestamp(exit_ctx.finished_at, tz=timezone.utc)
+        resume_at = decision.wait_quota.after
+        if resume_at is None:
+            ttl = services.config.quota_pause_ttl_seconds
+            if ttl is not None:
+                resume_at = finished_observed + timedelta(seconds=ttl)
         for eng_name in decision.wait_quota.engines:
             services.quota_gate.report(
                 engine=eng_name,
                 status="paused",
-                observed_at=observed,
-                resume_at=decision.wait_quota.after,
+                observed_at=launch_observed,
+                resume_at=resume_at,
                 reason="pipeline WAIT_QUOTA",
                 set_by=f"task:{uuid}",
             )
@@ -348,7 +354,7 @@ def _apply_completion_state(
                     else None
                 ),
                 "reason": "pipeline WAIT_QUOTA",
-                "observed_at": observed.isoformat(),
+                "observed_at": finished_observed.isoformat(),
                 "correlation_id": uuid,
             },
         )
