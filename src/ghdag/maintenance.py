@@ -7,6 +7,7 @@ from pathlib import Path
 
 from ghdag.core.reply_block import is_rejected_reply
 from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
+from ghdag.core.vocabulary import DONE_REJECTED_FINAL
 from ghdag.io.done import is_done as _is_done
 from ghdag.io.done import mark_done as _mark_done
 
@@ -98,7 +99,7 @@ def repair_jobs_done(
         engine_val = record.get("engine")
         engine = engine_val if isinstance(engine_val, str) else None
         if is_rejected_reply(content):
-            status = "REJECTED"
+            status = DONE_REJECTED_FINAL
         elif empty_result_is_failure(engine) and is_empty_result_text(content):
             status = "EMPTY_RESULT"
         else:
