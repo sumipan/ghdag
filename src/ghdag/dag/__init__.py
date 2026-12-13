@@ -14,7 +14,6 @@ from ghdag.core.vocabulary import (
 )
 
 from ._util import WaitQuotaSignal, check_pipeline_status, default_check_rejected, parse_wait_quota_signal
-from ._util import _extract_tee_target as extract_tee_target
 from .audit_hooks import AuditHooks
 from .engine import DagEngine
 from .fanout import FanOutSpec, parse_fanout_spec
@@ -35,7 +34,6 @@ __all__ = [
     "check_pipeline_status",
     "default_check_rejected",
     "execute_recover",
-    "extract_tee_target",
     "find_reply_block",
     "split_reply_block",
     "parse_fanout_spec",
