@@ -58,7 +58,7 @@ def test_get_command_adapter_resolves_known_and_unknown_engines() -> None:
         get_command_adapter("unknown")
     assert exc_info.value.code == "ADAPTER_NOT_FOUND"
     msg = str(exc_info.value)
-    assert "claude" in msg or "gemini" in msg
+    assert "claude" in msg
 
 
 class TestBuildExecRecord:
@@ -75,7 +75,7 @@ class TestBuildExecRecord:
 
     def test_no_tee_in_command_all_adapters_ac2(self):
         kwargs = {**self.BASE_KWARGS, "model": "some-model"}
-        for name in ("claude", "gemini", "cursor", "shell"):
+        for name in ("claude", "cursor", "shell", "codex"):
             result = self._adapter(name).build_exec_record(**kwargs)
             assert "tee" not in result["command"], f"{name}: command contains tee"
 
@@ -84,17 +84,13 @@ class TestBuildExecRecord:
         assert "--model" not in result["command"]
         assert "--dangerously-skip-permissions" in result["command"]
 
-    def test_gemini_no_model_flag_when_none(self):
-        result = self._adapter("gemini").build_exec_record(**self.BASE_KWARGS, model=None)
-        assert "-m " not in result["command"]
-
     def test_cursor_no_model_flag_when_none(self):
         result = self._adapter("cursor").build_exec_record(**self.BASE_KWARGS, model=None)
         assert "--model" not in result["command"]
         assert "--force" in result["command"]
 
     def test_result_path_is_separate_field_not_in_command(self):
-        for name in ("claude", "gemini", "cursor"):
+        for name in ("claude", "cursor", "codex"):
             result = self._adapter(name).build_exec_record(**self.BASE_KWARGS, model=None)
             assert result["result_path"] == "queue/result.md"
             assert "queue/result.md" not in result["command"]
@@ -108,11 +104,6 @@ class TestBuildExecRecord:
         result = self._adapter("cursor").build_exec_record(**self.BASE_KWARGS, model=None)
         assert result["engine"] == "cursor"
         assert result["model"] is None
-
-    def test_gemini_engine_model_fields_ac1(self):
-        result = self._adapter("gemini").build_exec_record(**self.BASE_KWARGS, model="gemini-2.5-flash")
-        assert result["engine"] == "gemini"
-        assert result["model"] == "gemini-2.5-flash"
 
     def test_shell_engine_model_none_ac1(self):
         result = self._adapter("shell").build_exec_record(**self.BASE_KWARGS, model=None)

@@ -57,8 +57,7 @@ class TestEngineEmitsStreamEvents:
         assert _engine_emits_stream_events("cursor")
         assert _engine_emits_stream_events("codex")
 
-    def test_gemini_shell_do_not_emit(self):
-        assert not _engine_emits_stream_events("gemini")
+    def test_shell_does_not_emit(self):
         assert not _engine_emits_stream_events("shell")
         assert not _engine_emits_stream_events(None)
 

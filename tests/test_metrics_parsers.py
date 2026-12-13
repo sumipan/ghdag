@@ -10,7 +10,6 @@ from ghdag.metrics.parsers import parse_engine_model
 @pytest.mark.parametrize("command,expected", [
     ('claude -p "hello" --model claude-opus-4-6', ("claude", "claude-opus-4-6")),
     ('claude -p "hello"', ("claude", None)),
-    ('gemini --model gemini-3.1-flash -p "hello"', ("gemini", "gemini-3.1-flash")),
     # cursor CLI was renamed to agent, so a cursor command yields (None, None)
     ('cursor --model claude-sonnet-4-6 -p "hello"', (None, None)),
 ])

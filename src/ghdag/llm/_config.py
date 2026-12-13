@@ -34,7 +34,7 @@ def load_engine_models(
             3. Falls back to models from ENGINE_SPECS
 
     Returns:
-        {"claude": ["opus-4-6", ...], "gemini": ["2.5-pro", ...]}
+        {"claude": ["opus-4-6", ...], "cursor": ["composer-2", ...]}
 
     Raises:
         FileNotFoundError: config_path specified but does not exist
