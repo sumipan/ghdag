@@ -20,8 +20,8 @@ class NodeSpec:
     labels: tuple[str, ...]
     ssh: str
     workdir: str
+    label_limits: tuple[tuple[str, int], ...]
     max_parallel: int = 1
-    label_limits: tuple[tuple[str, int], ...] = ()
     local: bool = False
 
 
@@ -123,7 +123,7 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
     if "max_parallel" in item:
         max_parallel = item["max_parallel"]
     else:
-        max_parallel = default_max_parallel if default_max_parallel is not None else 1
+        max_parallel = default_max_parallel
     if isinstance(max_parallel, bool) or not isinstance(max_parallel, int):
         raise GhdagError(
             f"{prefix}: 'max_parallel' must be a positive integer",
@@ -148,61 +148,42 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
 def _parse_labels(
     raw_labels: object,
     prefix: str,
-) -> tuple[tuple[str, ...], tuple[tuple[str, int], ...], int | None]:
-    if isinstance(raw_labels, list):
-        if not raw_labels:
+) -> tuple[tuple[str, ...], tuple[tuple[str, int], ...], int]:
+    if not isinstance(raw_labels, dict):
+        raise GhdagError(
+            f"{prefix}: 'labels' must map each label to a task limit: "
+            "write 'labels: {a: 1}', not 'labels: [a]'",
+            code="NODES_FILE_INVALID",
+        )
+    limits: list[tuple[str, int]] = []
+    active: list[str] = []
+    total = 0
+    for key, value in raw_labels.items():
+        if not isinstance(key, str) or not key:
             raise GhdagError(
-                f"{prefix}: 'labels' must be a non-empty list of strings",
+                f"{prefix}: 'labels' keys must be non-empty strings",
                 code="NODES_FILE_INVALID",
             )
-        labels: list[str] = []
-        for i, lab in enumerate(raw_labels):
-            if not isinstance(lab, str) or not lab:
-                raise GhdagError(
-                    f"{prefix}: labels[{i}] must be a non-empty string",
-                    code="NODES_FILE_INVALID",
-                )
-            labels.append(lab)
-        return tuple(labels), (), None
-    if isinstance(raw_labels, dict):
-        if not raw_labels:
+        if isinstance(value, bool) or not isinstance(value, int):
             raise GhdagError(
-                f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
+                f"{prefix}: 'labels' value for {key!r} must be a non-negative integer",
                 code="NODES_FILE_INVALID",
             )
-        limits: list[tuple[str, int]] = []
-        active: list[str] = []
-        total = 0
-        for key, value in raw_labels.items():
-            if not isinstance(key, str) or not key:
-                raise GhdagError(
-                    f"{prefix}: 'labels' keys must be non-empty strings",
-                    code="NODES_FILE_INVALID",
-                )
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise GhdagError(
-                    f"{prefix}: 'labels' value for {key!r} must be a non-negative integer",
-                    code="NODES_FILE_INVALID",
-                )
-            if value < 0:
-                raise GhdagError(
-                    f"{prefix}: 'labels' value for {key!r} must be non-negative",
-                    code="NODES_FILE_INVALID",
-                )
-            limits.append((key, value))
-            total += value
-            if value >= 1:
-                active.append(key)
-        if not active:
+        if value < 0:
             raise GhdagError(
-                f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
+                f"{prefix}: 'labels' value for {key!r} must be non-negative",
                 code="NODES_FILE_INVALID",
             )
-        return tuple(active), tuple(limits), total if total >= 1 else None
-    raise GhdagError(
-        f"{prefix}: 'labels' must be a non-empty list of strings or a mapping",
-        code="NODES_FILE_INVALID",
-    )
+        limits.append((key, value))
+        total += value
+        if value >= 1:
+            active.append(key)
+    if not active:
+        raise GhdagError(
+            f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
+            code="NODES_FILE_INVALID",
+        )
+    return tuple(active), tuple(limits), total
 
 
 class NodesFile:
@@ -259,8 +240,8 @@ def pick_node(
         node_busy = busy.get(node.name, {})
         total = sum(node_busy.values())
         label_busy = node_busy.get(label, 0)
-        label_cap = limits_by_node[node.name].get(label)
-        if label_cap is not None and label_busy >= label_cap:
+        label_cap = limits_by_node[node.name].get(label, 0)
+        if label_busy >= label_cap:
             continue
         if total >= node.max_parallel:
             continue

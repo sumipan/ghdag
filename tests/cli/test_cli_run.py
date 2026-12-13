@@ -134,8 +134,8 @@ class TestRunError:
         nodes = tmp_path / "nodes.yml"
         nodes.write_text(
             "nodes:\n"
-            "  - {name: dup, labels: [a], ssh: h1, workdir: /w}\n"
-            "  - {name: dup, labels: [b], ssh: h2, workdir: /w2}\n",
+            "  - {name: dup, labels: {a: 1}, ssh: h1, workdir: /w}\n"
+            "  - {name: dup, labels: {b: 1}, ssh: h2, workdir: /w2}\n",
             encoding="utf-8",
         )
         from ghdag.cli import main

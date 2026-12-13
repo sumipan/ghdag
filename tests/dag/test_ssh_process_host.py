@@ -37,7 +37,7 @@ def test_split_stdin_redirect() -> None:
 
 def test_build_ssh_argv() -> None:
     """Refs sumipan/ghdag#7651 — ssh argv has batch mode and quoted remote command."""
-    node = NodeSpec("n1", ("linux",), "build-1", "/srv/ghdag", max_parallel=1)
+    node = NodeSpec("n1", ("linux",), "build-1", "/srv/ghdag", (("linux", 1),), max_parallel=1)
     argv = build_ssh_argv(node, "task-uuid", "echo $HOME; exit 0", None)
     assert argv[0] == "ssh"
     assert argv[1:4] == ["-o", "BatchMode=yes", "build-1"]
@@ -49,7 +49,7 @@ def test_build_ssh_argv() -> None:
 
 def test_build_remote_signal_argv() -> None:
     """Refs sumipan/ghdag#7651 — remote signal argv references pgid file and TERM."""
-    node = NodeSpec("n1", ("linux",), "host", "/srv/w", max_parallel=1)
+    node = NodeSpec("n1", ("linux",), "host", "/srv/w", (("linux", 1),), max_parallel=1)
     argv = build_remote_signal_argv(node, "u-1", signal.SIGTERM)
     assert "ConnectTimeout=5" in argv
     remote = argv[-1]
@@ -73,7 +73,7 @@ data=$(head -c 1)
     ssh_script.chmod(ssh_script.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
 
-    node = NodeSpec("n1", ("linux",), "host", "/srv/w", max_parallel=1)
+    node = NodeSpec("n1", ("linux",), "host", "/srv/w", (("linux", 1),), max_parallel=1)
     host = SshProcessHost(node)
 
     saved_stdin = os.dup(0)
@@ -167,7 +167,7 @@ def test_wrapper_pgid_file_lifecycle_and_signal_script_stops_children(
         line = proc.stdout.readline()
         assert line.strip() == b"ready"
         assert pgid_path.is_file()
-        node = NodeSpec("n1", ("linux",), "host", str(tmp_path), max_parallel=1)
+        node = NodeSpec("n1", ("linux",), "host", str(tmp_path), (("linux", 1),), max_parallel=1)
         remote = build_remote_signal_argv(node, "wrap-test", signal.SIGTERM)[-1]
         sig_proc = subprocess.run(
             [NODE_BASH, "-c", remote],
@@ -224,7 +224,7 @@ exec {shlex.quote(NODE_BASH)} -c "$last"
         f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
     )
 
-    node = NodeSpec("n1", ("linux",), "remote-host", str(node_workdir), max_parallel=2)
+    node = NodeSpec("n1", ("linux",), "remote-host", str(node_workdir), (("linux", 2),), max_parallel=2)
     host = SshProcessHost(node)
     ctrl = tmp_path / "ctrl"
     ctrl.mkdir()
@@ -345,7 +345,7 @@ def test_push_inputs_failure_reason_includes_remote_stderr_tail(
         return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=stderr)
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), max_parallel=1)
+    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), (("linux", 1),), max_parallel=1)
     host = SshProcessHost(node)
     payload_file = tmp_path / "payload.md"
     payload_file.write_text("x\n", encoding="utf-8")
@@ -369,7 +369,7 @@ def test_push_inputs_failure_reason_without_stderr_is_unchanged(
         return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"  \n")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), max_parallel=1)
+    node = NodeSpec("n1", ("linux",), "remote-host", str(tmp_path / "node"), (("linux", 1),), max_parallel=1)
     host = SshProcessHost(node)
     payload_file = tmp_path / "payload.md"
     payload_file.write_text("x\n", encoding="utf-8")
