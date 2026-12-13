@@ -6,13 +6,19 @@ import json
 from pathlib import Path
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.core.models.workflow import StepConfig
 from ghdag.io.audit import AuditContext
 from ghdag.pipeline.order import InlineOrderBuilder, TemplateVariableError
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.loader import load_workflows
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 _TEST_AUDIT = AuditContext(source="test")
 
@@ -21,7 +27,7 @@ def _make_templates(base_dir: Path, *names: str) -> None:
     tdir = base_dir / "templates"
     tdir.mkdir(exist_ok=True)
     for name in names:
-        (tdir / f"{name}.md").write_text(f"# {name}\n")
+        (tdir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
 
 
 def _make_queue(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TaskQueue:

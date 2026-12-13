@@ -62,21 +62,21 @@ def test_default_render_is_frozen(tmp_path: Path) -> None:
 
 def test_render_undefined_variable_exits_2(tmp_path: Path) -> None:
     tmpl = tmp_path / "t.md"
-    tmpl.write_text("echo ${missing}\n")
+    tmpl.write_text("echo ${missing}\n", encoding="utf-8")
     code = render_main([str(tmpl), "other=1"])
     assert code == 2
 
 
 def test_render_propagates_bash_exit_code(tmp_path: Path) -> None:
     tmpl = tmp_path / "t.md"
-    tmpl.write_text("exit 17\n")
+    tmpl.write_text("exit 17\n", encoding="utf-8")
     code = render_main([str(tmpl)])
     assert code == 17
 
 
 def test_render_cli_module_undefined_variable_exits_2(tmp_path: Path) -> None:
     tmpl = tmp_path / "t.md"
-    tmpl.write_text("echo ${missing}\n")
+    tmpl.write_text("echo ${missing}\n", encoding="utf-8")
     proc = subprocess.run(
         [sys.executable, "-m", "ghdag.workflow.render", str(tmpl)],
         capture_output=True,

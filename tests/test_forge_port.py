@@ -6,11 +6,17 @@ from pathlib import Path
 from typing import get_type_hints
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.core.ports.forge import ForgePort
 from ghdag.github_client import GitHubClient
 from ghdag.workflow import state_machine
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 
 def test_forge_port_is_runtime_checkable() -> None:
@@ -118,7 +124,7 @@ def test_unknown_forge_fails_with_same_message(
     workflows_dir = tmp_path / "workflows"
     _write_minimal_run_workflow(workflows_dir)
     exec_jsonl = tmp_path / "exec.jsonl"
-    exec_jsonl.write_text("")
+    exec_jsonl.write_text("", encoding="utf-8")
 
     if entrypoint == "github_cli":
         from ghdag.github_cli import cli_main

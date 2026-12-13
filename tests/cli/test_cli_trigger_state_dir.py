@@ -6,7 +6,13 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 _WORKFLOW_YAML = """
 name: host
@@ -94,7 +100,7 @@ class TestTriggerStateDirDerivation:
         repo_root = tmp_path / "repo"
         exec_jsonl = repo_root / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
 
         workflows_dir = _setup_workflow_dir(repo_root)
         captured = {}
@@ -120,7 +126,7 @@ class TestTriggerStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         custom_state_dir = str(tmp_path / "custom-state")
@@ -145,7 +151,7 @@ class TestTriggerStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         captured = {}
@@ -175,7 +181,7 @@ class TestWatchStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         custom_state_dir = str(tmp_path / "custom-state")

@@ -12,7 +12,13 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 
 class TestTriggerNormal:
@@ -346,8 +352,8 @@ handlers:
       - template: step
         engine: shell
 """
-    (review / "workflow.yml").write_text( review_yaml)
-    (review / "step.md").write_text('echo "review"\n')
+    (review / "workflow.yml").write_text(review_yaml, encoding="utf-8")
+    (review / "step.md").write_text('echo "review"\n', encoding="utf-8")
     exec_md = tmp_path / "exec.jsonl"
     exec_md.write_text("")
 
@@ -388,8 +394,26 @@ handlers:
     assert trigger_state["workflow_name"] == "review"
 
 
-def test_trigger_runs_folder_workflow_when_flat_yaml_is_misplaced(tmp_path):
+def test_trigger_runs_folder_workflow_when_flat_yaml_is_misplaced(tmp_path, monkeypatch):
     """Refs #9240 AC7 — trigger --workflow selects folder definition beside misplaced YAML."""
+    import subprocess
+
+    from ghdag.forge.local import LocalForge
+
+    forge_root = tmp_path / "forge"
+    forge_root.mkdir()
+    for args in (
+        ["init"],
+        ["config", "user.email", "trigger-cli@test"],
+        ["config", "user.name", "Trigger CLI Test"],
+    ):
+        subprocess.run(["git", *args], cwd=forge_root, check=True, capture_output=True)
+    (forge_root / "README").write_text("base\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README"], cwd=forge_root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "initial"], cwd=forge_root, check=True, capture_output=True,
+    )
+
     workflows_dir = tmp_path / "workflows"
     workflows_dir.mkdir()
     review_yaml = """\
@@ -400,7 +424,8 @@ triggers:
 handlers:
   run:
     steps:
-      - template: step
+      - id: hello
+        template: step
         engine: shell
 """
     (workflows_dir / "old.yml").write_text(
@@ -408,45 +433,25 @@ handlers:
     )
     review = _write_folder_workflow(workflows_dir, "review", review_yaml)
     (review / "step.md").write_text('echo "ok"\n', encoding="utf-8")
-    exec_md = tmp_path / "exec.jsonl"
-    exec_md.write_text('{"uuid":"prev"}\n')
+    queue_dir = tmp_path / "jobs"
+    queue_dir.mkdir()
+    exec_jsonl = queue_dir / "exec.jsonl"
+    exec_jsonl.write_text("", encoding="utf-8")
 
-    mock_dispatch_result = MagicMock()
-    mock_dispatch_result.status = "dispatched"
-    mock_dispatch_result.reason = ""
-    mock_dispatch_result.exec_lines = ['{"uuid": "2", "command": "cat"}']
-    issue_data = {
-        "number": 10, "title": "T", "body": "", "labels": [], "url": "",
-    }
-    mock_github_client = MagicMock()
-    mock_github_client.issue_get.return_value = issue_data
-    trigger_state: dict[str, object] = {"workflow_name": None, "dispatched": False}
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GITHUB_REPOSITORIES"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GHDAG_FORGE", "local")
+    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(forge_root))
+    number = LocalForge(forge_root).issue_create("title", "body", labels=["review:ready"])
 
-    class FakeDispatcher:
-        def __init__(self, workflows, *args, **kwargs):
-            trigger_state["workflow_name"] = workflows[0].name
+    from ghdag.cli import main
+    main([
+        "trigger", str(number),
+        "--handler", "run",
+        "--workflow", "review",
+        "--workflows-dir", str(workflows_dir),
+        "--exec-jsonl", str(exec_jsonl),
+    ])
 
-        def dispatch(self, issue, *args, **kwargs):
-            trigger_state["dispatched"] = True
-            return mock_dispatch_result
-
-    with patch("ghdag.workflow.dispatcher.WorkflowDispatcher", FakeDispatcher), \
-         patch(
-            "ghdag.github_client.create_github_clients",
-            return_value=[mock_github_client],
-        ), \
-         patch("ghdag.pipeline.task_queue.TaskQueue"), \
-         patch("ghdag.pipeline.order.TemplateOrderBuilder"):
-        from ghdag.cli import main
-        main([
-            "trigger", "10",
-            "--handler", "run",
-            "--workflow", "review",
-            "--workflows-dir", str(workflows_dir),
-            "--exec-jsonl", str(exec_md),
-        ])
-
-    assert trigger_state["workflow_name"] == "review"
-    assert trigger_state["dispatched"] is True
-    lines = [ln for ln in exec_md.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    lines = [ln for ln in exec_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
     assert len(lines) == 1
