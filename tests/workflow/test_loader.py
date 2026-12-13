@@ -13,6 +13,7 @@ import pytest
 from ghdag_workflow_conftest_helpers import (
     _make_templates,
     _setup_extended_yaml,
+    _write_folder_workflow,
 )
 
 from ghdag.core.models.workflow import (
@@ -55,9 +56,10 @@ handlers:
 
 def _write_mixed_good_bad_workflows(directory) -> None:
     directory = Path(directory)
-    (directory / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
-    (directory / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
-    _make_templates(directory, "step")
+    good_dir = _write_folder_workflow(directory, "good", _MIXED_GOOD_YAML)
+    bad_dir = _write_folder_workflow(directory, "bad", _MIXED_BAD_YAML)
+    _make_templates(good_dir, "step")
+    _make_templates(bad_dir, "step")
 
 
 def test_load_workflows_still_raises_on_first_invalid_file(tmp_path) -> None:
@@ -73,12 +75,12 @@ def test_collect_workflows_splits_loaded_and_failures(tmp_path) -> None:
     _write_mixed_good_bad_workflows(tmp_path)
     result = collect_workflows(tmp_path)
     assert len(result.loaded) == 1
-    good_path = (tmp_path / "good.yml").resolve()
+    good_path = (tmp_path / "good" / "workflow.yml").resolve()
     assert good_path in result.loaded
     assert result.loaded[good_path].name == "good"
     assert len(result.failures) == 1
     failure = result.failures[0]
-    assert failure.path == (tmp_path / "bad.yml").resolve()
+    assert failure.path == (tmp_path / "bad" / "workflow.yml").resolve()
     assert failure.workflow_name == "bad"
     assert failure.error.code == "STEP_ENGINE_UNKNOWN"
 
@@ -89,20 +91,24 @@ def test_collect_workflows_keys_symlinked_files_inside_directory(tmp_path) -> No
 
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
+    outside_bad = _write_folder_workflow(outside, "bad", _MIXED_BAD_YAML)
+    _make_templates(outside_bad, "step")
     workflows_dir = tmp_path / "workflows"
     workflows_dir.mkdir()
-    _make_templates(workflows_dir, "step")
-    (workflows_dir / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
-    (workflows_dir / "bad.yml").symlink_to(outside / "bad.yml")
+    good_dir = _write_folder_workflow(workflows_dir, "good", _MIXED_GOOD_YAML)
+    _make_templates(good_dir, "step")
+    bad_link = workflows_dir / "bad"
+    bad_link.mkdir()
+    (bad_link / "workflow.yml").symlink_to(outside_bad / "workflow.yml")
+    _make_templates(bad_link, "step")
 
     result = collect_workflows(workflows_dir)
     assert len(result.failures) == 1
-    assert result.failures[0].path == workflows_dir.resolve() / "bad.yml"
+    assert result.failures[0].path == workflows_dir.resolve() / "bad" / "workflow.yml"
 
     audit_path = tmp_path / "audit.jsonl"
     report_load_failures(result.failures, audit_path, directory=workflows_dir)
-    assert '"file": "bad.yml"' in audit_path.read_text(encoding="utf-8")
+    assert '"file": "bad/workflow.yml"' in audit_path.read_text(encoding="utf-8")
 
 
 def test_removed_agy_engine_is_unknown(tmp_path) -> None:
@@ -119,8 +125,10 @@ handlers:
         engine: agy
         model: sample-model
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step.md").write_text("# step\n", encoding="utf-8")
 
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
@@ -182,7 +190,7 @@ handlers:
     steps:
       - template: brushup
 """
-        (tmp_path / "bad.yml").write_text(yaml_no_model, encoding="utf-8")
+        _write_folder_workflow(tmp_path, "bad", yaml_no_model)
         with pytest.raises(ValidationError, match="model"):
             load_workflows(tmp_path)
 
@@ -197,7 +205,7 @@ handlers:
       - template: brushup
         model: claude-sonnet-4-6
 """
-        (tmp_path / "bad.yml").write_text(yaml_no_handler, encoding="utf-8")
+        _write_folder_workflow(tmp_path, "bad", yaml_no_handler)
         with pytest.raises(ValidationError, match="handler"):
             load_workflows(tmp_path)
 
@@ -212,7 +220,7 @@ handlers:
       - template: brushup
         model: claude-sonnet-4-6
 """
-        (tmp_path / "bad.yml").write_text(yaml_no_label, encoding="utf-8")
+        _write_folder_workflow(tmp_path, "bad", yaml_no_label)
         with pytest.raises(ValidationError, match="label"):
             load_workflows(tmp_path)
 
@@ -232,8 +240,10 @@ handlers:
       - template: brushup
         model: claude-opus-4-6
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "brushup")
+        _write_folder_workflow(tmp_path, "test", yaml_content)
+        wf_dir = tmp_path / "test"
+
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
         configs = load_workflows(tmp_path)
         assert configs[0].handlers["brushup"].context_hook == "python -m my_hook"
 
@@ -256,7 +266,7 @@ handlers:
       - template: brushup
         model: claude-opus-4-6
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+        _write_folder_workflow(tmp_path, "test", yaml_content)
         configs = load_workflows(tmp_path)
         assert configs[0].template_dir == str(abs_templates)
 
@@ -286,12 +296,12 @@ handlers:
       - template: brushup
         model: claude-sonnet-4-6
 """
-        (tmp_path / "bad.yml").write_text(yaml_content, encoding="utf-8")
+        _write_folder_workflow(tmp_path, "bad", yaml_content)
         with pytest.raises(ValidationError, match="not defined in handlers"):
             load_workflows(tmp_path)
 
     def test_template_default_dir(self, tmp_path):
-        """AC-7: without template_dir, 'templates' is used as default"""
+        """AC-7: without template_dir, templates resolve in the workflow folder."""
         yaml_content = """\
 name: test
 triggers:
@@ -303,10 +313,10 @@ handlers:
       - template: brushup
         model: claude-sonnet-4-6
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
+        wf_dir = _write_folder_workflow(tmp_path, "test", yaml_content)
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(tmp_path)
-        assert "templates" in str(exc_info.value)
+        assert str(wf_dir / "brushup.md") in str(exc_info.value)
 
     def test_context_hook_not_found_warns(self, tmp_path, caplog):
         """AC-9: missing context_hook command logs warning (not an error)"""
@@ -322,8 +332,10 @@ handlers:
       - template: brushup
         model: claude-sonnet-4-6
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "brushup")
+        _write_folder_workflow(tmp_path, "test", yaml_content)
+        wf_dir = tmp_path / "test"
+
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
         with caplog.at_level(logging.WARNING, logger="ghdag.workflow.loader"):
             configs = load_workflows(tmp_path)
         assert len(configs) == 1
@@ -348,8 +360,10 @@ handlers:
         model: claude-sonnet-4-6
         permission: unknown_preset
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "step1")
+        _write_folder_workflow(tmp_path, "test", yaml_content)
+        wf_dir = tmp_path / "test"
+
+        (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(tmp_path)
         err = exc_info.value
@@ -371,8 +385,8 @@ handlers:
 """
         claude_dir = tmp_path / "claude-missing"
         claude_dir.mkdir()
-        (claude_dir / "test.yml").write_text(missing_model, encoding="utf-8")
-        _make_templates(claude_dir, "step1")
+        wf_sub = _write_folder_workflow(claude_dir, "test", missing_model)
+        (wf_sub / "step1.md").write_text("# step1\n", encoding="utf-8")
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(claude_dir)
         assert exc_info.value.code == "STEP_MODEL_REQUIRED"
@@ -390,8 +404,8 @@ handlers:
 """
         shell_dir = tmp_path / "shell-ok"
         shell_dir.mkdir()
-        (shell_dir / "test.yml").write_text(shell_ok, encoding="utf-8")
-        _make_templates(shell_dir, "step1")
+        wf_shell = _write_folder_workflow(shell_dir, "test", shell_ok)
+        (wf_shell / "step1.md").write_text("# step1\n", encoding="utf-8")
         configs = load_workflows(shell_dir)
         assert configs[0].handlers["h"].steps[0].engine == "shell"
 
@@ -412,8 +426,12 @@ handlers:
         model: claude-sonnet-4-6
         depends: [nope]
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "step1", "step2")
+        _write_folder_workflow(tmp_path, "test", yaml_content)
+        wf_dir = tmp_path / "test"
+
+        (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
+
+        (wf_dir / "step2.md").write_text("# step2\n", encoding="utf-8")
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(tmp_path)
         err = exc_info.value
@@ -449,8 +467,10 @@ handlers:
         model: claude-sonnet-4-6
         node_label: {node_label_yaml}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
     err = exc_info.value
@@ -486,8 +506,10 @@ handlers:
         model: claude-sonnet-4-6
         node_group: {node_group_yaml}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
     err = exc_info.value
@@ -509,8 +531,10 @@ handlers:
         model: claude-sonnet-4-6
         node_group: "${pipeline_id}"
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     step = load_workflows(tmp_path)[0].handlers["h"].steps[0]
     assert step.node_group == "${pipeline_id}"
 
@@ -532,8 +556,10 @@ handlers:
           - {engine: claude, model: claude-sonnet-4-6}
           - {engine: cursor, model: gemini-3.8-flash-high}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "search")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "search.md").write_text("# search\n", encoding="utf-8")
     step = load_workflows(tmp_path)[0].handlers["h"].steps[0]
     assert step.route == [
         ("claude", "claude-sonnet-4-6"),
@@ -559,8 +585,10 @@ handlers:
         route:
           - {engine: codex, model: gpt-5.6-sol}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
     assert exc_info.value.code == "STEP_ROUTE_INVALID"
@@ -582,8 +610,10 @@ handlers:
           - {engine: claude, model: claude-sonnet-4-6}
           - {engine: codex, model: gpt-5.6-sol}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
     assert exc_info.value.code == "STEP_ROUTE_INVALID"
@@ -627,8 +657,10 @@ handlers:
     steps:
 {yaml_fragment}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     with pytest.raises(ValidationError) as exc_info:
         load_workflows(tmp_path)
     assert exc_info.value.code == expected_code
@@ -666,8 +698,12 @@ handlers:
         resume_from: parent
         depends: [parent]
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "parent", "child")
+    _write_folder_workflow(tmp_path, "test", yaml_content)
+    wf_dir = tmp_path / "test"
+
+    (wf_dir / "parent.md").write_text("# parent\n", encoding="utf-8")
+
+    (wf_dir / "child.md").write_text("# child\n", encoding="utf-8")
     if expect_valid:
         configs = load_workflows(tmp_path)
         assert len(configs[0].handlers["h"].steps) == 2
@@ -732,36 +768,86 @@ handlers:
     assert configs[0].template_dir == str(shared.resolve())
 
 
-def test_load_workflows_mixed_layouts_keep_flat_behavior_and_order(
-    tmp_path,
-) -> None:
-    """Refs Issue #9064 AC3 — flat files precede folder workflows; flat template_dir unchanged."""
-    (tmp_path / "a.yml").write_text(
-        _SHELL_STEP_YAML.format(name="a"), encoding="utf-8"
+_MISPLACED_FLAT_YAML = """\
+name: old
+triggers:
+  - label: "old:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: p1
+        engine: shell
+"""
+
+
+def test_collect_workflows_misplaced_flat_files_and_folder_workflow(tmp_path) -> None:
+    """Refs #9240 AC1 — flat YAML is misplaced; folder workflow loads."""
+    (tmp_path / "old.yml").write_text(_MISPLACED_FLAT_YAML, encoding="utf-8")
+    (tmp_path / "older.yaml").write_text(
+        _MISPLACED_FLAT_YAML.replace("name: old", "name: older"),
+        encoding="utf-8",
     )
-    _make_templates(tmp_path, "p1")
+    review = tmp_path / "review"
+    review.mkdir()
+    (review / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="review"), encoding="utf-8",
+    )
+    (review / "p1.md").write_text('echo "ok"\n', encoding="utf-8")
+
+    result = collect_workflows(tmp_path)
+    assert [wf.name for wf in result.loaded.values()] == ["review"]
+    assert len(result.failures) == 2
+    codes = {f.error.code for f in result.failures}
+    assert codes == {"WORKFLOW_FILE_MISPLACED"}
+    hints = " ".join(f.error.hint or "" for f in result.failures)
+    assert "old/workflow.yml" in hints
+    assert "older/workflow.yml" in hints
+
+
+def test_load_workflows_raises_on_misplaced_flat_file(tmp_path) -> None:
+    """Refs #9240 AC2 — load_workflows fails on misplaced top-level YAML."""
+    (tmp_path / "old.yml").write_text(_MISPLACED_FLAT_YAML, encoding="utf-8")
+    review = tmp_path / "review"
+    review.mkdir()
+    (review / "workflow.yml").write_text(
+        _SHELL_STEP_YAML.format(name="review"), encoding="utf-8",
+    )
+    (review / "p1.md").write_text('echo "ok"\n', encoding="utf-8")
+
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "WORKFLOW_FILE_MISPLACED"
+
+
+def test_load_workflows_duplicate_name_across_two_folders_raises(tmp_path) -> None:
+    """Refs #9240 AC3 — duplicate name in two folder workflows fails."""
+    folder_a = tmp_path / "a"
     folder_b = tmp_path / "b"
+    folder_a.mkdir()
     folder_b.mkdir()
-    (folder_b / "workflow.yml").write_text(
-        _SHELL_STEP_YAML.format(name="b"), encoding="utf-8"
-    )
+    dup_yaml = _SHELL_STEP_YAML.format(name="dup")
+    (folder_a / "workflow.yml").write_text(dup_yaml, encoding="utf-8")
+    (folder_b / "workflow.yml").write_text(dup_yaml, encoding="utf-8")
+    (folder_a / "p1.md").write_text('echo "a"\n', encoding="utf-8")
     (folder_b / "p1.md").write_text('echo "b"\n', encoding="utf-8")
 
-    configs = load_workflows(tmp_path)
-    assert [c.name for c in configs] == ["a", "b"]
-    assert configs[0].template_dir == str((tmp_path / "templates").resolve())
-    assert configs[1].template_dir == str(folder_b.resolve())
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+    err = exc_info.value
+    assert err.code == "WORKFLOW_NAME_DUPLICATE"
+    assert err.hint is not None
+    assert "a/workflow.yml" in err.hint
+    assert "b/workflow.yml" in err.hint
 
 
 def test_load_workflows_ignores_folders_without_workflow_and_deeper_folders(
     tmp_path,
 ) -> None:
     """Refs Issue #9064 AC4 — template-only folders and nested workflow.yml are skipped."""
-    (tmp_path / "a.yml").write_text(
-        _SHELL_STEP_YAML.format(name="a"), encoding="utf-8"
-    )
-    _make_templates(tmp_path, "p1")
-    template_only = tmp_path / "a"
+    folder_a = _write_folder_workflow(tmp_path, "a", _SHELL_STEP_YAML.format(name="a"))
+    (folder_a / "p1.md").write_text('echo "a"\n', encoding="utf-8")
+    template_only = tmp_path / "empty"
     template_only.mkdir()
     (template_only / "p1.md").write_text("# unused\n", encoding="utf-8")
     deep = tmp_path / "x" / "y"
@@ -774,25 +860,3 @@ def test_load_workflows_ignores_folders_without_workflow_and_deeper_folders(
     configs = load_workflows(tmp_path)
     assert len(configs) == 1
     assert configs[0].name == "a"
-
-
-def test_load_workflows_duplicate_name_across_layouts_raises(tmp_path) -> None:
-    """Refs Issue #9064 AC5 — duplicate name across flat and folder layouts fails."""
-    (tmp_path / "dup.yml").write_text(
-        _SHELL_STEP_YAML.format(name="dup"), encoding="utf-8"
-    )
-    _make_templates(tmp_path, "p1")
-    folder_dup = tmp_path / "dup"
-    folder_dup.mkdir()
-    (folder_dup / "workflow.yml").write_text(
-        _SHELL_STEP_YAML.format(name="dup"), encoding="utf-8"
-    )
-    (folder_dup / "p1.md").write_text('echo "dup"\n', encoding="utf-8")
-
-    with pytest.raises(ValidationError) as exc_info:
-        load_workflows(tmp_path)
-    err = exc_info.value
-    assert err.code == "WORKFLOW_NAME_DUPLICATE"
-    assert err.hint is not None
-    assert "dup.yml" in err.hint
-    assert "dup/workflow.yml" in err.hint

@@ -3,7 +3,16 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
 
 
 class TestTriggerRedispatch:
@@ -16,11 +25,7 @@ class TestTriggerRedispatch:
         exec_jsonl.write_text("", encoding="utf-8")
         workflows_dir = tmp_path / "workflows"
         workflows_dir.mkdir()
-        templates = workflows_dir / "templates"
-        templates.mkdir()
-        (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-        (workflows_dir / "host.yml").write_text(
-            """
+        yaml_content = """
 name: host
 template_dir: templates
 polling_interval: 30
@@ -33,9 +38,11 @@ handlers:
       - id: p1
         template: p1
         model: claude-opus-4-6
-""".strip(),
-            encoding="utf-8",
-        )
+""".strip()
+        host_dir = _write_folder_workflow(workflows_dir, "host", yaml_content)
+        templates = host_dir / "templates"
+        templates.mkdir(exist_ok=True)
+        (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
 
         issue = {"number": 2876, "labels": [], "title": "test", "body": ""}
         mock_github = MagicMock()

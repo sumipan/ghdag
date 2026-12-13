@@ -12,6 +12,13 @@ from ghdag.github_client import GitHubClient
 from ghdag.workflow import state_machine
 
 
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
+
 def test_forge_port_is_runtime_checkable() -> None:
     assert getattr(ForgePort, "_is_runtime_protocol", False) is True
 
@@ -63,11 +70,7 @@ _UNKNOWN_FORGE_MSG = (
 
 def _write_minimal_run_workflow(workflows_dir: Path) -> None:
     workflows_dir.mkdir(parents=True, exist_ok=True)
-    tdir = workflows_dir / "templates"
-    tdir.mkdir(exist_ok=True)
-    (tdir / "t1.md").write_text("echo hello\n", encoding="utf-8")
-    (workflows_dir / "sample.yml").write_text(
-        """\
+    yaml_content = """\
 name: sample
 triggers:
   - label: "pipeline:develop-ready"
@@ -78,9 +81,9 @@ handlers:
       - id: step1
         template: t1
         engine: shell
-""",
-        encoding="utf-8",
-    )
+"""
+    wf_dir = _write_folder_workflow(workflows_dir, "sample", yaml_content)
+    (wf_dir / "t1.md").write_text("echo hello\n", encoding="utf-8")
 
 
 @pytest.mark.parametrize(

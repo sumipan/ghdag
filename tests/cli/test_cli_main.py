@@ -17,6 +17,14 @@ from unittest.mock import patch
 
 import pytest
 
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
+
 # ---------------------------------------------------------------------------
 # AC2: version
 # ---------------------------------------------------------------------------
@@ -224,7 +232,9 @@ register_engine(
         )
         workflow_dir = tmp_path / "workflows"
         workflow_dir.mkdir()
-        (workflow_dir / "test.yml").write_text(
+        wf_dir = _write_folder_workflow(
+            workflow_dir,
+            "test",
             """\
 name: test
 triggers:
@@ -237,11 +247,8 @@ handlers:
         engine: sample-engine
         model: sample-model
 """,
-            encoding="utf-8",
         )
-        templates = workflow_dir / "templates"
-        templates.mkdir()
-        (templates / "step1.md").write_text("# step\n", encoding="utf-8")
+        (wf_dir / "step1.md").write_text("# step\n", encoding="utf-8")
 
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")

@@ -9,15 +9,16 @@ import pytest
 from ghdag.workflow.loader import ValidationError, load_workflows
 
 
-def _write_workflow(tmp_path: Path, yaml_content: str) -> None:
-    (tmp_path / "test.yml").write_text(yaml_content)
+def _write_workflow(tmp_path: Path, yaml_content: str) -> Path:
+    wf_dir = tmp_path / "test"
+    wf_dir.mkdir(exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 
-def _make_templates(base_dir: Path, *names: str) -> None:
-    tdir = base_dir / "templates"
-    tdir.mkdir(exist_ok=True)
+def _make_templates(wf_dir: Path, *names: str) -> None:
     for name in names:
-        (tdir / f"{name}.md").write_text(f"# {name}\n")
+        (wf_dir / f"{name}.md").write_text(f"# {name}\n")
 
 
 class TestAC3DependsResolution:
@@ -38,12 +39,9 @@ handlers:
         template: p2
         model: claude-sonnet-4-6
 """
-        _write_workflow(tmp_path, yaml)
-        tdir = tmp_path / "templates"
-        tdir.mkdir()
-        (tdir / "p1.md").write_text("# step 1")
-        # p2 references p1 result but has no depends: [p1]
-        (tdir / "p2.md").write_text("Result: ${p1_result_filename}")
+        wf_dir = _write_workflow(tmp_path, yaml)
+        (wf_dir / "p1.md").write_text("# step 1", encoding="utf-8")
+        (wf_dir / "p2.md").write_text("Result: ${p1_result_filename}", encoding="utf-8")
 
         with pytest.raises(ValidationError, match="p1"):
             load_workflows(tmp_path)
@@ -65,11 +63,9 @@ handlers:
         template: p2
         model: claude-sonnet-4-6
 """
-        _write_workflow(tmp_path, yaml)
-        tdir = tmp_path / "templates"
-        tdir.mkdir()
-        (tdir / "p1.md").write_text("# step 1")
-        (tdir / "p2.md").write_text("Content: ${p1_result_content}")
+        wf_dir = _write_workflow(tmp_path, yaml)
+        (wf_dir / "p1.md").write_text("# step 1", encoding="utf-8")
+        (wf_dir / "p2.md").write_text("Content: ${p1_result_content}", encoding="utf-8")
 
         with pytest.raises(ValidationError) as exc_info:
             load_workflows(tmp_path)
@@ -101,11 +97,9 @@ handlers:
         model: claude-sonnet-4-6
         depends: [p1]
 """
-        _write_workflow(tmp_path, yaml)
-        tdir = tmp_path / "templates"
-        tdir.mkdir()
-        (tdir / "p1.md").write_text("# step 1")
-        (tdir / "p2.md").write_text("Result: ${p1_result_filename}")
+        wf_dir = _write_workflow(tmp_path, yaml)
+        (wf_dir / "p1.md").write_text("# step 1", encoding="utf-8")
+        (wf_dir / "p2.md").write_text("Result: ${p1_result_filename}", encoding="utf-8")
 
         configs = load_workflows(tmp_path)
         assert len(configs) == 1
@@ -124,10 +118,8 @@ handlers:
         template: p1
         model: claude-sonnet-4-6
 """
-        _write_workflow(tmp_path, yaml)
-        tdir = tmp_path / "templates"
-        tdir.mkdir()
-        (tdir / "p1.md").write_text("${unknown_result_content}")
+        wf_dir = _write_workflow(tmp_path, yaml)
+        (wf_dir / "p1.md").write_text("${unknown_result_content}", encoding="utf-8")
 
         configs = load_workflows(tmp_path)
         assert len(configs) == 1
