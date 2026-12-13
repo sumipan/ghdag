@@ -135,6 +135,12 @@ def test_waiting_slots_counts_released_group_with_startable_work(tmp_path: Path)
         "hold": _task("hold", group="hold", label="impl"),
         "fin": _task("fin", group="fin-g", label="impl"),
     }
+    groups.acquire("blocked-g", "n4", "impl")
+    groups.release_finished(
+        {"blk-prev": _task("blk-prev", group="blocked-g", label="impl")},
+        {"blk-prev"},
+    )
+    assert groups.lookup("blocked-g").holding is False
     groups.acquire("hold", "n2", "impl")
     groups.acquire("fin-g", "n3", "impl")
     groups.release_finished(tasks, {"fin"})

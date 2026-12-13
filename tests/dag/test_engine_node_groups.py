@@ -172,16 +172,16 @@ def test_released_group_runs_before_later_group_in_exec_file(tmp_path: Path) -> 
         tmp_path,
         [
             {
-                "uuid": "a-retry",
-                "command": _append_launch_log_cmd(order_log, "a-retry"),
-                "depends": [],
-                "annotations": {"node_label": "impl", "node_group": "A"},
-            },
-            {
                 "uuid": "b-new",
                 "command": _append_launch_log_cmd(order_log, "b-new"),
                 "depends": [],
                 "annotations": {"node_label": "impl", "node_group": "B"},
+            },
+            {
+                "uuid": "a-retry",
+                "command": _append_launch_log_cmd(order_log, "a-retry"),
+                "depends": [],
+                "annotations": {"node_label": "impl", "node_group": "A"},
             },
         ],
         nodes_path=str(_local_impl_nodes(tmp_path)),
