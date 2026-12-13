@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 import threading
-import time
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -14,6 +13,9 @@ from ghdag_dag_conftest_helpers import _make_jsonl_config, _run_engine_with_time
 from ghdag.dag.engine import DagEngine
 from ghdag.io import exec_jsonl
 from ghdag.io.done import is_done, load_succeeded_from_dir
+
+# Later than any real clock so the released binding never hits NODE_GROUP_TTL_SEC.
+_FUTURE_LAST_USED = 4_102_444_800.0
 
 
 def _local_impl_nodes(tmp_path: Path) -> Path:
@@ -124,7 +126,7 @@ def test_leftover_hold_is_released_after_restart(tmp_path: Path) -> None:
                         "node": "controller",
                         "label": "impl",
                         "holding": True,
-                        "last_used": time.time(),
+                        "last_used": _FUTURE_LAST_USED,
                     },
                 },
             }
@@ -152,6 +154,8 @@ def test_leftover_hold_is_released_after_restart(tmp_path: Path) -> None:
     stale = reloaded["groups"]["stale"]
     assert stale["holding"] is False
     assert stale["node"] == "controller"
+    assert stale["label"] == "impl"
+    assert stale["last_used"] == _FUTURE_LAST_USED
 
 
 def test_running_task_removed_from_exec_file_keeps_slot(tmp_path: Path) -> None:
