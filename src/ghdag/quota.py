@@ -1444,7 +1444,7 @@ class TaskQuotaViewGate(QuotaGate):
                     {
                         "window_minutes": w.window_minutes,
                         "used_percent": w.used_percent,
-                        "resets_at": w.resets_at,
+                        "resets_at": _iso(w.resets_at),
                     }
                     for w in windows
                 ],

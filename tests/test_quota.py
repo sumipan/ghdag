@@ -230,3 +230,41 @@ def test_task_quota_view_rejects_controller_only_clear(
     assert not reports_path.exists()
 
 
+
+
+def test_task_quota_view_observe_round_trips_to_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Usage windows observed on a node serialize and apply on the controller."""
+    import json
+
+    from ghdag.core.models.metrics import QuotaWindow
+    from ghdag.quota import apply_task_reports
+
+    controller_path = tmp_path / "quota-gate.json"
+    view_path = tmp_path / "view.quota-view.json"
+    view_path.write_text(
+        json.dumps(
+            build_task_view(
+                QuotaGate(controller_path),
+                node="n",
+                unavailable_engines=(),
+                now=_dt(12, 0),
+            ),
+        ),
+        encoding="utf-8",
+    )
+    reports_path = tmp_path / "view.quota-reports.jsonl"
+    monkeypatch.setenv("GHDAG_QUOTA_VIEW", str(view_path))
+    node_gate = task_quota(controller_path)
+    window = QuotaWindow(window_minutes=300, used_percent=42.0, resets_at=_dt(17, 0))
+    node_gate.observe(engine="claude", windows=[window], observed_at=_dt(12, 5))
+
+    lines = reports_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    monkeypatch.delenv("GHDAG_QUOTA_VIEW")
+    controller = QuotaGate(controller_path)
+    apply_task_reports(controller, lines, task_uuid="t1")
+    usage = controller.read_state()["usage"]["claude"]
+    assert usage["windows"][0]["used_percent"] == 42.0
+    assert usage["windows"][0]["window_minutes"] == 300
