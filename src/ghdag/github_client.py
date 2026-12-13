@@ -23,11 +23,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, cast
 
-from ghdag.config.env import (
-    ghdag_rate_limit_max_wait_sec,
-    github_repositories_raw,
-    github_token,
-)
+from ghdag.config.env import github_repositories_raw, github_token
 from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import (
     AuthError,
@@ -196,7 +192,7 @@ class GitHubClient:
     ) -> None:
         self._token = _resolve_token(token)
         if rate_limit_max_wait_sec is None:
-            rate_limit_max_wait_sec = ghdag_rate_limit_max_wait_sec()
+            rate_limit_max_wait_sec = _RATE_LIMIT_MAX_WAIT_SEC
         self._rate_limit_max_wait_sec = rate_limit_max_wait_sec
         self._owner, self._repo = _resolve_repo(repo)
         self._repo_full = f"{self._owner}/{self._repo}"

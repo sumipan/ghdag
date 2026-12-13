@@ -19,12 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
-from ghdag.config.env import (
-    engine_isolation_enabled,
-    stall_guard_enabled,
-    stall_guard_interval_sec,
-    stall_guard_stall_sec,
-)
+from ghdag.config.env import engine_isolation_enabled
 from ghdag.config.project import resolve_settings
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import (
@@ -38,7 +33,12 @@ from ghdag.core.exceptions import ConfigError, LLMParseError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError
 from ghdag.core.ports.quota import QuotaCallPort
-from ghdag.core.stall_guard import StallEvent, StallTracker
+from ghdag.core.stall_guard import (
+    STALL_GUARD_INTERVAL_SEC,
+    STALL_GUARD_STALL_SEC,
+    StallEvent,
+    StallTracker,
+)
 from ghdag.llm._config import load_engine_models
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.json_extract import extract_json_text
@@ -544,8 +544,8 @@ def _run_with_stall_guard(
     on launch failure) while watching cursor's state-reader ``cat``.
 
     The cursor-agent shell can hang in ``zsh -> cat <&3``;
-    every ``interval_sec`` the process tree is scanned and a stuck ``cat`` is
-    SIGTERMed once it has stalled for ``stall_sec``.
+    every ``STALL_GUARD_INTERVAL_SEC`` the process tree is scanned and a stuck
+    ``cat`` is SIGTERMed once it has stalled for ``STALL_GUARD_STALL_SEC``.
     """
     input_text = run_kwargs.get("input")
     timeout = cast(int | float | None, run_kwargs.get("timeout"))
@@ -561,10 +561,10 @@ def _run_with_stall_guard(
 
     t0 = time.monotonic()
     proc = subprocess.Popen(cmd, **popen_kwargs)
-    interval_sec = stall_guard_interval_sec()
+    interval_sec = STALL_GUARD_INTERVAL_SEC
     tracker = StallTracker(
         proc.pid,
-        stall_sec=stall_guard_stall_sec(),
+        stall_sec=STALL_GUARD_STALL_SEC,
         interval_sec=interval_sec,
         kill=_stall_kill,
         ps=_stall_ps,
@@ -677,7 +677,7 @@ def _call_once(
                 file=sys.stderr,
             )
     try:
-        if spec is not None and spec.stall_guard and stall_guard_enabled():
+        if spec is not None and spec.stall_guard:
             result = _run_with_stall_guard(cmd, run_kwargs)
         else:
             result = subprocess.run(cmd, **run_kwargs)

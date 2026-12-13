@@ -9,16 +9,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.cursor_stream import CursorStreamAdapter
-
-
-@pytest.fixture(autouse=True)
-def _stall_guard_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep cursor calls on the plain ``subprocess.run`` path these tests mock."""
-    monkeypatch.setenv("GHDAG_ENGINE_STALL_GUARD", "0")
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _STREAM_SUCCESS = (_FIXTURES / "cursor_stream_success.jsonl").read_bytes()

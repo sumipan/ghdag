@@ -16,17 +16,15 @@ from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ghdag.config.env import (
-    ghdag_task_env_allow,
-    set_pending_env_denied_count,
-    stall_guard_enabled,
-    stall_guard_interval_sec,
-    stall_guard_stall_sec,
-)
+from ghdag.config.env import set_pending_env_denied_count
 from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
-from ghdag.core.stall_guard import StallTracker
+from ghdag.core.stall_guard import (
+    STALL_GUARD_INTERVAL_SEC,
+    STALL_GUARD_STALL_SEC,
+    StallTracker,
+)
 from ghdag.core.vocabulary import (
     DONE_UNKNOWN_FAILURE,
 )
@@ -84,8 +82,6 @@ from .orphans import (
 logger = logging.getLogger(__name__)
 
 init_redact_patterns(resolve_settings().redact_patterns)
-
-_BASE_TASK_ENV_KEYS = frozenset({"PATH", "HOME", "LANG", "TMPDIR"})
 
 _RESUME_ERROR_RE = re.compile(
     r"(resume|session|chat_id|not found|expired|invalid)",
@@ -174,19 +170,10 @@ def _apply_task_env_policy(
     task: Task,
 ) -> tuple[dict[str, str], int]:
     passthrough = _task_env_passthrough(task)
-    allow_patterns = _parse_env_pattern_list(ghdag_task_env_allow())
     deny_patterns = _parse_env_pattern_list(resolve_settings().task_env_deny)
     denied_count = 0
 
-    if allow_patterns:
-        filtered: dict[str, str] = {}
-        for key, value in env.items():
-            if key in _BASE_TASK_ENV_KEYS or key.startswith("GHDAG_"):
-                filtered[key] = value
-            elif _env_name_matches(key, allow_patterns):
-                filtered[key] = value
-        env = filtered
-    elif deny_patterns:
+    if deny_patterns:
         for key in list(env):
             if key in passthrough:
                 continue
@@ -481,13 +468,12 @@ class TaskLauncher:
             host is None
             and spec is not None
             and spec.stall_guard
-            and stall_guard_enabled()
             and isinstance(proc.pid, int)
         ):
             stall_tracker = StallTracker(
                 proc.pid,
-                stall_sec=stall_guard_stall_sec(),
-                interval_sec=stall_guard_interval_sec(),
+                stall_sec=STALL_GUARD_STALL_SEC,
+                interval_sec=STALL_GUARD_INTERVAL_SEC,
                 ps=read_ps,
             )
         rt = _RunningProcess(

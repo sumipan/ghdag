@@ -20,7 +20,6 @@ __all__ = [
     "github_token",
     "github_repositories_raw",
     "ghdag_audit_path",
-    "ghdag_token_warn_threshold",
     "ghdag_llm_models",
     "ghdag_engine_modules",
     "engine_isolation_enabled",
@@ -32,14 +31,8 @@ __all__ = [
     "RuntimePaths",
     "resolve_runtime_paths",
     "ghdag_language_pack",
-    "stall_guard_enabled",
-    "stall_guard_stall_sec",
-    "stall_guard_interval_sec",
     "ghdag_task_env_deny",
-    "ghdag_task_env_allow",
     "ghdag_redact_patterns_path",
-    "quota_default_pause_seconds",
-    "ghdag_rate_limit_max_wait_sec",
     "ghdag_etag_cache",
     "ghdag_forge",
     "ghdag_forge_root",
@@ -64,11 +57,6 @@ def github_repositories_raw() -> str:
 def ghdag_audit_path() -> str | None:
     """Return ``GHDAG_AUDIT_PATH`` if set."""
     return os.environ.get("GHDAG_AUDIT_PATH")
-
-
-def ghdag_token_warn_threshold() -> str | None:
-    """Return raw ``GHDAG_TOKEN_WARN_THRESHOLD`` if set."""
-    return os.environ.get("GHDAG_TOKEN_WARN_THRESHOLD")
 
 
 def ghdag_llm_models() -> str | None:
@@ -167,46 +155,9 @@ def ghdag_language_pack() -> str | None:
     return os.environ.get("GHDAG_LANGUAGE_PACK") or None
 
 
-def stall_guard_enabled() -> bool:
-    """Return whether engine stall guard is on (default on; ``GHDAG_ENGINE_STALL_GUARD=0`` disables)."""
-    return os.environ.get("GHDAG_ENGINE_STALL_GUARD", "1").strip() != "0"
-
-
-def _positive_float_env(name: str, default: float) -> float:
-    raw = os.environ.get(name)
-    if raw is None:
-        return default
-    try:
-        value = float(raw.strip())
-    except ValueError:
-        return default
-    if value <= 0:
-        return default
-    return value
-
-
-def stall_guard_stall_sec() -> float:
-    """Seconds a stalled ``cat`` must persist before SIGTERM (``GHDAG_ENGINE_STALL_SEC``, default 180)."""
-    return _positive_float_env("GHDAG_ENGINE_STALL_SEC", 180.0)
-
-
-def stall_guard_interval_sec() -> float:
-    """Minimum seconds between stall scans (``GHDAG_ENGINE_STALL_INTERVAL_SEC``, default 30)."""
-    return _positive_float_env("GHDAG_ENGINE_STALL_INTERVAL_SEC", 30.0)
-
-
 def ghdag_task_env_deny() -> str | None:
     """Return ``GHDAG_TASK_ENV_DENY`` (comma-separated fnmatch patterns) if set."""
     raw = os.environ.get("GHDAG_TASK_ENV_DENY")
-    if raw is None:
-        return None
-    stripped = raw.strip()
-    return stripped if stripped else None
-
-
-def ghdag_task_env_allow() -> str | None:
-    """Return ``GHDAG_TASK_ENV_ALLOW`` (comma-separated fnmatch patterns) if set."""
-    raw = os.environ.get("GHDAG_TASK_ENV_ALLOW")
     if raw is None:
         return None
     stripped = raw.strip()
@@ -229,23 +180,6 @@ def ghdag_redact_patterns_path() -> str | None:
         return None
     stripped = raw.strip()
     return stripped if stripped else None
-
-
-def quota_default_pause_seconds() -> int:
-    """Return ``GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS`` (default ``18000``)."""
-    raw = os.environ.get("GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS", 18000)
-    return int(raw)
-
-
-def ghdag_rate_limit_max_wait_sec() -> int:
-    """Return ``GHDAG_RATE_LIMIT_MAX_WAIT_SEC`` (default ``900`` when unset/invalid)."""
-    raw = os.environ.get("GHDAG_RATE_LIMIT_MAX_WAIT_SEC")
-    if raw is None or not raw.strip():
-        return 900
-    try:
-        return int(raw)
-    except ValueError:
-        return 900
 
 
 def ghdag_etag_cache() -> str | None:
