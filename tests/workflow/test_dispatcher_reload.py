@@ -345,8 +345,8 @@ def test_reload_detects_folder_workflow_change(tmp_path: Path) -> None:
     workflows_dir = tmp_path / "workflows"
     review = workflows_dir / "review"
     review.mkdir(parents=True)
-    (review / "workflow.yml").write_text( _REVIEW_INITIAL)
-    (review / "step.md").write_text("step\n")
+    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
+    (review / "step.md").write_text("step\n", encoding="utf-8")
 
     initial = load_workflows(workflows_dir)
     task_queue = _make_real_pipeline(tmp_path, initial)
@@ -359,7 +359,7 @@ def test_reload_detects_folder_workflow_change(tmp_path: Path) -> None:
     )
     assert len(dispatcher._workflows[0].triggers) == 1
 
-    (review / "workflow.yml").write_text( _REVIEW_UPDATED)
+    (review / "workflow.yml").write_text(_REVIEW_UPDATED, encoding="utf-8")
     _bump_mtime_ahead(review / "workflow.yml")
     dispatcher._maybe_reload_workflows()
 
@@ -441,8 +441,8 @@ def test_reload_skips_when_workflows_dir_is_missing(tmp_path: Path) -> None:
     workflows_dir = tmp_path / "workflows"
     review = workflows_dir / "review"
     review.mkdir(parents=True)
-    (review / "workflow.yml").write_text( _REVIEW_INITIAL)
-    (review / "step.md").write_text("step\n")
+    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
+    (review / "step.md").write_text("step\n", encoding="utf-8")
 
     initial = load_workflows(workflows_dir)
     task_queue = _make_real_pipeline(tmp_path, initial)

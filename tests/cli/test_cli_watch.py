@@ -15,9 +15,15 @@ from unittest import mock
 from unittest.mock import patch
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.forge.local import LocalForge
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
 
 _MIXED_GOOD_YAML = """\
 name: good
@@ -113,7 +119,7 @@ def _init_git_repo(root: Path) -> None:
     _git(root, "init")
     _git(root, "config", "user.email", "watch-cli@test")
     _git(root, "config", "user.name", "Watch CLI Test")
-    (root / "README").write_text("base\n")
+    (root / "README").write_text("base\n", encoding="utf-8")
     _git(root, "add", "README")
     _git(root, "commit", "-m", "initial")
     try:
@@ -160,7 +166,7 @@ class TestWatchForgeBackend:
         workflows_dir.mkdir()
         _write_local_shell_workflow(workflows_dir)
         exec_jsonl = tmp_path / "exec.jsonl"
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
 
         _clear_github_env(monkeypatch)
         monkeypatch.setenv("GHDAG_FORGE", "local")
@@ -198,7 +204,7 @@ class TestWatchPartialLoad:
         queue_dir = tmp_path / "jobs"
         queue_dir.mkdir()
         exec_jsonl = queue_dir / "exec.jsonl"
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
 
         _clear_github_env(monkeypatch)
         monkeypatch.setenv("GHDAG_FORGE", "local")
@@ -234,7 +240,7 @@ class TestWatchPartialLoad:
         queue_dir = tmp_path / "jobs"
         queue_dir.mkdir()
         exec_jsonl = queue_dir / "exec.jsonl"
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
         audit_path = queue_dir / "audit.jsonl"
 
         _clear_github_env(monkeypatch)
@@ -282,7 +288,7 @@ class TestWatchPartialLoad:
         queue_dir = tmp_path / "jobs"
         queue_dir.mkdir()
         exec_jsonl = queue_dir / "exec.jsonl"
-        exec_jsonl.write_text("")
+        exec_jsonl.write_text("", encoding="utf-8")
         audit_path = queue_dir / "audit.jsonl"
 
         _clear_github_env(monkeypatch)
@@ -331,12 +337,12 @@ handlers:
         template: hello
         engine: shell
 """
-    (review / "workflow.yml").write_text( review_yaml)
-    (review / "hello.md").write_text('echo "ok"\n')
+    (review / "workflow.yml").write_text(review_yaml, encoding="utf-8")
+    (review / "hello.md").write_text('echo "ok"\n', encoding="utf-8")
     queue_dir = tmp_path / "jobs"
     queue_dir.mkdir()
     exec_jsonl = queue_dir / "exec.jsonl"
-    exec_jsonl.write_text("")
+    exec_jsonl.write_text("", encoding="utf-8")
 
     _clear_github_env(monkeypatch)
     monkeypatch.setenv("GHDAG_FORGE", "local")
@@ -388,7 +394,7 @@ handlers:
     queue_dir = tmp_path / "jobs"
     queue_dir.mkdir()
     exec_jsonl = queue_dir / "exec.jsonl"
-    exec_jsonl.write_text("")
+    exec_jsonl.write_text("", encoding="utf-8")
     audit_path = queue_dir / "audit.jsonl"
 
     _clear_github_env(monkeypatch)
@@ -434,7 +440,7 @@ def test_watch_once_only_misplaced_flat_yaml_exits_three(
     queue_dir = tmp_path / "jobs"
     queue_dir.mkdir()
     exec_jsonl = queue_dir / "exec.jsonl"
-    exec_jsonl.write_text("")
+    exec_jsonl.write_text("", encoding="utf-8")
 
     _clear_github_env(monkeypatch)
     monkeypatch.setenv("GHDAG_FORGE", "local")

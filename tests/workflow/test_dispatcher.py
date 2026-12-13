@@ -206,7 +206,7 @@ handlers:
     wf_sub = _write_folder_workflow(wf_dir, "wf", yaml_content)
     tdir = wf_sub / "templates"
     tdir.mkdir(parents=True)
-    (tdir / "step.md").write_text(order_marker)
+    (tdir / "step.md").write_text(order_marker, encoding="utf-8")
     return str(tdir.resolve())
 
 

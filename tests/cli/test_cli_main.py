@@ -16,7 +16,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
 
 # ---------------------------------------------------------------------------
 # AC2: version
