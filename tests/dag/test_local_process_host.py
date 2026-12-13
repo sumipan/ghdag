@@ -122,7 +122,7 @@ def test_local_task_stdin_redirect_still_works(tmp_path: Path, tty_stdin: None) 
                 default_model=None,
                 extra_args=("-o", "pipefail"),
             ),
-            b"done\n",
+            b"done",
         ),
     ],
 )
@@ -135,7 +135,7 @@ def test_render_exec_command_delivery_via_local_host(
     """Refs #9869 — render_exec_command output reaches engines without Popen stdin."""
     order_path = tmp_path / "order.md"
     if spec.input_mode is InputMode.ARGV:
-        order_path.write_text("echo done\n", encoding="utf-8")
+        order_path.write_text("printf done\n", encoding="utf-8")
     else:
         order_path.write_text(_ORDER_BODY, encoding="utf-8")
     command = render_exec_command(
