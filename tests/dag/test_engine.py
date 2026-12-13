@@ -340,7 +340,7 @@ def test_engine_delivers_dep_result_to_node_task(
     nodes_path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 2}\n"
         "    ssh: build-1\n"
         f"    workdir: {node_workdir}\n"
         "    max_parallel: 2\n",

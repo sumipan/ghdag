@@ -15,7 +15,11 @@ from ghdag.dag.launch_gates import LaunchPlan
 from ghdag.dag.models import Task
 
 _NODE = NodeSpec(
-    name="build-1", labels=("linux",), ssh="build-1", workdir="/srv/w",
+    name="build-1",
+    labels=("linux",),
+    ssh="build-1",
+    workdir="/srv/w",
+    label_limits=(("linux", 1),),
 )
 
 

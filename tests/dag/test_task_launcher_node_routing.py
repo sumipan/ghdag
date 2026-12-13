@@ -25,12 +25,12 @@ def _two_impl_nodes_yaml(tmp_path: Path) -> Path:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [impl]\n"
+        "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/ghdag\n"
         "    max_parallel: 1\n"
         "  - name: build-2\n"
-        "    labels: [impl]\n"
+        "    labels: {impl: 1}\n"
         "    ssh: build-2\n"
         "    workdir: /srv/ghdag\n"
         "    max_parallel: 1\n",
@@ -44,7 +44,7 @@ def _nodes_yaml(tmp_path: Path, *, max_parallel: int = 1) -> Path:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/ghdag\n"
         f"    max_parallel: {max_parallel}\n",
@@ -110,7 +110,7 @@ def _nodes_yaml_for_workdir(tmp_path: Path, node_workdir: Path, **kwargs) -> Pat
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
         f"    workdir: {node_workdir}\n"
         f"    max_parallel: {max_parallel}\n",
@@ -558,7 +558,7 @@ def test_invalid_nodes_file_keeps_previous_definition_and_audits_once(
     nodes_path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/w\n",
         encoding="utf-8",
@@ -632,13 +632,13 @@ exec /bin/bash -c "${{@: -1}}"
     nodes_path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [impl]\n"
+        "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
         f"    workdir: {ctrl}\n"
         "    max_parallel: 1\n"
         "  - name: mini\n"
         "    local: true\n"
-        "    labels: [impl]\n",
+        "    labels: {impl: 1}\n",
         encoding="utf-8",
     )
     result_remote = ctrl / "remote.md"
@@ -795,7 +795,7 @@ exit 0
     nodes_path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [impl]\n"
+        "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
         f"    workdir: {ctrl}\n"
         "    max_parallel: 1\n",

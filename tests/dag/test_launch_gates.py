@@ -179,6 +179,7 @@ def test_node_gate_waits_fails_or_picks_node(tmp_path: Path) -> None:
             labels=("gpu",),
             ssh="h",
             workdir="/w",
+            label_limits=(("gpu", 1),),
             max_parallel=1,
         ),
     ]
@@ -366,6 +367,7 @@ def _two_impl_nodes() -> list[NodeSpec]:
             labels=("impl",),
             ssh="h1",
             workdir="/w1",
+            label_limits=(("impl", 1),),
             max_parallel=1,
         ),
         NodeSpec(
@@ -373,6 +375,7 @@ def _two_impl_nodes() -> list[NodeSpec]:
             labels=("impl",),
             ssh="h2",
             workdir="/w2",
+            label_limits=(("impl", 1),),
             max_parallel=1,
         ),
     ]
@@ -432,8 +435,8 @@ def test_drained_node_is_skipped_and_waits_when_no_other_candidate(
     state = _node_state(tmp_path)
     state.drain("build-1", "maint")
     nodes = [
-        NodeSpec("build-1", ("linux",), "h1", "/w", max_parallel=1),
-        NodeSpec("build-2", ("linux",), "h2", "/w", max_parallel=1),
+        NodeSpec("build-1", ("linux",), "h1", "/w", (("linux", 1),), max_parallel=1),
+        NodeSpec("build-2", ("linux",), "h2", "/w", (("linux", 1),), max_parallel=1),
     ]
     gate = NodeGate(nodes, NodeGroups(tmp_path / "g.json", lambda: 0.0), state)
     task = Task(
@@ -465,8 +468,8 @@ def test_bound_node_group_waits_while_node_drained_then_launches(
     groups.acquire("G", "build-1", "impl")
     state = _node_state(tmp_path)
     nodes = [
-        NodeSpec("build-1", ("impl",), "h1", "/w1", max_parallel=1),
-        NodeSpec("build-2", ("impl",), "h2", "/w2", max_parallel=1),
+        NodeSpec("build-1", ("impl",), "h1", "/w1", (("impl", 1),), max_parallel=1),
+        NodeSpec("build-2", ("impl",), "h2", "/w2", (("impl", 1),), max_parallel=1),
     ]
     gate = NodeGate(nodes, groups, state)
     task = Task(

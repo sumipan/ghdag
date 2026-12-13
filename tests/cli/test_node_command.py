@@ -17,7 +17,7 @@ def _nodes_file(tmp_path: Path) -> Path:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [impl]\n"
+        "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/w\n",
         encoding="utf-8",
