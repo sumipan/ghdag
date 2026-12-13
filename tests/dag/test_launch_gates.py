@@ -622,3 +622,39 @@ def test_node_gate_fails_when_only_node_blocks_engine(tmp_path: Path) -> None:
     assert verdict.failure_message is not None
     assert "impl" in verdict.failure_message
     assert "codex" in verdict.failure_message
+
+
+def test_node_gate_waits_when_supporting_node_is_only_excluded(
+    tmp_path: Path,
+) -> None:
+    """A drained node that supports the engine makes the task wait, not fail."""
+    state = _node_state(tmp_path)
+    state.drain("n2", "maint")
+    nodes = [
+        NodeSpec(
+            name="n1",
+            labels=("impl",),
+            ssh="h1",
+            workdir="/w",
+            label_limits=(("impl", 1),),
+            unavailable_engines=("codex",),
+        ),
+        NodeSpec(
+            name="n2",
+            labels=("impl",),
+            ssh="h2",
+            workdir="/w2",
+            label_limits=(("impl", 1),),
+        ),
+    ]
+    gate = NodeGate(nodes, NodeGroups(tmp_path / "groups.json", lambda: 0.0), state)
+    task = Task(
+        uuid="t",
+        command="codex exec",
+        engine="codex",
+        annotations={"node_label": "impl"},
+    )
+    plan = LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+    verdict = gate.check("t", task, plan)
+    assert verdict.outcome == "wait"
+    assert plan.node is None

@@ -402,7 +402,15 @@ class NodeGate:
                 and node_label in n.labels
                 and task_engines.intersection(n.unavailable_engines)
             ]
-            if blocked and not any(node_label in n.labels for n in nodes):
+            # Fail only when no label-matching node could ever run the engine.
+            # A supporting node that is merely excluded (unreachable) is
+            # transient, so fall through and wait for it instead.
+            supported_anywhere = any(
+                node_label in n.labels
+                and not task_engines.intersection(n.unavailable_engines)
+                for n in pool
+            )
+            if blocked and not supported_anywhere:
                 engines_str = ",".join(sorted(task_engines))
                 return GateVerdict(
                     "fail",
