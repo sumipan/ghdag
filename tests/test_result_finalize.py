@@ -42,10 +42,8 @@ def _run_engine(engine: DagEngine) -> None:
         if callable(prior_rejected):
             prior_rejected(*args, **kwargs)
 
-    if hooks.check_rejected.return_value:
-        hooks.on_task_rejected.side_effect = mark_done_rejected
-    else:
-        hooks.on_task_success.side_effect = lambda *_a, **_k: finished.set()
+    hooks.on_task_rejected.side_effect = mark_done_rejected
+    hooks.on_task_success.side_effect = lambda *_a, **_k: finished.set()
 
     thread = threading.Thread(target=engine.run, daemon=True)
     thread.start()
@@ -54,10 +52,8 @@ def _run_engine(engine: DagEngine) -> None:
     thread.join()
 
 
-def _make_hooks(*, rejected: bool = False) -> MagicMock:
+def _make_hooks() -> MagicMock:
     hooks = MagicMock()
-    hooks.check_rejected.return_value = rejected
-    hooks.check_pipeline_status.return_value = None
     hooks.check_promote_target.return_value = None
     return hooks
 
@@ -83,7 +79,9 @@ class TestRetryResultPathCleanup:
     def test_final_rejected_does_not_clear_result_path(self, tmp_path):
         """On REJECTED_FINAL, do not delete result_path"""
         result_path = tmp_path / "result.md"
-        original_content = "REJECTED: final\nold content"
+        original_content = (
+            "old content\n\n```ghdag\nstatus: rejected\nreason: final\n```\n"
+        )
         result_path.write_text(original_content, encoding="utf-8")
 
         result_path_at_callback: list[bool] = []
@@ -94,7 +92,7 @@ class TestRetryResultPathCleanup:
         config = _make_config(tmp_path, [
             {
                 "uuid": "uuid-a",
-                "command": "printf 'REJECTED: final'",
+                "command": "printf '%s' '```ghdag\\nstatus: rejected\\nreason: final\\n```\\n'",
                 "depends": [],
                 "result_path": str(result_path),
                 "retry": 1,  # already retried
@@ -102,7 +100,7 @@ class TestRetryResultPathCleanup:
             }
         ], max_retry=1)
 
-        hooks = _make_hooks(rejected=True)
+        hooks = _make_hooks()
         hooks.on_task_rejected.side_effect = on_rejected
         engine = DagEngine(config, hooks)
         _run_engine(engine)

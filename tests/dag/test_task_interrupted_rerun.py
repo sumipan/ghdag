@@ -33,8 +33,6 @@ def _make_launcher(tmp_path: Path, task_timeout: float | None = None) -> TaskLau
         poll_interval=0.05,
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = None
-    hooks.check_pipeline_status.return_value = None
     return TaskLauncher(
         config,
         hooks=hooks,

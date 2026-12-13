@@ -45,18 +45,10 @@ def make_config(tmp_path):
 class MemoryHooks(DefaultHooks):
     def __init__(self) -> None:
         super().__init__()
-        self.rejected = False
-        self.pipeline_status = None
         self.successes: list[tuple] = []
         self.failures: list[tuple] = []
         self.rejected_events: list[tuple] = []
         self.empty_results: list[tuple] = []
-
-    def check_rejected(self, result_path: str) -> bool:
-        return self.rejected
-
-    def check_pipeline_status(self, result_path: str):
-        return self.pipeline_status
 
     def on_task_success(self, uuid, task, metrics):
         self.successes.append((uuid, task, metrics))
@@ -95,12 +87,13 @@ def make_engine(tmp_path):
     return engine, hooks
 
 
-
-
 def test_rejected_path(tmp_path, fake_task_clock):
     engine, hooks = make_engine(tmp_path)
-    hooks.rejected = True
     result_path = tmp_path / "result.md"
+    result_path.write_text(
+        "```ghdag\nstatus: rejected\nreason: retry\n```\n",
+        encoding="utf-8",
+    )
     rt = make_running_task(command=f"echo hello | tee {result_path}")
     engine._launcher._running[rt.uuid] = rt
 
@@ -113,14 +106,14 @@ def test_rejected_path(tmp_path, fake_task_clock):
     assert metrics.failure_class == FailureClass.REJECTED
 
 
-
-
-
 def test_pipeline_failed_failure_class(tmp_path, fake_task_clock):
-    """PIPELINE_STATUS: *_FAILED path → metrics.failure_class == \"PIPELINE_FAILED\"."""
+    """Reply block failed status sets metrics.failure_class to PIPELINE_FAILED (#9720 AC5)."""
     engine, hooks = make_engine(tmp_path)
-    hooks.pipeline_status = "IMPL_FAILED"
     result_path = tmp_path / "result.md"
+    result_path.write_text(
+        "```ghdag\nstatus: failed\ncode: IMPL\n```\n",
+        encoding="utf-8",
+    )
     rt = make_running_task(command=f"echo hello | tee {result_path}")
     engine._launcher._running[rt.uuid] = rt
 

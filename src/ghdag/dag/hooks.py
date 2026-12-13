@@ -45,14 +45,6 @@ class DefaultHooks:
     def on_shutdown(self, signum: int) -> None:
         logger.info("Shutdown signal received: %d", signum)
 
-    def check_rejected(self, result_path: str) -> bool:
-        from ._util import default_check_rejected
-        return default_check_rejected(result_path)
-
-    def check_pipeline_status(self, result_path: str) -> "str | None":
-        from ._util import check_pipeline_status
-        return check_pipeline_status(result_path)
-
     def check_promote_target(self, result_path: str) -> "str | None":
         """Return the target path to promote result_path to, or None to skip.
 

@@ -120,8 +120,6 @@ class TestDagHooksIntegration:
         done_dir.mkdir()
 
         hooks = MagicMock(spec=DagHooks)
-        hooks.check_rejected.return_value = False
-        hooks.check_pipeline_status.return_value = None
         hooks.check_promote_target.return_value = str(target_file)
 
         config = DagConfig(
