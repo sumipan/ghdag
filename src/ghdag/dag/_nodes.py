@@ -26,6 +26,7 @@ class NodeSpec:
     local: bool = False
     spill: bool = False
     unavailable_engines: tuple[str, ...] = ()
+    session: Literal["gui"] | None = None
 
 
 def load_nodes(path: str | Path) -> list[NodeSpec]:
@@ -149,6 +150,7 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
             code="NODES_FILE_INVALID",
         )
     unavailable_engines = _parse_unavailable_engines(item, prefix, local=local)
+    session = _parse_session(item, prefix, local=local)
     return NodeSpec(
         name=name,
         labels=labels,
@@ -159,7 +161,37 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         local=local,
         spill=spill,
         unavailable_engines=unavailable_engines,
+        session=session,
     )
+
+
+def _parse_session(
+    item: dict[object, object],
+    prefix: str,
+    *,
+    local: bool,
+) -> Literal["gui"] | None:
+    if "session" not in item:
+        return None
+    raw = item.get("session")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise GhdagError(
+            f"{prefix}: 'session' must be a string",
+            code="NODES_FILE_INVALID",
+        )
+    if raw != "gui":
+        raise GhdagError(
+            f"{prefix}: 'session' must be 'gui' if set",
+            code="NODES_FILE_INVALID",
+        )
+    if local:
+        raise GhdagError(
+            f"{prefix}: 'session' cannot be set on a local node",
+            code="NODES_FILE_INVALID",
+        )
+    return "gui"
 
 
 def _parse_unavailable_engines(
