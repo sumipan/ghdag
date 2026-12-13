@@ -11,6 +11,7 @@ named the way :class:`TaskQueue` names them are found.
 from __future__ import annotations
 
 import fnmatch
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +23,6 @@ from ghdag.core.reply_block import (
 )
 from ghdag.io.done import interpret_done, read_done_content
 from ghdag.io.queue import QueueTaskStore
-from ghdag.pipeline.wait import wait_for_result
 
 OUTPUT_TAIL_MAX_LEN = 2000
 
@@ -47,8 +47,16 @@ def wait_result(
     timeout: float,
 ) -> TaskResult:
     """Poll until the task completes, then return the same shape as :func:`read_result`."""
-    outcome, done = wait_for_result(exec_done_dir, uuid, timeout=timeout)
-    return _assemble_task_result(exec_done_dir, jobs_dir, uuid, outcome, done)
+    poll_interval = 0.5
+    deadline = time.monotonic() + timeout
+    while True:
+        result = read_result(exec_done_dir, jobs_dir, uuid)
+        if result is not None:
+            return result
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"wait_result: {uuid} timed out after {timeout}s")
+        time.sleep(min(poll_interval, remaining))
 
 
 def read_result(

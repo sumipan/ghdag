@@ -168,8 +168,6 @@ def _make_launcher(
         cwd=cwd,
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     return TaskLauncher(
         config,
         hooks,
@@ -592,8 +590,6 @@ def test_invalid_nodes_file_keeps_previous_definition_and_audits_once(
         audit_path=audit,
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     launcher = TaskLauncher(
         config,
         hooks,
