@@ -14,6 +14,13 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
+
 class TestTriggerNormal:
     def _write_workflow_yaml(self, workflows_dir: Path) -> None:
         yaml_content = """\
@@ -34,11 +41,9 @@ handlers:
         template: p1-implement
         model: claude-sonnet-4-6
 """
-        (workflows_dir / "test.yml").write_text(yaml_content, encoding="utf-8")
-        tdir = workflows_dir / "templates"
-        tdir.mkdir(exist_ok=True)
-        (tdir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
-        (tdir / "p1-implement.md").write_text("# p1-implement\n", encoding="utf-8")
+        wf_dir = _write_folder_workflow(workflows_dir, "test", yaml_content)
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
+        (wf_dir / "p1-implement.md").write_text("# p1-implement\n", encoding="utf-8")
 
     def test_trigger_with_workflow_option(self, tmp_path):
         workflows_dir = tmp_path / "workflows"
@@ -110,10 +115,8 @@ handlers:
       - template: brushup
         model: claude-opus-4-6
 """
-        (workflows_dir / "test.yml").write_text(yaml_content, encoding="utf-8")
-        tdir = workflows_dir / "templates"
-        tdir.mkdir(exist_ok=True)
-        (tdir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
+        wf_dir = _write_folder_workflow(workflows_dir, "test", yaml_content)
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
 
     def test_trigger_nonexistent_dir_exits_2(self, capsys):
         from ghdag.cli import main
@@ -202,7 +205,7 @@ class TestTriggerStructuredErrors:
     def test_invalid_yaml_exits_3_without_traceback(self, tmp_path, capsys):
         workflows_dir = tmp_path / "workflows"
         workflows_dir.mkdir()
-        (workflows_dir / "bad.yml").write_text("name: [\n", encoding="utf-8")
+        _write_folder_workflow(workflows_dir, "bad", "name: [\n")
         from ghdag.cli import main
 
         with pytest.raises(SystemExit) as exc:
@@ -247,11 +250,12 @@ handlers:
 
 def _write_mixed_workflows(workflows_dir: Path) -> None:
     workflows_dir.mkdir(exist_ok=True)
-    (workflows_dir / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
-    (workflows_dir / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
-    tdir = workflows_dir / "templates"
-    tdir.mkdir(exist_ok=True)
-    (tdir / "step.md").write_text("# step\n", encoding="utf-8")
+    good_dir = _write_folder_workflow(workflows_dir, "good", _MIXED_GOOD_YAML)
+    bad_dir = _write_folder_workflow(workflows_dir, "bad", _MIXED_BAD_YAML)
+    for wf in (good_dir, bad_dir):
+        tdir = wf / "templates"
+        tdir.mkdir(exist_ok=True)
+        (tdir / "step.md").write_text("# step\n", encoding="utf-8")
 
 
 class TestTriggerPartialLoad:
@@ -333,10 +337,8 @@ handlers:
       - template: step
         engine: shell
 """
-    (workflows_dir / "a.yml").write_text(self_yaml, encoding="utf-8")
-    tdir = workflows_dir / "templates"
-    tdir.mkdir()
-    (tdir / "step.md").write_text('echo "a"\n', encoding="utf-8")
+    a_dir = _write_folder_workflow(workflows_dir, "a", self_yaml)
+    (a_dir / "step.md").write_text('echo "a"\n', encoding="utf-8")
     review = workflows_dir / "review"
     review.mkdir()
     review_yaml = """\
@@ -390,3 +392,66 @@ handlers:
         ])
 
     assert trigger_state["workflow_name"] == "review"
+
+
+def test_trigger_runs_folder_workflow_when_flat_yaml_is_misplaced(tmp_path, monkeypatch):
+    """Refs #9240 AC7 — trigger --workflow selects folder definition beside misplaced YAML."""
+    import subprocess
+
+    from ghdag.forge.local import LocalForge
+
+    forge_root = tmp_path / "forge"
+    forge_root.mkdir()
+    for args in (
+        ["init"],
+        ["config", "user.email", "trigger-cli@test"],
+        ["config", "user.name", "Trigger CLI Test"],
+    ):
+        subprocess.run(["git", *args], cwd=forge_root, check=True, capture_output=True)
+    (forge_root / "README").write_text("base\n", encoding="utf-8")
+    subprocess.run(["git", "add", "README"], cwd=forge_root, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "commit", "-m", "initial"], cwd=forge_root, check=True, capture_output=True,
+    )
+
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir()
+    review_yaml = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - id: hello
+        template: step
+        engine: shell
+"""
+    (workflows_dir / "old.yml").write_text(
+        review_yaml.replace("name: review", "name: old"), encoding="utf-8",
+    )
+    review = _write_folder_workflow(workflows_dir, "review", review_yaml)
+    (review / "step.md").write_text('echo "ok"\n', encoding="utf-8")
+    queue_dir = tmp_path / "jobs"
+    queue_dir.mkdir()
+    exec_jsonl = queue_dir / "exec.jsonl"
+    exec_jsonl.write_text("", encoding="utf-8")
+
+    for key in ("GITHUB_TOKEN", "GH_TOKEN", "GITHUB_REPOSITORIES"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GHDAG_FORGE", "local")
+    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(forge_root))
+    number = LocalForge(forge_root).issue_create("title", "body", labels=["review:ready"])
+
+    from ghdag.cli import main
+    main([
+        "trigger", str(number),
+        "--handler", "run",
+        "--workflow", "review",
+        "--workflows-dir", str(workflows_dir),
+        "--exec-jsonl", str(exec_jsonl),
+    ])
+
+    lines = [ln for ln in exec_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1

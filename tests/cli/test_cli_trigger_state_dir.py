@@ -7,6 +7,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
 _WORKFLOW_YAML = """
 name: host
 template_dir: templates
@@ -26,10 +33,10 @@ handlers:
 def _setup_workflow_dir(root: Path) -> Path:
     workflows_dir = root / "workflows"
     workflows_dir.mkdir(exist_ok=True)
-    templates = workflows_dir / "templates"
+    host_dir = _write_folder_workflow(workflows_dir, "host", _WORKFLOW_YAML)
+    templates = host_dir / "templates"
     templates.mkdir(exist_ok=True)
     (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-    (workflows_dir / "host.yml").write_text(_WORKFLOW_YAML, encoding="utf-8")
     return workflows_dir
 
 

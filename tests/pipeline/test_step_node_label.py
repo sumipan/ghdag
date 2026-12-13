@@ -13,6 +13,13 @@ from ghdag.pipeline.order import InlineOrderBuilder, TemplateVariableError
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.loader import load_workflows
 
+
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
 _TEST_AUDIT = AuditContext(source="test")
 
 
@@ -69,8 +76,9 @@ handlers:
         template: step2
         model: claude-sonnet-4-6
 """
-    (tmp_path / "wf.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1", "step2")
+    wf_dir = _write_folder_workflow(tmp_path, "wf", yaml_content)
+    for name in ("step1", "step2"):
+        (wf_dir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
     steps = load_workflows(tmp_path)[0].handlers["h"].steps
     api = _make_queue(tmp_path, monkeypatch)
     lines = api.enqueue(steps, {"workflow_name": "wf"}, audit_context=_TEST_AUDIT)

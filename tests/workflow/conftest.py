@@ -79,10 +79,19 @@ def _make_templates(base_dir: Path, *names: str) -> None:
         (tdir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
 
 
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    """Write workflow.yml under parent/folder_name/ and return that folder."""
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
+
 def _setup_extended_yaml(tmp_path: Path) -> None:
     """Write _EXTENDED_YAML and its required template files to tmp_path."""
-    (tmp_path / "test.yml").write_text(_EXTENDED_YAML, encoding="utf-8")
-    _make_templates(tmp_path, "brushup", "p1-implement", "p2-verify", "p3-report", "merge")
+    wf_dir = _write_folder_workflow(tmp_path, "test", _EXTENDED_YAML)
+    for name in ("brushup", "p1-implement", "p2-verify", "p3-report", "merge"):
+        (wf_dir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +255,7 @@ sys.modules["ghdag_workflow_conftest_helpers"] = _helpers
 for _name in (
     "_EXTENDED_YAML",
     "_make_templates",
+    "_write_folder_workflow",
     "_setup_extended_yaml",
     "_make_extended_workflow",
     "_make_issue",

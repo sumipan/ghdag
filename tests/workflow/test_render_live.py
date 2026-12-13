@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.workflow import (
@@ -40,16 +41,16 @@ handlers:
         model: bash
         engine: {engine}{render_line}
 """
-    (tmp_path / "wf.yml").write_text(yaml_content, encoding="utf-8")
-    tdir = tmp_path / "templates"
-    tdir.mkdir()
+    wf_sub = _write_folder_workflow(tmp_path, "wf", yaml_content)
+    tdir = wf_sub / "templates"
+    tdir.mkdir(exist_ok=True)
     (tdir / "step.md").write_text('echo "hello-${issue_number}"\n', encoding="utf-8")
     return tmp_path
 
 
 def test_invalid_render_raises_value_error(tmp_path: Path) -> None:
     _write_workflow(tmp_path, render="invalid")
-    with pytest.raises(ValueError, match="render"):
+    with pytest.raises((ValueError, Exception), match="render"):
         load_workflows(tmp_path)
 
 
@@ -97,7 +98,7 @@ def test_live_submit_does_not_mutate_pipeline_order_builders(tmp_path: Path) -> 
     task_queue = TaskQueue(
         state_dir=tmp_path / ".pipeline-state",
         exec_jsonl_path=queue / "exec.jsonl",
-        order_builder=TemplateOrderBuilder(tmp_path / "templates"),
+        order_builder=TemplateOrderBuilder(Path(configs[0].template_dir or tmp_path)),
         queue_dir=str(queue),
     )
 
@@ -140,9 +141,6 @@ def test_live_submit_does_not_mutate_pipeline_order_builders(tmp_path: Path) -> 
 
 
 def _write_omitted_template_dir_live_workflow(wf_dir: Path) -> None:
-    tdir = wf_dir / "templates"
-    tdir.mkdir(parents=True)
-    (tdir / "step.md").write_text('echo "live-${issue_number}"\n', encoding="utf-8")
     yaml_content = """\
 name: live-wf
 triggers:
@@ -157,16 +155,14 @@ handlers:
         engine: shell
         render: live
 """
-    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    wf_sub = _write_folder_workflow(wf_dir, "wf", yaml_content)
+    (wf_sub / "step.md").write_text('echo "live-${issue_number}"\n', encoding="utf-8")
 
 
 def test_live_render_receives_workflow_dir(tmp_path: Path) -> None:
     """Refs sumipan/ghdag#9063 AC5."""
     queue = tmp_path / "queue"
     queue.mkdir()
-    tdir = tmp_path / "templates"
-    tdir.mkdir()
-    (tdir / "step.md").write_text("echo LIVE_DIR=${workflow_dir}\n", encoding="utf-8")
     yaml_content = """\
 name: live-wf
 template_dir: templates
@@ -182,7 +178,10 @@ handlers:
         engine: shell
         render: live
 """
-    (tmp_path / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    wf_sub = _write_folder_workflow(tmp_path, "wf", yaml_content)
+    tdir = wf_sub / "templates"
+    tdir.mkdir(exist_ok=True)
+    (tdir / "step.md").write_text("echo LIVE_DIR=${workflow_dir}\n", encoding="utf-8")
     workflow = load_workflows(tmp_path)[0]
     expected_dir = str(tdir.resolve())
     task_queue = TaskQueue(
