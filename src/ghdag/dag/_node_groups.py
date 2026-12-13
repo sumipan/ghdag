@@ -17,6 +17,17 @@ logger = logging.getLogger(__name__)
 NODE_GROUP_TTL_SEC = 30 * 24 * 3600
 
 
+def uses_node_group(task: Task) -> bool:
+    group = task.annotations.get("node_group")
+    label = task.annotations.get("node_label")
+    return (
+        isinstance(group, str)
+        and bool(group)
+        and isinstance(label, str)
+        and bool(label)
+    )
+
+
 @dataclass(frozen=True)
 class GroupBinding:
     node: str
@@ -30,6 +41,7 @@ class NodeGroups:
         self._path = path
         self._now_fn = now_fn
         self._groups: dict[str, GroupBinding] = {}
+        self._startable_groups: set[str] = set()
         self._load()
 
     def lookup(self, group: str) -> GroupBinding | None:
@@ -82,9 +94,7 @@ class NodeGroups:
             members = [
                 uid
                 for uid, task in tasks.items()
-                if task.annotations.get("node_group") == name
-                and isinstance(task.annotations.get("node_label"), str)
-                and task.annotations.get("node_label")
+                if uses_node_group(task) and task.annotations.get("node_group") == name
             ]
             if not members:
                 continue
@@ -106,6 +116,33 @@ class NodeGroups:
         counts: dict[str, dict[str, int]] = {}
         for binding in self._groups.values():
             if not binding.holding:
+                continue
+            node_counts = counts.setdefault(binding.node, {})
+            node_counts[binding.label] = node_counts.get(binding.label, 0) + 1
+        return counts
+
+    def update_startable(
+        self,
+        tasks: Mapping[str, Task],
+        done: Collection[str],
+    ) -> None:
+        done_set = set(done)
+        startable: set[str] = set()
+        for _uid, task in tasks.items():
+            if not uses_node_group(task):
+                continue
+            group = task.annotations["node_group"]
+            if _uid in done_set:
+                continue
+            if all(dep in done_set for dep in task.depends):
+                startable.add(group)
+        self._startable_groups = startable
+
+    def waiting_slots(self) -> dict[str, dict[str, int]]:
+        counts: dict[str, dict[str, int]] = {}
+        for name in self._startable_groups:
+            binding = self._groups.get(name)
+            if binding is None or binding.holding:
                 continue
             node_counts = counts.setdefault(binding.node, {})
             node_counts[binding.label] = node_counts.get(binding.label, 0) + 1

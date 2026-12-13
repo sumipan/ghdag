@@ -18,9 +18,9 @@ from typing import Literal
 
 from ghdag.core.exceptions import GhdagError
 
-from ._node_groups import NodeGroups
+from ._node_groups import NodeGroups, uses_node_group
 from ._node_state import NodeState, audit_nodes_reload_failed
-from ._nodes import NodesFile
+from ._nodes import NodesFile, add_counts
 from ._process_host import NodeInputError, SshProcessHost, plan_node_inputs
 from ._util import _extract_tee_target
 from .launch_gates import LaunchPlan
@@ -37,17 +37,6 @@ class NodePrep:
     host: SshProcessHost | None
     message: str | None = None
     group_was_new: bool = False
-
-
-def _task_uses_node_group(task: Task) -> bool:
-    group = task.annotations.get("node_group")
-    label = task.annotations.get("node_label")
-    return (
-        isinstance(group, str)
-        and bool(group)
-        and isinstance(label, str)
-        and bool(label)
-    )
 
 
 class NodeLaunch:
@@ -97,23 +86,24 @@ class NodeLaunch:
     ) -> dict[str, dict[str, int]]:
         counts: dict[str, dict[str, int]] = {}
         for node, task in placed:
-            if not node or _task_uses_node_group(task):
+            if not node or uses_node_group(task):
                 continue
             label = task.annotations.get("node_label")
             if not isinstance(label, str) or not label:
                 continue
             node_counts = counts.setdefault(node, {})
             node_counts[label] = node_counts.get(label, 0) + 1
-        for node_name, labels in self._node_groups.held_slots().items():
-            node_counts = counts.setdefault(node_name, {})
-            for label, occupied in labels.items():
-                node_counts[label] = node_counts.get(label, 0) + occupied
-        return counts
+        return add_counts(counts, self._node_groups.held_slots())
 
     def release_finished(
         self, tasks: Mapping[str, Task], done: Collection[str],
     ) -> list[str]:
         return self._node_groups.release_finished(tasks, done)
+
+    def update_startable(
+        self, tasks: Mapping[str, Task], done: Collection[str],
+    ) -> None:
+        self._node_groups.update_startable(tasks, done)
 
     def prepare(
         self,
