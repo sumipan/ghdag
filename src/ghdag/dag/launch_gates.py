@@ -18,7 +18,7 @@ from ghdag.core.exceptions import GhdagError
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._node_state import NodeState
-from ghdag.dag._nodes import NodeSpec, pick_node
+from ghdag.dag._nodes import NodeSpec, add_counts, pick_node
 from ghdag.dag._process_host import _STDIN_REDIR_RE
 from ghdag.dag.engine_quarantine import EngineQuarantine
 from ghdag.dag.models import Task
@@ -358,7 +358,10 @@ class NodeGate:
         pool = candidates if candidates is not None else self._nodes
         exc = excluded or {}
         nodes = [n for n in pool if n.name not in exc]
-        pick = pick_node(nodes, node_label, plan.busy_counts)
+        busy = plan.busy_counts
+        if candidates is None:
+            busy = add_counts(busy, self._node_groups.waiting_slots())
+        pick = pick_node(nodes, node_label, busy)
         if pick == "wait":
             reason = "Task [%s] launch deferred: no free node for label %s" % (
                 uuid,

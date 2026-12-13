@@ -110,3 +110,34 @@ def test_discard_removes_binding(tmp_path: Path) -> None:
     groups.discard("g")
     assert groups.lookup("g") is None
     assert groups.held_slots() == {}
+
+
+def test_waiting_slots_counts_released_group_with_startable_work(tmp_path: Path) -> None:
+    """Refs #9874 AC5."""
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, now_fn=lambda: 1.0)
+    groups.acquire("g", "n1", "impl")
+    groups.release_finished(
+        {"prev": _task("prev", group="g", label="impl")},
+        {"prev"},
+    )
+    assert groups.lookup("g") is not None
+    assert groups.lookup("g").holding is False
+
+    tasks = {
+        "retry": _task("retry", group="g", label="impl"),
+        "blocked": Task(
+            uuid="blocked",
+            command="echo",
+            depends=["missing"],
+            annotations={"node_group": "blocked-g", "node_label": "impl"},
+        ),
+        "hold": _task("hold", group="hold", label="impl"),
+    }
+    groups.acquire("hold", "n2", "impl")
+    groups.update_startable(tasks, set())
+    assert groups.waiting_slots() == {"n1": {"impl": 1}}
+
+    groups.acquire("g", "n1", "impl")
+    groups.update_startable(tasks, set())
+    assert groups.waiting_slots() == {}

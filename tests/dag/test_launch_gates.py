@@ -489,3 +489,57 @@ def test_bound_node_group_waits_while_node_drained_then_launches(
     verdict2 = gate.check("t1", task, plan)
     assert verdict2.outcome == "pass"
     assert plan.node == "build-1"
+
+
+def test_waiting_groups_block_new_pick_but_not_each_other(tmp_path: Path) -> None:
+    """Refs #9874 AC6."""
+    nodes = [
+        NodeSpec(
+            "n1",
+            ("impl",),
+            "h1",
+            "/w",
+            (("impl", 1),),
+            max_parallel=1,
+        ),
+    ]
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, lambda: 1.0)
+    for name in ("g1", "g2"):
+        groups.acquire(name, "n1", "impl")
+        groups.release_finished(
+            {name: Task(
+                uuid=name,
+                command="echo",
+                annotations={"node_label": "impl", "node_group": name},
+            )},
+            {name},
+        )
+    tasks = {
+        "g1-next": Task(
+            uuid="g1-next",
+            command="echo",
+            annotations={"node_label": "impl", "node_group": "g1"},
+        ),
+        "g2-next": Task(
+            uuid="g2-next",
+            command="echo",
+            annotations={"node_label": "impl", "node_group": "g2"},
+        ),
+    }
+    groups.update_startable(tasks, set())
+    gate = NodeGate(nodes, groups, _node_state(tmp_path))
+
+    new_task = Task(
+        uuid="new",
+        command="echo",
+        annotations={"node_label": "impl", "node_group": "new-g"},
+    )
+    new_plan = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
+    assert gate.check("new", new_task, new_plan).outcome == "wait"
+
+    for uid, group in (("g1-next", "g1"), ("g2-next", "g2")):
+        task = tasks[uid]
+        plan = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
+        assert gate.check(uid, task, plan).outcome == "pass"
+        assert plan.node == "n1"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -136,3 +137,62 @@ def test_failed_group_releases_slot_after_dep_failed(tmp_path: Path) -> None:
     succeeded = load_succeeded_from_dir(config.exec_done_dir)
     assert "b1" in succeeded
     assert b1_r.read_text(encoding="utf-8") == "ok\n"
+
+
+_FAR_FUTURE_LAST_USED = 4102444800.0
+
+
+def _append_launch_log_cmd(log: Path, uuid: str) -> str:
+    return f"echo {uuid} >> {log}"
+
+
+def test_released_group_runs_before_later_group_in_exec_file(tmp_path: Path) -> None:
+    """Refs #9874 AC8."""
+    jobs = tmp_path / "jobs"
+    jobs.mkdir(parents=True)
+    order_log = jobs / "launch-order.txt"
+    ng_path = jobs / "node-groups.json"
+    ng_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "groups": {
+                    "A": {
+                        "node": "controller",
+                        "label": "impl",
+                        "holding": False,
+                        "last_used": _FAR_FUTURE_LAST_USED,
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = _make_jsonl_config(
+        tmp_path,
+        [
+            {
+                "uuid": "a-retry",
+                "command": _append_launch_log_cmd(order_log, "a-retry"),
+                "depends": [],
+                "annotations": {"node_label": "impl", "node_group": "A"},
+            },
+            {
+                "uuid": "b-new",
+                "command": _append_launch_log_cmd(order_log, "b-new"),
+                "depends": [],
+                "annotations": {"node_label": "impl", "node_group": "B"},
+            },
+        ],
+        nodes_path=str(_local_impl_nodes(tmp_path)),
+        cwd=str(tmp_path),
+    )
+    hooks = MagicMock()
+    hooks.check_rejected.return_value = False
+    engine = DagEngine(config, hooks=hooks)
+    _run_engine_with_timeout(engine, timeout=10.0)
+
+    assert is_done(config.exec_done_dir, "a-retry")
+    assert is_done(config.exec_done_dir, "b-new")
+    lines = order_log.read_text(encoding="utf-8").splitlines()
+    assert lines.index("a-retry") < lines.index("b-new")

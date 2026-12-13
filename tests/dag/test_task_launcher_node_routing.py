@@ -39,6 +39,25 @@ def _two_impl_nodes_yaml(tmp_path: Path) -> Path:
     return path
 
 
+def _two_impl_capacity_two_yaml(tmp_path: Path) -> Path:
+    path = tmp_path / "nodes-two-impl-cap2.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: build-1\n"
+        "    labels: {impl: 2}\n"
+        "    ssh: build-1\n"
+        "    workdir: /srv/ghdag\n"
+        "    max_parallel: 2\n"
+        "  - name: build-2\n"
+        "    labels: {impl: 2}\n"
+        "    ssh: build-2\n"
+        "    workdir: /srv/ghdag\n"
+        "    max_parallel: 2\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def _nodes_yaml(tmp_path: Path, *, max_parallel: int = 1) -> Path:
     path = tmp_path / "nodes.yml"
     path.write_text(
@@ -813,3 +832,36 @@ exit 0
     assert not is_done(tmp_path / "jobs" / "done", "grouped")
     assert launcher._node_groups.lookup("G") is None
     assert task.command == "echo hi"
+
+
+@patch("ghdag.dag._process_host.subprocess.Popen")
+def test_new_groups_spread_across_nodes_by_load(
+    mock_popen: MagicMock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9874 AC7."""
+    proc = MagicMock()
+    proc.pid = 40
+    proc.stderr = io.BytesIO()
+    proc.stdout = io.BytesIO()
+    mock_popen.return_value = proc
+    _install_fake_ssh(tmp_path, monkeypatch)
+    launcher = _make_launcher(
+        tmp_path, nodes_path=_two_impl_capacity_two_yaml(tmp_path),
+    )
+    bound_nodes: list[str] = []
+    for idx in range(3):
+        group = f"g{idx}"
+        uid = f"t{idx}"
+        task = Task(
+            uuid=uid,
+            command="echo hi",
+            annotations={"node_label": "impl", "node_group": group},
+        )
+        assert launcher.launch(uid, task) is True
+        running = json.loads(
+            (tmp_path / "jobs" / "running" / f"{uid}.json").read_text(encoding="utf-8")
+        )
+        bound_nodes.append(running["node"])
+    assert bound_nodes == ["build-1", "build-2", "build-1"]
