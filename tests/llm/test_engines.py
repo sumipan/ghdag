@@ -153,11 +153,11 @@ class TestCallPromptViaStdin:
 
 class TestCallResumeSessionId:
     def test_call_with_resume_unsupported_engine_raises(self):
-        """gemini + resume_session_id raises NotImplementedError."""
+        """shell + resume_session_id raises NotImplementedError."""
         with pytest.raises(NotImplementedError, match="resume"):
             call("hello",
                 permission=Permission(),
-                resume_session_id="sess-1", route=[("gemini", None)])
+                resume_session_id="sess-1", route=[("shell", "bash")])
 
     @patch("ghdag.llm.engines.get_output_adapter")
     @patch("ghdag.llm.engines.subprocess.run")
@@ -339,10 +339,6 @@ class TestSandboxCapability:
 
 
 class TestWebSearchCapability:
-
-    def test_gemini_web_search_raises_before_subprocess(self):
-        with pytest.raises(NotImplementedError, match="web_search"):
-            call("hello", permission=Permission(web_search=True), route=[("gemini", None)])
 
     def test_shell_web_search_raises_before_subprocess(self):
         with pytest.raises(NotImplementedError, match="web_search"):

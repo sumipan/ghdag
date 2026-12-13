@@ -116,10 +116,6 @@ class TestBuildLlmCmdPromptViaStdin:
         cmd = build_llm_cmd("cursor", "composer-2", "hello")
         assert cmd == ["cursor-agent", "--model", "composer-2", "-p"]
 
-    def test_gemini_argv(self) -> None:
-        cmd = build_llm_cmd("gemini", "gemini-2.5-flash", "hello")
-        assert cmd == ["gemini", "--model", "gemini-2.5-flash", "-p"]
-
     def test_unknown_engine_keeps_prompt_in_argv(self) -> None:
         cmd = build_llm_cmd("some-cli", "m1", "hello")
         assert cmd == ["some-cli", "--model", "m1", "-p", "hello"]
@@ -220,10 +216,9 @@ class TestRenderExecCommandContainer:
         with pytest.raises(ValueError, match="container"):
             build_llm_cmd(engine, "m", "prompt", permission=_CONTAINER)
 
-    @pytest.mark.parametrize("engine", ["gemini", "shell"])
-    def test_gemini_shell_reject_container(self, engine: str) -> None:
+    def test_shell_reject_container(self) -> None:
         with pytest.raises(NotImplementedError, match="sandbox"):
-            _validate_permission_for_engine(engine, _CONTAINER)
+            _validate_permission_for_engine("shell", _CONTAINER)
 
 
 class TestInjectResume:
@@ -240,9 +235,8 @@ class TestInjectResume:
         )
         assert inject_resume(spec, cmd, "S") == cmd
 
-    @pytest.mark.parametrize("engine", ["gemini", "shell"])
-    def test_inject_resume_unsupported_engine_is_unchanged(self, engine: str) -> None:
-        spec = ENGINE_SPECS[engine]
+    def test_inject_resume_unsupported_engine_is_unchanged(self) -> None:
+        spec = ENGINE_SPECS["shell"]
         cmd = render_exec_command(spec, order_path="jobs/x.md", model="M")
         assert inject_resume(spec, cmd, "S") == cmd
 

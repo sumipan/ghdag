@@ -19,12 +19,12 @@ class TestLoadEngineModelsNormal:
         """Path specified via environment variable"""
         config = tmp_path / "custom.yml"
         config.write_text(
-            "engines:\n  gemini:\n    - 2.5-pro\n    - 2.5-flash\n",
+            "engines:\n  cursor:\n    - composer-2\n    - composer-2-fast\n",
             encoding="utf-8",
         )
         monkeypatch.setenv("GHDAG_LLM_MODELS", str(config))
         result = load_engine_models()
-        assert result == {"gemini": ["2.5-pro", "2.5-flash"]}
+        assert result == {"cursor": ["composer-2", "composer-2-fast"]}
 
     def test_cwd_file_takes_precedence_over_fallback(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

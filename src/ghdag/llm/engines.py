@@ -100,10 +100,11 @@ _ENGINE_MODELS: dict[str, list[str]] | None = None
 
 
 def get_engine_models() -> dict[str, list[str]]:
-    """Return the ENGINE_MODELS equivalent (runs load_engine_models on first call and caches it)."""
+    """Return registered engines' models (loads YAML on first call, keeps ENGINE_SPECS keys only)."""
     global _ENGINE_MODELS
     if _ENGINE_MODELS is None:
-        _ENGINE_MODELS = load_engine_models()
+        loaded = load_engine_models()
+        _ENGINE_MODELS = {k: v for k, v in loaded.items() if k in ENGINE_SPECS}
     return _ENGINE_MODELS
 
 
@@ -142,7 +143,7 @@ def validate_engine_model(
     """Validate the engine/model combination and return the resolved model ID.
 
     Args:
-        engine: engine name ("claude", "gemini", etc.)
+        engine: engine name ("claude", "cursor", etc.)
         model: model ID (None means the default)
         models: optional allowlist override; when omitted, uses ``get_engine_models()``
     Returns:
@@ -637,7 +638,7 @@ def _call_once(
     resolved_model = validate_engine_model(engine, model)
     resolved_isolation = _resolve_isolation(isolation)
 
-    # STDIN engines (claude / cursor / gemini / codex) receive the prompt via stdin
+    # STDIN engines (claude / cursor / codex) receive the prompt via stdin
     # (on argv it would exceed Linux MAX_ARG_STRLEN and fail with E2BIG).
     spec = ENGINE_SPECS.get(engine)
     effective_stdin = _engine_stdin(spec, prompt, stdin_text)

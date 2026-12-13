@@ -47,7 +47,7 @@ class StepConfig:
     template: str           # order template file name (without extension)
     model: str | None = None  # execution model (required except shell)
     id: str | None = None   # step ID (referenced by depends)
-    engine: str = "claude"  # LLM engine name ("claude", "gemini", "cursor", etc.)
+    engine: str = "claude"  # LLM engine name ("claude", "cursor", "codex", etc.)
     route: list[tuple[str, str | None]] | None = None  # engine/model candidates (YAML route:)
     depends: list[str] = field(default_factory=list)  # list of dependency step IDs
     resume_from: str | None = None  # ID of the parent step whose session is continued

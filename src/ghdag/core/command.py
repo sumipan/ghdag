@@ -349,7 +349,7 @@ def render_exec_command(
         if effective_extra_args:
             parts.extend(effective_extra_args)
     else:
-        # claude / gemini / codex: prompt → model → resume → extra_args → danger/perm
+        # claude / cursor / codex: prompt → model → resume → extra_args → danger/perm
         _append_prompt_flag()
         _append_model()
         if resume_flags:
@@ -507,7 +507,7 @@ class EngineAdapter(Protocol):
 
     @property
     def name(self) -> str:
-        """Engine name ("claude", "gemini")."""
+        """Engine name ("claude", "cursor")."""
         ...
 
     def build_exec_record(
