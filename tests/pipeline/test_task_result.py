@@ -126,20 +126,53 @@ class TestReadResultStderr:
 
 
 class TestReadResultInvalidReply:
-    def test_invalid_reply_block_yields_full_body_without_exception(
+    def test_invalid_reply_block_strips_fence_from_body(
         self, job_dirs: tuple[Path, Path]
     ) -> None:
-        """Issue #9704 AC11."""
+        """Issue #9796 AC1."""
         exec_done_dir, jobs_dir = job_dirs
         marker = f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
         _write_done(exec_done_dir, UUID, marker)
-        raw = "summary\n```ghdag\nstatus: nope\n```\n"
-        _write_result(jobs_dir, raw)
+        _write_result(
+            jobs_dir,
+            "summary\n\n```ghdag\nstatus: [broken\n```\n",
+        )
         result = read_result(exec_done_dir, jobs_dir, UUID)
         assert result is not None
         assert result.outcome == "other"
         assert result.reply is None
-        assert result.body == raw.strip()
+        assert result.body == "summary"
+        assert result.output_tail == "summary"
+
+    def test_unclosed_reply_fence_leaves_full_body(
+        self, job_dirs: tuple[Path, Path]
+    ) -> None:
+        """Issue #9796 AC3."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "0")
+        _write_result(jobs_dir, "summary\n```ghdag\nstatus: ok\n")
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.body == "summary\n```ghdag\nstatus: ok"
+        assert result.reply is None
+
+    def test_invalid_reply_only_uses_stderr_for_output_tail(
+        self, job_dirs: tuple[Path, Path]
+    ) -> None:
+        """Issue #9796 AC4."""
+        exec_done_dir, jobs_dir = job_dirs
+        marker = f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}"
+        _write_done(exec_done_dir, UUID, marker)
+        _write_result(jobs_dir, "```ghdag\nstatus: nope\n```\n")
+        stderr_dir = _stderr_dir(exec_done_dir)
+        (stderr_dir / "20260101000000-r1.log").write_text(
+            "stderr-line\n", encoding="utf-8"
+        )
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.body == ""
+        assert result.reply is None
+        assert result.output_tail == "stderr-line"
 
 
 class TestWaitResult:

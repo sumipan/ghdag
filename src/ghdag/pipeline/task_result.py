@@ -14,7 +14,12 @@ import fnmatch
 from dataclasses import dataclass
 from pathlib import Path
 
-from ghdag.core.reply_block import ReplyBlock, ReplyBlockError, split_reply_block
+from ghdag.core.reply_block import (
+    ReplyBlock,
+    ReplyBlockError,
+    split_reply_block,
+    split_reply_fence,
+)
 from ghdag.io.done import interpret_done, read_done_content
 from ghdag.io.queue import QueueTaskStore
 from ghdag.pipeline.wait import wait_for_result
@@ -105,7 +110,8 @@ def _body_and_reply(raw: str) -> tuple[str, ReplyBlock | None]:
     try:
         remainder, reply = split_reply_block(raw)
     except ReplyBlockError:
-        return (raw.strip(), None)
+        remainder, _ = split_reply_fence(raw)
+        return (remainder.strip(), None)
     return (remainder.strip(), reply)
 
 
