@@ -16,7 +16,6 @@ from ghdag.core.vocabulary import (
     DONE_FANOUT_PARSE_FAILED,
     DONE_INTERACTIVE_PROMPT,
     DONE_PIPELINE_FAILED_PREFIX,
-    DONE_REJECTED,
     DONE_REJECTED_FINAL,
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
@@ -182,19 +181,16 @@ def _timeout_decision(task_timeout: float | None, returncode: int) -> Completion
     )
 
 
-def _rejected_decision(retry: int, max_retry: int) -> CompletionDecision:
-    is_final = retry >= max_retry
-    done = DONE_REJECTED_FINAL if is_final else DONE_REJECTED
+def _rejected_decision() -> CompletionDecision:
     return CompletionDecision(
-        done=done,
+        done=DONE_REJECTED_FINAL,
         metrics_status="rejected",
         failure_class=FailureClass.REJECTED,
         hook=HookDecision(
             kind=HookKind.REJECTED,
-            is_final=is_final,
+            is_final=True,
         ),
         circuit=CircuitAction.NONE,
-        result_action=ResultActionKind.UNLINK if not is_final else ResultActionKind.KEEP,
     )
 
 
@@ -378,7 +374,7 @@ def decide_completion(
 
     if facts.returncode == 0:
         if facts.rejected:
-            return _rejected_decision(facts.retry, max_retry)
+            return _rejected_decision()
         status = facts.pipeline_status
         if status == PIPELINE_WAIT_QUOTA and facts.wait_quota is not None:
             return _wait_quota_decision(facts.wait_quota)
