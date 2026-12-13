@@ -258,6 +258,67 @@ def build_wrapper_script() -> str:
     )
 
 
+_GUI_LAUNCHER_SCRIPT = r"""[ "$(launchctl managername 2>/dev/null)" = Aqua ] && exec /bin/bash -c "$3"
+umask 077
+cd -- "$1" || exit 125
+base="$PWD/.ghdag/gui"; pgid_file="$PWD/.ghdag/$2.pgid"; id="$2-$$"; dir="$base/$id"
+domain="gui/$(id -u)"; prefix="ghdag.task."
+mkdir -p "$base" || exit 125
+find "$base" -mindepth 1 -maxdepth 1 -type d -mmin +1440 | while IFS= read -r old; do
+  launchctl print "$domain/$prefix${old##*/}" >/dev/null 2>&1 || rm -rf "$old"
+done
+mkdir "$dir" || exit 125
+cleanup() { launchctl bootout "$domain/$prefix$id" >/dev/null 2>&1; rm -rf "$dir"; }
+stop() {
+  pgid=$(cat "$pgid_file" 2>/dev/null) && kill -TERM -- "-$pgid" 2>/dev/null
+  cleanup; exit 143
+}
+trap stop TERM INT HUP
+cat > "$dir/in"; : > "$dir/out"; : > "$dir/err"
+printf '%s\n' "$3" > "$dir/cmd.sh"
+cat > "$dir/run.sh" <<'RUN'
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+cd "$HOME" || exit 125
+/bin/bash "$1/cmd.sh"
+echo $? > "$1/rc.tmp"; mv "$1/rc.tmp" "$1/rc"
+RUN
+cat > "$dir/job.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Label</key><string>$prefix$id</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>$dir/run.sh</string><string>$dir</string></array>
+<key>StandardInPath</key><string>$dir/in</string>
+<key>StandardOutPath</key><string>$dir/out</string>
+<key>StandardErrorPath</key><string>$dir/err</string>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+PLIST
+if ! launchctl bootstrap "$domain" "$dir/job.plist"; then
+  echo "ghdag-gui: cannot start a job in the GUI session (is the user logged in?)" >&2
+  rm -rf "$dir"; exit 96
+fi
+out=0; err=0
+pump() {
+  size=$(($(wc -c < "$dir/out")))
+  [ "$size" -gt "$out" ] && tail -c +$((out+1)) "$dir/out" | head -c $((size-out)) && out=$size
+  size=$(($(wc -c < "$dir/err")))
+  [ "$size" -gt "$err" ] && tail -c +$((err+1)) "$dir/err" | head -c $((size-err)) >&2 && err=$size
+}
+ticks=0
+while [ ! -f "$dir/rc" ]; do
+  if [ $((ticks % 5)) -eq 0 ]; then
+    parent=$(ps -o ppid= -p $$ | tr -d ' ')
+    [ -n "$parent" ] && [ "$parent" != "$PPID" ] && stop
+    if ! launchctl print "$domain/$prefix$id" >/dev/null 2>&1 && [ ! -f "$dir/rc" ]; then
+      pump; echo "ghdag-gui: job ended without an exit code" >&2; cleanup; exit 95
+    fi
+  fi
+  pump; sleep 0.2; ticks=$((ticks+1))
+done
+pump; rc=$(cat "$dir/rc"); cleanup; exit "$rc"
+"""
+
+
 def build_ssh_argv(
     node: NodeSpec,
     uuid: str,
@@ -277,6 +338,18 @@ def build_ssh_argv(
         shlex.quote(command),
     ]
     remote = " ".join(remote_parts)
+    if node.session == "gui":
+        remote = shlex.join(
+            [
+                "/bin/bash",
+                "-c",
+                _GUI_LAUNCHER_SCRIPT,
+                "ghdag-gui",
+                node.workdir,
+                uuid,
+                remote,
+            ]
+        )
     return [*_SSH_ARGV, node.ssh, remote]
 
 

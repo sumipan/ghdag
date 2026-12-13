@@ -7,6 +7,7 @@ import shlex
 import signal
 import stat
 import subprocess
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -419,3 +420,355 @@ def test_split_wrapper_marker() -> None:
     started2, cleaned2 = split_wrapper_marker(no_marker)
     assert started2 is False
     assert cleaned2 == no_marker
+
+
+_FAKE_LAUNCHCTL = textwrap.dedent(
+    """\
+    #!/usr/bin/env python3
+    from __future__ import annotations
+
+    import os
+    import plistlib
+    import signal
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    STATE_PATH = Path(os.environ["GHDAG_FAKE_LAUNCHCTL_STATE"])
+
+
+    def load_state() -> dict:
+        if not STATE_PATH.is_file():
+            return {"verbs": [], "jobs": {}}
+        import json
+
+        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+
+
+    def save_state(state: dict) -> None:
+        import json
+
+        STATE_PATH.write_text(json.dumps(state), encoding="utf-8")
+
+
+    def record(verb: str) -> None:
+        state = load_state()
+        state.setdefault("verbs", []).append(verb)
+        save_state(state)
+
+
+    def main() -> int:
+        if len(sys.argv) < 2:
+            return 2
+        verb = sys.argv[1]
+        record(verb)
+        if verb == "managername":
+            if os.environ.get("GHDAG_FAKE_LAUNCHCTL_AQUA") == "1":
+                sys.stdout.write("Aqua")
+            else:
+                sys.stdout.write("Background")
+            return 0
+        if verb == "bootstrap":
+            label_domain = sys.argv[2]
+            plist_path = Path(sys.argv[3])
+            plist = plistlib.loads(plist_path.read_bytes())
+            label = plist["Label"]
+            key = f"{label_domain}/{label}"
+            args = plist["ProgramArguments"]
+            stdin_path = plist.get("StandardInPath")
+            stdout_path = plist["StandardOutPath"]
+            stderr_path = plist["StandardErrorPath"]
+            stdin_fd = open(stdin_path, "rb") if stdin_path else subprocess.DEVNULL
+            stdout_fd = open(stdout_path, "ab", buffering=0)
+            stderr_fd = open(stderr_path, "ab", buffering=0)
+            proc = subprocess.Popen(
+                args,
+                stdin=stdin_fd,
+                stdout=stdout_fd,
+                stderr=stderr_fd,
+                start_new_session=True,
+            )
+            if stdin_fd not in (subprocess.DEVNULL, None):
+                stdin_fd.close()
+            stdout_fd.close()
+            stderr_fd.close()
+            state = load_state()
+            state.setdefault("jobs", {})[key] = proc.pid
+            save_state(state)
+            return 0
+        if verb == "print":
+            target = sys.argv[2]
+            state = load_state()
+            pid = state.get("jobs", {}).get(target)
+            if pid is None:
+                return 1
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return 1
+            return 0
+        if verb == "bootout":
+            target = sys.argv[2]
+            state = load_state()
+            pid = state.get("jobs", {}).pop(target, None)
+            save_state(state)
+            if pid is not None:
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                try:
+                    os.waitpid(pid, 0)
+                except ChildProcessError:
+                    pass
+            return 0
+        return 2
+
+
+    if __name__ == "__main__":
+        raise SystemExit(main())
+    """
+)
+
+
+@pytest.fixture
+def fake_launchctl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Install a fake launchctl on PATH and return the node workdir."""
+    state_file = tmp_path / "launchctl-state.json"
+    monkeypatch.setenv("GHDAG_FAKE_LAUNCHCTL_STATE", str(state_file))
+    monkeypatch.setenv("GHDAG_GUI_TEST_WORKDIR", str(tmp_path))
+    monkeypatch.delenv("GHDAG_FAKE_LAUNCHCTL_AQUA", raising=False)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    script = bin_dir / "launchctl"
+    script.write_text(_FAKE_LAUNCHCTL, encoding="utf-8")
+    script.chmod(script.stat().st_mode | stat.S_IXUSR)
+    ps_stub = bin_dir / "ps"
+    ps_stub.write_text(
+        textwrap.dedent(
+            f"""\
+            #!/bin/sh
+            workdir={shlex.quote(str(tmp_path))}
+            if [ -f "$workdir/.ghdag/parent-gone" ]; then
+              if [ "$1" = "-o" ] && [ "$2" = "ppid=" ]; then
+                echo 99999
+                exit 0
+              fi
+            fi
+            exec /bin/ps "$@"
+            """
+        ),
+        encoding="utf-8",
+    )
+    ps_stub.chmod(ps_stub.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+    return tmp_path
+
+
+def _gui_node(workdir: Path) -> NodeSpec:
+    return NodeSpec(
+        "gui-1",
+        ("mac",),
+        "host",
+        str(workdir),
+        (("mac", 1),),
+        max_parallel=1,
+        session="gui",
+    )
+
+
+def _launchctl_verbs(tmp_path: Path) -> list[str]:
+    import json
+
+    state_path = Path(os.environ["GHDAG_FAKE_LAUNCHCTL_STATE"])
+    return json.loads(state_path.read_text(encoding="utf-8")).get("verbs", [])
+
+
+def _run_build_ssh_remote(
+    node: NodeSpec,
+    uuid: str,
+    command: str,
+    *,
+    stdin: bytes = b"",
+    previous_attempt: str | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    argv = build_ssh_argv(node, uuid, command, previous_attempt)
+    remote = argv[-1]
+    parts = shlex.split(remote)
+    bash = parts[0] if parts[0].endswith("bash") else NODE_BASH
+    if bash != parts[0]:
+        run_argv = [NODE_BASH, *parts]
+    else:
+        run_argv = parts
+    return subprocess.run(
+        run_argv,
+        input=stdin,
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_build_ssh_argv_without_session_matches_wrapper_invocation() -> None:
+    """Refs #9895 AC2."""
+    node = NodeSpec("n1", ("linux",), "build-1", "/srv/ghdag", (("linux", 1),), max_parallel=1)
+    wrapper = build_wrapper_script()
+    argv = build_ssh_argv(node, "task-uuid", "echo ok", None)
+    remote = argv[-1]
+    parts = shlex.split(remote)
+    assert parts == [
+        "bash",
+        "-c",
+        wrapper,
+        "ghdag-wrap",
+        "/srv/ghdag",
+        "task-uuid",
+        "",
+        "echo ok",
+    ]
+
+
+def test_gui_session_runs_stdout_stderr_and_exit_code(fake_launchctl: Path) -> None:
+    """Refs #9895 AC3."""
+    node = _gui_node(fake_launchctl)
+    proc = _run_build_ssh_remote(
+        node,
+        "gui-ac3",
+        "echo out; echo err >&2; exit 3",
+    )
+    assert proc.returncode == 3
+    assert proc.stdout == b"out\n"
+    started, stderr = split_wrapper_marker(proc.stderr)
+    assert started is True
+    assert stderr == b"err\n"
+    gui_root = fake_launchctl / ".ghdag" / "gui"
+    assert not gui_root.exists() or not any(gui_root.iterdir())
+
+
+def test_gui_session_forwards_stdin_exactly(fake_launchctl: Path) -> None:
+    """Refs #9895 AC4."""
+    node = _gui_node(fake_launchctl)
+    payload = 'line1\n"quoted"\n\xe9\x80\x80no-final-newline'
+    proc = _run_build_ssh_remote(
+        node,
+        "gui-ac4",
+        "cat; test -t 0",
+        stdin=payload.encode(),
+    )
+    assert proc.returncode == 1
+    assert proc.stdout == payload.encode()
+
+
+def test_gui_session_sigterm_stops_task_group_only(
+    fake_launchctl: Path,
+) -> None:
+    """Refs #9895 AC5."""
+    node = _gui_node(fake_launchctl)
+    ready = fake_launchctl / ".ghdag" / "gui-ac5-ready"
+    bystander_done = fake_launchctl / "bystander-done"
+    command = (
+        f"touch {shlex.quote(str(ready))}; "
+        "(sleep 300 & sleep 301; wait)"
+    )
+    launcher = subprocess.Popen(
+        _run_build_ssh_remote_argv_parts(node, "gui-ac5", command),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        while not ready.is_file():
+            if launcher.poll() is not None:
+                raise AssertionError(launcher.stderr.read() if launcher.stderr else b"")
+        bystander = subprocess.Popen(
+            [NODE_BASH, "-c", f"sleep 300; touch {shlex.quote(str(bystander_done))}"],
+            start_new_session=True,
+        )
+        launcher.send_signal(signal.SIGTERM)
+        rc = launcher.wait()
+        assert rc == 143
+        assert bystander.poll() is None
+        bystander.kill()
+        bystander.wait()
+        gui_root = fake_launchctl / ".ghdag" / "gui"
+        assert not gui_root.exists() or not any(gui_root.iterdir())
+    finally:
+        if launcher.poll() is None:
+            launcher.kill()
+            launcher.wait()
+
+
+def _run_build_ssh_remote_argv_parts(
+    node: NodeSpec,
+    uuid: str,
+    command: str,
+) -> list[str]:
+    remote = build_ssh_argv(node, uuid, command, None)[-1]
+    return shlex.split(remote)
+
+
+def test_gui_session_stops_when_parent_exits(fake_launchctl: Path) -> None:
+    """Refs #9895 AC6."""
+    node = _gui_node(fake_launchctl)
+    ready = fake_launchctl / ".ghdag" / "gui-ac6-ready"
+    parent_gone = fake_launchctl / ".ghdag" / "parent-gone"
+    command = (
+        f"touch {shlex.quote(str(ready))}; "
+        f"touch {shlex.quote(str(parent_gone))}; "
+        "sleep 300"
+    )
+    proc = subprocess.Popen(
+        _run_build_ssh_remote_argv_parts(node, "gui-ac6", command),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdout is not None
+    while not ready.is_file():
+        if proc.poll() is not None:
+            raise AssertionError(proc.stderr.read() if proc.stderr else b"")
+    rc = proc.wait()
+    assert rc == 143
+    pgid_path = fake_launchctl / ".ghdag" / "gui-ac6.pgid"
+    assert not pgid_path.exists()
+    gui_root = fake_launchctl / ".ghdag" / "gui"
+    assert not gui_root.exists() or not any(gui_root.iterdir())
+
+
+def test_gui_session_aqua_short_circuits_launchctl(fake_launchctl: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refs #9895 AC7."""
+    monkeypatch.setenv("GHDAG_FAKE_LAUNCHCTL_AQUA", "1")
+    node = _gui_node(fake_launchctl)
+    proc = _run_build_ssh_remote(
+        node,
+        "gui-ac7",
+        "echo out; echo err >&2; exit 3",
+    )
+    assert proc.returncode == 3
+    assert proc.stdout == b"out\n"
+    started, stderr = split_wrapper_marker(proc.stderr)
+    assert started is True
+    assert stderr == b"err\n"
+    assert _launchctl_verbs(fake_launchctl) == ["managername"]
+
+
+def test_gui_session_prunes_stale_workdirs_without_active_job(
+    fake_launchctl: Path,
+) -> None:
+    """Refs #9895 AC8."""
+    gui_root = fake_launchctl / ".ghdag" / "gui"
+    gui_root.mkdir(parents=True)
+    old_with_job = gui_root / "stale-with-job"
+    old_idle = gui_root / "stale-idle"
+    for path in (old_with_job, old_idle):
+        path.mkdir()
+    ancient = (1_000_000, 1_000_000)
+    os.utime(old_with_job, ancient)
+    os.utime(old_idle, ancient)
+    state_path = Path(os.environ["GHDAG_FAKE_LAUNCHCTL_STATE"])
+    import json
+
+    state = {"verbs": [], "jobs": {f"gui/{os.getuid()}/ghdag.task.stale-with-job": os.getpid()}}
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    node = _gui_node(fake_launchctl)
+    proc = _run_build_ssh_remote(node, "gui-ac8", "exit 0")
+    assert proc.returncode == 0
+    assert old_with_job.is_dir()
+    assert not old_idle.exists()
