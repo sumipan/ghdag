@@ -101,6 +101,17 @@ def find_reply_block(text: str) -> str | None:
     return closed.body if closed is not None else None
 
 
+def split_reply_fence(text: str) -> tuple[str, str | None]:
+    """Return the text without the last top-level ghdag fence, and the fence body."""
+    lines = text.splitlines()
+    closed, trailing_open = _last_closed_ghdag_fence(lines)
+    if closed is None or trailing_open:
+        return (text, None)
+    kept = text.splitlines(keepends=True)
+    remainder = "".join(kept[: closed.start] + kept[closed.end + 1 :])
+    return (remainder, closed.body)
+
+
 def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
     """Split the last top-level ghdag fence from surrounding prose.
 
@@ -108,13 +119,10 @@ def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
     block. When no closed fence is present, or the last ghdag fence is unclosed,
     returns ``(text, None)``. Invalid fence YAML raises :class:`ReplyBlockError`.
     """
-    lines = text.splitlines()
-    closed, trailing_open = _last_closed_ghdag_fence(lines)
-    if closed is None or trailing_open:
+    remainder, fence_body = split_reply_fence(text)
+    if fence_body is None:
         return (text, None)
     block = parse_reply_block(text)
-    kept = text.splitlines(keepends=True)
-    remainder = "".join(kept[: closed.start] + kept[closed.end + 1 :])
     return (remainder, block)
 
 
