@@ -23,11 +23,11 @@ handlers:
 
 
 def _write_workflow(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "wf.yml"
+    wf_dir = tmp_path / "wf"
+    wf_dir.mkdir(exist_ok=True)
+    path = wf_dir / "workflow.yml"
     path.write_text(text, encoding="utf-8")
-    templates = tmp_path / "templates"
-    templates.mkdir(exist_ok=True)
-    (templates / "build.md").write_text("# build\n", encoding="utf-8")
+    (wf_dir / "build.md").write_text("# build\n", encoding="utf-8")
     return path
 
 

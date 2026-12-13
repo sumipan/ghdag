@@ -56,11 +56,11 @@ def test_validate_depends_allows_transitive_ancestor_resume_from():
 
 
 def test_loader_rejects_engine_mismatch_resume_from(tmp_path):
-    wf = tmp_path / "w.yml"
-    (tmp_path / "templates").mkdir()
-    (tmp_path / "templates" / "a.md").write_text("a", encoding="utf-8")
-    (tmp_path / "templates" / "b.md").write_text("b", encoding="utf-8")
-    wf.write_text(
+    wf_dir = tmp_path / "w"
+    wf_dir.mkdir()
+    (wf_dir / "a.md").write_text("a", encoding="utf-8")
+    (wf_dir / "b.md").write_text("b", encoding="utf-8")
+    (wf_dir / "workflow.yml").write_text(
         """
 name: test
 triggers:
@@ -87,11 +87,11 @@ handlers:
 
 
 def test_loader_rejects_non_string_resume_from(tmp_path):
-    wf = tmp_path / "w.yml"
-    (tmp_path / "templates").mkdir()
-    (tmp_path / "templates" / "a.md").write_text("a", encoding="utf-8")
-    (tmp_path / "templates" / "b.md").write_text("b", encoding="utf-8")
-    wf.write_text(
+    wf_dir = tmp_path / "w"
+    wf_dir.mkdir()
+    (wf_dir / "a.md").write_text("a", encoding="utf-8")
+    (wf_dir / "b.md").write_text("b", encoding="utf-8")
+    (wf_dir / "workflow.yml").write_text(
         """
 name: test
 triggers:
