@@ -20,6 +20,18 @@ logger = logging.getLogger(__name__)
 
 WRAPPER_STARTED_MARKER = b"ghdag-wrap: started\n"
 
+_SSH_ARGV: list[str] = [
+    "ssh",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ConnectTimeout=5",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=4",
+]
+
 
 @dataclass(frozen=True)
 class NodeInputs:
@@ -158,7 +170,7 @@ def build_push_argv(node: NodeSpec) -> list[str]:
         shlex.quote(node.workdir),
     ]
     remote = " ".join(remote_parts)
-    return ["ssh", "-o", "BatchMode=yes", node.ssh, remote]
+    return [*_SSH_ARGV, node.ssh, remote]
 
 
 def build_release_argv(node: NodeSpec, rels: Sequence[str]) -> list[str]:
@@ -167,15 +179,7 @@ def build_release_argv(node: NodeSpec, rels: Sequence[str]) -> list[str]:
         return []
     quoted = " ".join(shlex.quote(rel) for rel in rels)
     remote = f"cd -- {shlex.quote(node.workdir)} && rm -f -- {quoted}"
-    return [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=5",
-        node.ssh,
-        remote,
-    ]
+    return [*_SSH_ARGV, node.ssh, remote]
 
 
 def _encode_push_payload(files: Sequence[tuple[Path, str]]) -> bytes:
@@ -242,7 +246,7 @@ def build_ssh_argv(
         shlex.quote(command),
     ]
     remote = " ".join(remote_parts)
-    return ["ssh", "-o", "BatchMode=yes", node.ssh, remote]
+    return [*_SSH_ARGV, node.ssh, remote]
 
 
 def build_remote_signal_argv(
@@ -258,15 +262,7 @@ def build_remote_signal_argv(
         'pgid=$(cat "$f" 2>/dev/null) || exit 1; '
         f"kill -{sig_name} -- -\"$pgid\""
     )
-    return [
-        "ssh",
-        "-o",
-        "BatchMode=yes",
-        "-o",
-        "ConnectTimeout=5",
-        node.ssh,
-        remote,
-    ]
+    return [*_SSH_ARGV, node.ssh, remote]
 
 
 class LocalProcessHost:
@@ -282,6 +278,7 @@ class LocalProcessHost:
     ) -> subprocess.Popen[bytes]:
         return subprocess.Popen(
             ["bash", "-o", "pipefail", "-c", command],
+            stdin=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             cwd=cwd,
             env=env,
