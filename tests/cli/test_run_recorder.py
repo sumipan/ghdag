@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ghdag.core.vocabulary import DONE_REJECTED, DONE_SUCCESS
+from ghdag.core.vocabulary import DONE_REJECTED_FINAL, DONE_SUCCESS
 from ghdag.dag.engine import DagEngine
 
 
@@ -170,7 +170,7 @@ def test_run_recorder_writes_audit_and_metrics(
 
     assert (done / "task-ok").read_text(encoding="utf-8").strip() == DONE_SUCCESS
     assert (done / "task-fail").read_text(encoding="utf-8").strip() == "1"
-    assert (done / "task-rej").read_text(encoding="utf-8").strip() == DONE_REJECTED
+    assert (done / "task-rej").read_text(encoding="utf-8").strip() == DONE_REJECTED_FINAL
 
     by_type: dict[str, int] = {}
     for record in _audit_records(audit_path):
@@ -198,6 +198,6 @@ def test_run_recorder_zero_preserves_custom_hook_outputs(
 
     assert (done / "task-ok").read_text(encoding="utf-8").strip() == DONE_SUCCESS
     assert (done / "task-fail").read_text(encoding="utf-8").strip() == "1"
-    assert (done / "task-rej").read_text(encoding="utf-8").strip() == DONE_REJECTED
+    assert (done / "task-rej").read_text(encoding="utf-8").strip() == DONE_REJECTED_FINAL
     assert _exit_audit_count(audit_path) == 0
     assert not metrics_path.exists()

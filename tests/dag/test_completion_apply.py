@@ -17,7 +17,7 @@ from ghdag.core.vocabulary import (
     DONE_EMPTY_RESULT,
     DONE_ENGINE_ENV_ERROR,
     DONE_ENGINE_ERROR,
-    DONE_REJECTED,
+    DONE_REJECTED_FINAL,
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -177,7 +177,7 @@ class _FailureMatrixHooks(MemoryHooks):
 
 
 @pytest.mark.parametrize(
-    ("facts", "max_retry", "task_timeout", "expect_done", "expect_hook", "unlink_result"),
+    ("facts", "max_retry", "task_timeout", "expect_done", "expect_hook"),
     [
         (
             _base_facts(
@@ -192,7 +192,6 @@ class _FailureMatrixHooks(MemoryHooks):
             60.0,
             DONE_ENGINE_ERROR,
             HookKind.FAILURE,
-            False,
         ),
         (
             _base_facts(timed_out=True, returncode=-9),
@@ -200,7 +199,6 @@ class _FailureMatrixHooks(MemoryHooks):
             30.0,
             DONE_TIMEOUT,
             HookKind.FAILURE,
-            False,
         ),
         (
             _base_facts(cancelled=True, returncode=-15),
@@ -208,15 +206,13 @@ class _FailureMatrixHooks(MemoryHooks):
             60.0,
             DONE_CANCELLED,
             HookKind.CANCELLED,
-            False,
         ),
         (
             _base_facts(rejected=True, retry=0),
             2,
             60.0,
-            DONE_REJECTED,
+            DONE_REJECTED_FINAL,
             HookKind.REJECTED,
-            True,
         ),
         (
             _base_facts(result_empty=True),
@@ -224,7 +220,6 @@ class _FailureMatrixHooks(MemoryHooks):
             60.0,
             DONE_EMPTY_RESULT,
             HookKind.EMPTY_RESULT,
-            False,
         ),
         (
             _base_facts(
@@ -235,7 +230,6 @@ class _FailureMatrixHooks(MemoryHooks):
             60.0,
             f"PIPELINE_FAILED:{PIPELINE_REPLY_BLOCK_FAILED}",
             HookKind.FAILURE,
-            False,
         ),
         (
             _base_facts(
@@ -247,7 +241,6 @@ class _FailureMatrixHooks(MemoryHooks):
             60.0,
             DONE_ENGINE_ENV_ERROR,
             HookKind.FAILURE,
-            False,
         ),
     ],
 )
@@ -258,7 +251,6 @@ def test_apply_completion_failure_matrix(
     task_timeout: float,
     expect_done: str | int,
     expect_hook: HookKind,
-    unlink_result: bool,
 ) -> None:
     """Refs #8985 AC2."""
     hooks = _FailureMatrixHooks()
@@ -285,7 +277,7 @@ def test_apply_completion_failure_matrix(
     assert (tmp_path / "jobs" / "done" / "u-fail").read_text(encoding="utf-8") == str(
         expect_done
     )
-    assert result.exists() is not unlink_result
+    assert result.exists()
     if expect_hook == HookKind.FAILURE:
         assert len(hooks.failures) == 1
         _uuid, _task, _rc, _msg, metrics = hooks.failures[0]
