@@ -22,6 +22,19 @@ def _task(
     return Task(uuid=uuid, command="echo", annotations=annotations)
 
 
+def test_release_group_without_loaded_tasks(tmp_path: Path) -> None:
+    """Refs #9929 AC1."""
+    path = tmp_path / "node-groups.json"
+    groups = NodeGroups(path, now_fn=lambda: 1.0)
+    groups.acquire("g", "n1", "impl")
+    assert groups.release_finished({}, set()) == ["g"]
+    assert groups.held_slots() == {}
+    binding = groups.lookup("g")
+    assert binding is not None
+    assert binding.node == "n1"
+    assert binding.holding is False
+
+
 def test_acquire_binds_group_to_first_node(tmp_path: Path) -> None:
     """AC1."""
     path = tmp_path / "node-groups.json"
@@ -96,8 +109,11 @@ def test_released_binding_expires_after_ttl(tmp_path: Path) -> None:
     groups.acquire("h", "n2", "impl")
     holding_groups = NodeGroups(path, now_fn=lambda: t)
     holding_groups.acquire("h", "n2", "impl")
+    still_holding_tasks = {
+        "x": _task("x", group="h", label="impl"),
+    }
     t += NODE_GROUP_TTL_SEC + 1
-    holding_groups.release_finished({}, set())
+    holding_groups.release_finished(still_holding_tasks, set())
     assert holding_groups.lookup("h") is not None
     assert holding_groups.lookup("h").holding is True
 
