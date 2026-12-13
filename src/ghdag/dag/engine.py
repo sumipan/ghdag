@@ -95,9 +95,8 @@ class DagEngine:
                 time.sleep(self._config.poll_interval)
                 continue
 
-            try:
-                mtime = os.path.getmtime(exec_jsonl_path)
-            except FileNotFoundError:
+            mtime = self._exec_mtime()
+            if mtime is None:
                 time.sleep(self._config.poll_interval)
                 continue
 
@@ -145,6 +144,11 @@ class DagEngine:
             known_done = load_done_from_dir(self._config.exec_done_dir)
             known_succeeded = load_succeeded_from_dir(self._config.exec_done_dir)
 
+            # cleanup removes exec.jsonl lines before done markers; if the file
+            # changed after we loaded the task list, reload before launching.
+            if self._exec_mtime() != last_mtime:
+                continue
+
             self._fanout_manager.check_completions(known_done, known_succeeded)
 
             invalid_tasks = validate_dependencies(
@@ -157,7 +161,7 @@ class DagEngine:
                     known_done.add(inv_uuid)
 
             self._propagate_dep_failed(known_done, known_succeeded)
-            self._launcher.node_launch.release_finished(self._tasks, known_done)
+            self._launcher.release_finished_groups(self._tasks, known_done)
             self._launcher.node_launch.update_startable(self._tasks, known_done)
 
             gate = self._exclusive_gate(known_done, known_succeeded)
@@ -339,6 +343,12 @@ class DagEngine:
             logger.warning(
                 "Promote failed for %s → %s", result_path, promote_target, exc_info=True
             )
+
+    def _exec_mtime(self) -> float | None:
+        try:
+            return os.path.getmtime(self._config.exec_jsonl_path)
+        except FileNotFoundError:
+            return None
 
     def _state_dir(self) -> Path:
         return Path(self._config.exec_done_dir).parent

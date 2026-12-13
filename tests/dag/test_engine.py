@@ -511,3 +511,65 @@ def test_rejected_dependency_marks_dependent_dep_failed(tmp_path: Path) -> None:
         _read_done_status(config.exec_done_dir, _DEPENDENT_TASK_UUID)
         == DONE_DEP_FAILED
     )
+
+
+def test_finished_task_is_not_rerun_when_cleanup_runs_after_load(
+    tmp_path: Path,
+) -> None:
+    """Refs #9929 AC4."""
+    from ghdag.io import exec_jsonl
+    from ghdag.io.done import mark_done
+
+    jobs = tmp_path / "jobs"
+    jobs.mkdir(parents=True)
+    done_dir = jobs / "done"
+    ran = jobs / "would-run.txt"
+    finished_uuid = "finished-cleanup"
+    config = _make_jsonl_config(
+        tmp_path,
+        [
+            {
+                "uuid": finished_uuid,
+                "command": f"echo ran > {ran}",
+                "depends": [],
+            },
+        ],
+        exec_done_dir=str(done_dir),
+        poll_interval=0.01,
+    )
+    mark_done(done_dir, finished_uuid, 0)
+    exec_path = Path(config.exec_jsonl_path)
+
+    polls = 0
+    real_adopt = None
+
+    def run_with_limited_polls(engine: DagEngine) -> None:
+        nonlocal polls, real_adopt
+        real_adopt = engine._launcher.adopt_orphans
+
+        def adopt_and_simulate_cleanup(tasks: dict) -> list[str]:
+            exec_jsonl.prune(exec_path, {finished_uuid})
+            (done_dir / finished_uuid).unlink(missing_ok=True)
+            return real_adopt(tasks)
+
+        engine._launcher.adopt_orphans = adopt_and_simulate_cleanup  # type: ignore[method-assign]
+        real_check = engine._launcher.check_completions
+
+        def check_and_stop() -> None:
+            nonlocal polls
+            real_check()
+            polls += 1
+            if polls >= 5:
+                engine._shutdown = True
+
+        engine._launcher.check_completions = check_and_stop  # type: ignore[method-assign]
+        t = threading.Thread(target=engine.run, daemon=True)
+        t.start()
+        t.join()
+        engine._shutdown = True
+
+    engine = DagEngine(config, hooks=MagicMock())
+    run_with_limited_polls(engine)
+
+    assert not ran.exists()
+    assert not is_done(str(done_dir), finished_uuid)
