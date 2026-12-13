@@ -16,11 +16,12 @@ def test_load_nodes_reads_valid_file(tmp_path: Path) -> None:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux, shell]\n"
+        "    labels: {linux: 1, shell: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/a\n"
+        "    max_parallel: 1\n"
         "  - name: build-2\n"
-        "    labels: [mac]\n"
+        "    labels: {mac: 2}\n"
         "    ssh: build-2\n"
         "    workdir: /srv/b\n"
         "    max_parallel: 2\n",
@@ -33,6 +34,7 @@ def test_load_nodes_reads_valid_file(tmp_path: Path) -> None:
         labels=("linux", "shell"),
         ssh="build-1",
         workdir="/srv/a",
+        label_limits=(("linux", 1), ("shell", 1)),
         max_parallel=1,
     )
     assert specs[1].name == "build-2"
@@ -44,16 +46,16 @@ def test_load_nodes_reads_valid_file(tmp_path: Path) -> None:
     [
         (
             "nodes:\n"
-            "  - {name: a, labels: [x], ssh: h, workdir: /w}\n"
-            "  - {name: a, labels: [y], ssh: h2, workdir: /w2}\n",
+            "  - {name: a, labels: {x: 1}, ssh: h, workdir: /w}\n"
+            "  - {name: a, labels: {y: 1}, ssh: h2, workdir: /w2}\n",
             "duplicate",
         ),
         (
-            "nodes:\n  - {name: a, labels: [], ssh: h, workdir: /w}\n",
+            "nodes:\n  - {name: a, labels: {}, ssh: h, workdir: /w}\n",
             "labels",
         ),
         (
-            "nodes:\n  - {name: a, labels: [x], ssh: h, workdir: /w, max_parallel: 0}\n",
+            "nodes:\n  - {name: a, labels: {x: 1}, ssh: h, workdir: /w, max_parallel: 0}\n",
             "max_parallel",
         ),
     ],
@@ -68,11 +70,50 @@ def test_load_nodes_rejects_invalid(tmp_path: Path, body: str, needle: str) -> N
     assert needle in exc_info.value.message.lower()
 
 
+@pytest.mark.parametrize(
+    "labels_yaml",
+    [
+        "[x]",
+        "[]",
+        "x",
+        "null",
+    ],
+)
+def test_load_nodes_rejects_labels_that_are_not_a_mapping(
+    tmp_path: Path, labels_yaml: str
+) -> None:
+    """Refs #9419 AC1."""
+    path = tmp_path / "bad.yml"
+    path.write_text(
+        "nodes:\n"
+        f"  - {{name: a, labels: {labels_yaml}, ssh: h, workdir: /w}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(GhdagError) as exc_info:
+        load_nodes(path)
+    assert exc_info.value.code == "NODES_FILE_INVALID"
+    assert "write 'labels: {a: 1}', not 'labels: [a]'" in exc_info.value.message
+
+
 def test_pick_node_first_free_wait_missing() -> None:
     """Refs sumipan/ghdag#7651 — pick_node returns free node, wait, or missing."""
     nodes = [
-        NodeSpec("a", ("linux",), "h1", "/w", max_parallel=1),
-        NodeSpec("b", ("linux", "shell"), "h2", "/w", max_parallel=2),
+        NodeSpec(
+            "a",
+            ("linux",),
+            "h1",
+            "/w",
+            (("linux", 1),),
+            max_parallel=1,
+        ),
+        NodeSpec(
+            "b",
+            ("linux", "shell"),
+            "h2",
+            "/w",
+            (("linux", 1), ("shell", 1)),
+            max_parallel=2,
+        ),
     ]
     assert pick_node(nodes, "linux", {"a": {"linux": 0}}) is nodes[0]
     assert pick_node(nodes, "linux", {"a": {"linux": 1}}) is nodes[1]
@@ -88,10 +129,10 @@ def test_pick_node_label_limit_full_skips_to_other_label() -> None:
             ("impl", "research"),
             "h",
             "/w",
+            (("impl", 1), ("research", 2)),
             max_parallel=3,
-            label_limits=(("impl", 1), ("research", 2)),
         ),
-        NodeSpec("b", ("impl",), "h2", "/w", max_parallel=1, label_limits=(("impl", 1),)),
+        NodeSpec("b", ("impl",), "h2", "/w", (("impl", 1),), max_parallel=1),
     ]
     busy = {"a": {"impl": 1}}
     assert pick_node(nodes, "impl", busy) is nodes[1]
@@ -106,14 +147,14 @@ def test_pick_node_zero_limit_is_not_candidate() -> None:
             ("research",),
             "h0",
             "/w",
-            label_limits=(("impl", 0), ("research", 1)),
+            (("impl", 0), ("research", 1)),
         ),
         NodeSpec(
             "one",
             ("impl",),
             "h1",
             "/w",
-            label_limits=(("impl", 1),),
+            (("impl", 1),),
         ),
     ]
     assert pick_node(nodes, "impl", {}) is nodes[1]
@@ -194,7 +235,7 @@ def test_nodes_file_refresh_updates_in_place(tmp_path: Path) -> None:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/a\n"
         "    max_parallel: 1\n",
@@ -205,7 +246,7 @@ def test_nodes_file_refresh_updates_in_place(tmp_path: Path) -> None:
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
-        "    labels: [linux]\n"
+        "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
         "    workdir: /srv/a\n"
         "    max_parallel: 2\n",
