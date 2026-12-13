@@ -18,10 +18,13 @@ from ghdag_dag_conftest_helpers import (
 )
 
 from ghdag.core.models.metrics import TaskMetrics
+from ghdag.core.vocabulary import DONE_DEP_FAILED, DONE_REJECTED_FINAL
 from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.engine import DagEngine
+from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import DagConfig, Task
 from ghdag.io.done import is_done, load_succeeded_from_dir
+from ghdag.pipeline.task_result import read_result
 
 
 class TestDependencyResolution:
@@ -402,3 +405,112 @@ exec /bin/bash -c "$last"
     assert "a" in succeeded
     assert "b" in succeeded
     assert "ok" in b_result.read_text(encoding="utf-8")
+
+
+_REJECTED_TASK_UUID = "14036ae7-f47f-4669-8a80-679a5e87c147"
+_DEPENDENT_TASK_UUID = "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+_REJECTED_RESULT_TS = "20260510194041"
+_REJECTED_REASON = "X"
+
+
+def _rejected_reply_shell_tasks(
+    tmp_path: Path,
+    jobs_dir: Path,
+    *,
+    include_dependent: bool = False,
+) -> list[dict]:
+    reject_result = (
+        jobs_dir
+        / f"{_REJECTED_RESULT_TS}-shell-result-{_REJECTED_TASK_UUID}.md"
+    )
+    reject_cmd = (
+        f"printf '%s\\n' 'body' '```ghdag' 'status: rejected' "
+        f"'reason: {_REJECTED_REASON}' '```' > {reject_result}"
+    )
+    tasks: list[dict] = [
+        {
+            "uuid": _REJECTED_TASK_UUID,
+            "engine": "shell",
+            "command": reject_cmd,
+            "depends": [],
+            "result_path": str(reject_result),
+            "retry": 0,
+            "annotations": {},
+        },
+    ]
+    if include_dependent:
+        dep_result = (
+            jobs_dir
+            / f"{_REJECTED_RESULT_TS}-shell-result-{_DEPENDENT_TASK_UUID}.md"
+        )
+        tasks.append(
+            {
+                "uuid": _DEPENDENT_TASK_UUID,
+                "engine": "shell",
+                "command": f"echo dep > {dep_result}",
+                "depends": [_REJECTED_TASK_UUID],
+                "result_path": str(dep_result),
+                "retry": 0,
+                "annotations": {},
+            }
+        )
+    return tasks
+
+
+def _run_rejected_reply_engine(
+    tmp_path: Path,
+    *,
+    include_dependent: bool = False,
+) -> tuple[DagConfig, Path, Path]:
+    jobs_dir = tmp_path / "jobs"
+    jobs_dir.mkdir(parents=True)
+    (jobs_dir / "done").mkdir()
+    config = _make_jsonl_config(
+        tmp_path,
+        _rejected_reply_shell_tasks(
+            tmp_path, jobs_dir, include_dependent=include_dependent
+        ),
+    )
+    engine = DagEngine(config, DefaultHooks())
+    _run_engine_with_timeout(engine, timeout=5.0)
+    return config, jobs_dir, jobs_dir / "done"
+
+
+def test_rejected_reply_keeps_result(tmp_path: Path) -> None:
+    """Refs #9850 AC2."""
+    config, jobs_dir, _done_dir = _run_rejected_reply_engine(tmp_path)
+    reject_result = (
+        jobs_dir
+        / f"{_REJECTED_RESULT_TS}-shell-result-{_REJECTED_TASK_UUID}.md"
+    )
+    assert (
+        _read_done_status(config.exec_done_dir, _REJECTED_TASK_UUID)
+        == DONE_REJECTED_FINAL
+    )
+    assert reject_result.exists()
+    assert _REJECTED_REASON in reject_result.read_text(encoding="utf-8")
+
+
+def test_rejected_reason_reaches_read_result(tmp_path: Path) -> None:
+    """Refs #9850 AC3."""
+    config, jobs_dir, done_dir = _run_rejected_reply_engine(tmp_path)
+    out = read_result(done_dir, jobs_dir, _REJECTED_TASK_UUID)
+    assert out is not None
+    assert out.outcome == "rejected"
+    assert out.reply is not None
+    assert out.reply.reason == _REJECTED_REASON
+    assert (
+        _read_done_status(config.exec_done_dir, _REJECTED_TASK_UUID)
+        == DONE_REJECTED_FINAL
+    )
+
+
+def test_rejected_dependency_marks_dependent_dep_failed(tmp_path: Path) -> None:
+    """Refs #9850 AC4."""
+    config, _jobs_dir, _done_dir = _run_rejected_reply_engine(
+        tmp_path, include_dependent=True
+    )
+    assert (
+        _read_done_status(config.exec_done_dir, _DEPENDENT_TASK_UUID)
+        == DONE_DEP_FAILED
+    )

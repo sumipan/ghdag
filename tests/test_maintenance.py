@@ -102,7 +102,7 @@ class TestRepairJobsDone:
         ])
         stats = repair_jobs_done(exec_jsonl, done_dir)
         assert stats == {"restored": 1, "skipped": 0}
-        assert (done_dir / "aaa").read_text() == "REJECTED"
+        assert (done_dir / "aaa").read_text() == "REJECTED_FINAL"
 
     def test_legacy_rejected_line_writes_success_status(self, tmp_path):
         """Issue #7919 AC2 — first-line REJECTED: only is not treated as rejected."""

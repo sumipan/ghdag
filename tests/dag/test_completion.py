@@ -20,7 +20,6 @@ from ghdag.core.vocabulary import (
     DONE_FANOUT_PARSE_FAILED,
     DONE_INTERACTIVE_PROMPT,
     DONE_PIPELINE_FAILED_PREFIX,
-    DONE_REJECTED,
     DONE_REJECTED_FINAL,
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
@@ -74,27 +73,20 @@ def test_success() -> None:
     assert decision.promote is True
 
 
-def test_rejected() -> None:
-    open_decision = decide_completion(
+def test_rejected_is_final_and_keeps_result() -> None:
+    """Refs #9850 AC1."""
+    decision = decide_completion(
         _base_facts(rejected=True, retry=0),
-        max_retry=2,
+        max_retry=1,
         task_timeout=60.0,
     )
-    assert open_decision.done == DONE_REJECTED
-    assert open_decision.result_action == ResultActionKind.UNLINK
-    assert open_decision.hook is not None
-    assert open_decision.hook.kind == HookKind.REJECTED
-    assert open_decision.hook.is_final is False
-    assert open_decision.failure_class == FailureClass.REJECTED
-    assert open_decision.circuit == CircuitAction.NONE
-
-    final_decision = decide_completion(
-        _base_facts(rejected=True, retry=2),
-        max_retry=2,
-        task_timeout=60.0,
-    )
-    assert final_decision.done == DONE_REJECTED_FINAL
-    assert final_decision.result_action == ResultActionKind.KEEP
+    assert decision.done == DONE_REJECTED_FINAL
+    assert decision.result_action == ResultActionKind.KEEP
+    assert decision.hook is not None
+    assert decision.hook.kind == HookKind.REJECTED
+    assert decision.hook.is_final is True
+    assert decision.failure_class == FailureClass.REJECTED
+    assert decision.circuit == CircuitAction.NONE
 
 
 @pytest.mark.parametrize(
