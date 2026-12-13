@@ -6,6 +6,7 @@ import io
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
@@ -65,7 +66,7 @@ def _dt(hour: int) -> datetime:
 
 def _spin_until(path: Path, launcher: TaskLauncher | None = None) -> None:
     for _ in range(_SPIN_LIMIT):
-        if path.exists():
+        if path.exists() and path.stat().st_size > 0:
             return
         if launcher is not None:
             launcher.check_completions()
@@ -78,6 +79,17 @@ def _spin_while_running(launcher: TaskLauncher) -> None:
             return
         launcher.check_completions()
     raise AssertionError("task did not finish")
+
+
+def test_spin_until_waits_for_content(tmp_path: Path) -> None:
+    """AC-1: an empty file does not end the wait; its content does."""
+    marker = tmp_path / "late.txt"
+    marker.touch()
+    writer = SimpleNamespace(
+        check_completions=lambda: marker.write_text("late\n", encoding="utf-8"),
+    )
+    _spin_until(marker, writer)
+    assert marker.read_text(encoding="utf-8") == "late\n"
 
 
 def test_switches_when_first_paused(tmp_path: Path) -> None:
