@@ -316,7 +316,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `check_pipeline_status`, `default_check_rejected`, `execute_recover`, `extract_tee_target`, `find_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
-| `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact`, `sessions` |
+| `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `wait_for_result`, `write_task_exit_audit` |
@@ -856,7 +856,6 @@ Every Python module under `src/ghdag/`.
 | `io/exec_jsonl.py` | `exec.jsonl` read / append / validate / repair (`DuplicateTaskError`) |
 | `io/queue.py` | `QueueTask`, `QueueTaskStore`: queue directory scan |
 | `io/redact.py` | Secret redaction for audit records and task events |
-| `io/sessions.py` | Per-task session ID store |
 | `llm/__init__.py` | One-shot engine call API |
 | `llm/_config.py` | `llm-models.yml` loading (`ConfigLoadError`) |
 | `llm/_constants.py` | `DEFAULT_ENGINE_MODELS` |
