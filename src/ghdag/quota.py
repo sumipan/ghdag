@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import fcntl
 import json
 import os
@@ -1281,11 +1282,287 @@ def _parse_optional_dt(raw: object, field_name: str) -> datetime | None:
     return _parse_dt(raw, field_name)
 
 
+_QUOTA_VIEW_ENV = "GHDAG_QUOTA_VIEW"
+_VIEW_SUFFIX = ".quota-view.json"
+_REPORTS_SUFFIX = ".quota-reports.jsonl"
+
+
+def task_quota(state_path: str | Path) -> QuotaGate:
+    """Open quota state for the current task context (controller or node view)."""
+    view_env = os.environ.get(_QUOTA_VIEW_ENV)
+    if not view_env:
+        return QuotaGate(state_path)
+    view_path = Path(view_env)
+    if not view_path.is_file():
+        _raise_quota_invalid(
+            "quota view file is missing",
+            hint="ensure the controller pushed a quota view before the task runs",
+        )
+    return TaskQuotaViewGate(state_path, view_path=view_path)
+
+
+def build_task_view(
+    gate: QuotaGate,
+    *,
+    node: str,
+    unavailable_engines: Sequence[str],
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Build a node-local quota view dict from controller state."""
+    current = _aware_now(now)
+    state = gate.read_state()
+    unavailable = tuple(unavailable_engines)
+    unavailable_set = set(unavailable)
+
+    view_engines: dict[str, Any] = {}
+    for name, payload in (state.get("engines") or {}).items():
+        if name not in unavailable_set and isinstance(payload, dict):
+            view_engines[name] = copy.deepcopy(payload)
+
+    view_draining: dict[str, Any] = {}
+    for name, payload in (state.get("draining_engines") or {}).items():
+        if name not in unavailable_set and isinstance(payload, dict):
+            view_draining[name] = copy.deepcopy(payload)
+
+    for engine_name in unavailable:
+        reason = f"unavailable on {node}"
+        drain_source = PauseSource(
+            kind="drain",
+            reason=reason,
+            until=None,
+            set_by="node",
+            observed_at=current,
+            available=False,
+        )
+        derived = _derive_from_sources([drain_source], current)
+        view_engines[engine_name] = _engine_payload_from_sources([drain_source], derived)
+        view_draining[engine_name] = {
+            "started_at": _iso(current),
+            "reason": reason,
+        }
+
+    auth_strikes = state.get("auth_strikes")
+    if not isinstance(auth_strikes, dict):
+        auth_strikes = {}
+
+    return {
+        "schema_version": 1,
+        "engines": view_engines,
+        "draining_engines": view_draining,
+        "running_tasks": {},
+        "auth_strikes": copy.deepcopy(auth_strikes),
+    }
+
+
+def apply_task_reports(
+    gate: QuotaGate,
+    lines: Sequence[str],
+    *,
+    task_uuid: str,
+    audit_path: str | Path | None = None,
+) -> None:
+    """Apply quota report lines collected from a finished node task."""
+    audit = Path(audit_path) if audit_path else None
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            payload = json.loads(stripped)
+        except json.JSONDecodeError:
+            _audit_quota_report_skipped(
+                audit, task_uuid=task_uuid, line=stripped, reason="invalid_json",
+            )
+            continue
+        if not isinstance(payload, dict):
+            _audit_quota_report_skipped(
+                audit, task_uuid=task_uuid, line=stripped, reason="not_object",
+            )
+            continue
+        op = payload.get("op")
+        try:
+            if op == "report":
+                _apply_report_op(gate, payload)
+            elif op == "observe":
+                _apply_observe_op(gate, payload)
+            elif op == "increment_auth_strike":
+                _apply_increment_auth_strike_op(gate, payload)
+            elif op == "reset_auth_strike":
+                _apply_reset_auth_strike_op(gate, payload)
+            else:
+                _audit_quota_report_skipped(
+                    audit,
+                    task_uuid=task_uuid,
+                    line=stripped,
+                    reason=f"unknown_op:{op!r}",
+                )
+        except (ValueError, TypeError, KeyError) as exc:
+            _audit_quota_report_skipped(
+                audit,
+                task_uuid=task_uuid,
+                line=stripped,
+                reason=str(exc),
+            )
+
+
+class TaskQuotaViewGate(QuotaGate):
+    """Quota gate backed by a controller-pushed view on a node."""
+
+    def __init__(self, state_path: str | Path, *, view_path: Path) -> None:
+        super().__init__(view_path)
+        self._controller_state_path = Path(state_path)
+        self._reports_path = view_path.with_name(
+            view_path.name.replace(_VIEW_SUFFIX, _REPORTS_SUFFIX),
+        )
+
+    def clear(self, **kwargs):  # type: ignore[override]
+        _raise_controller_only("clear")
+
+    def drain(self, **kwargs) -> None:  # type: ignore[override]
+        _raise_controller_only("drain")
+
+    def resume(self, **kwargs):  # type: ignore[override]
+        _raise_controller_only("resume")
+
+    def modify(self, fn):  # type: ignore[override]
+        _raise_controller_only("modify")
+
+    def report(self, **kwargs):  # type: ignore[override]
+        result = super().report(**kwargs)
+        self._append_report({"op": "report", **kwargs})
+        return result
+
+    def observe(self, **kwargs) -> None:  # type: ignore[override]
+        super().observe(**kwargs)
+        windows = kwargs.get("windows") or ()
+        self._append_report(
+            {
+                "op": "observe",
+                "engine": kwargs["engine"],
+                "observed_at": kwargs["observed_at"],
+                "windows": [
+                    {
+                        "window_minutes": w.window_minutes,
+                        "used_percent": w.used_percent,
+                        "resets_at": _iso(w.resets_at),
+                    }
+                    for w in windows
+                ],
+            },
+        )
+
+    def increment_auth_strike(self, **kwargs) -> int:  # type: ignore[override]
+        count = super().increment_auth_strike(**kwargs)
+        self._append_report({"op": "increment_auth_strike", **kwargs})
+        return count
+
+    def reset_auth_strike(self, **kwargs) -> None:  # type: ignore[override]
+        super().reset_auth_strike(**kwargs)
+        self._append_report({"op": "reset_auth_strike", "engine": kwargs["engine"]})
+
+    def _append_report(self, payload: dict[str, Any]) -> None:
+        encoded = _encode_report_line(payload)
+        self._reports_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self._reports_path, "a", encoding="utf-8") as fh:
+            fh.write(encoded)
+            fh.write("\n")
+
+
+def _raise_controller_only(operation: str) -> NoReturn:
+    _raise_quota_invalid(
+        f"quota operation {operation!r} is not allowed on a task quota view",
+        hint="run quota control commands on the controller",
+    )
+
+
+def _encode_report_line(payload: dict[str, Any]) -> str:
+    serializable: dict[str, Any] = {}
+    for key, value in payload.items():
+        if isinstance(value, datetime):
+            serializable[key] = _iso(value)
+        else:
+            serializable[key] = value
+    return json.dumps(serializable, ensure_ascii=False, sort_keys=True)
+
+
+def _apply_report_op(gate: QuotaGate, payload: dict[str, Any]) -> None:
+    engine = payload["engine"]
+    status = payload["status"]
+    observed_at = _parse_dt(str(payload["observed_at"]), "observed_at")
+    resume_raw = payload.get("resume_at")
+    resume_at = (
+        _parse_dt(resume_raw, "resume_at")
+        if isinstance(resume_raw, str) and resume_raw
+        else None
+    )
+    gate.report(
+        engine=str(engine),
+        status=status,
+        observed_at=observed_at,
+        resume_at=resume_at,
+        reason=payload.get("reason"),
+        kind=payload.get("kind", _DEFAULT_REPORT_KIND),
+        set_by=str(payload.get("set_by", "ghdag")),
+    )
+
+
+def _apply_observe_op(gate: QuotaGate, payload: dict[str, Any]) -> None:
+
+    engine = str(payload["engine"])
+    observed_at = _parse_dt(str(payload["observed_at"]), "observed_at")
+    windows_raw = payload.get("windows")
+    if not isinstance(windows_raw, list):
+        raise ValueError("windows must be a list")
+    windows: list[QuotaWindow] = []
+    for item in windows_raw:
+        parsed = _to_quota_window(item)
+        if parsed is not None:
+            windows.append(parsed)
+    gate.observe(engine=engine, windows=windows, observed_at=observed_at)
+
+
+def _apply_increment_auth_strike_op(gate: QuotaGate, payload: dict[str, Any]) -> None:
+    engine = str(payload["engine"])
+    observed_at = _parse_dt(str(payload["observed_at"]), "observed_at")
+    gate.increment_auth_strike(engine=engine, observed_at=observed_at)
+
+
+def _apply_reset_auth_strike_op(gate: QuotaGate, payload: dict[str, Any]) -> None:
+    gate.reset_auth_strike(engine=str(payload["engine"]))
+
+
+def _audit_quota_report_skipped(
+    audit_path: Path | None,
+    *,
+    task_uuid: str,
+    line: str,
+    reason: str,
+) -> None:
+    if audit_path is None:
+        return
+    try:
+        append_audit_record(
+            audit_path,
+            {
+                "schema_version": 1,
+                "event_type": "quota_report_skipped",
+                "uuid": task_uuid,
+                "line": line[:200],
+                "reason": reason,
+                "correlation_id": task_uuid,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+    except OSError:
+        return
+
+
 __all__ = [
     "QuotaGate",
     "QuotaSnapshot",
     "EngineQuotaState",
     "EngineUsage",
     "AdmissionDecision",
+    "task_quota",
 ]
 

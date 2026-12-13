@@ -39,7 +39,7 @@ from ghdag.llm.quota_probe import (
 )
 from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
-from ghdag.quota import QuotaGate
+from ghdag.quota import QuotaGate, apply_task_reports
 
 from ._node_groups import NodeGroups
 from ._node_launch import NodeLaunch
@@ -49,6 +49,7 @@ from ._process_host import (
     LocalProcessHost,
     SshProcessHost,
     _stderr_tail,
+    split_quota_reports,
     split_wrapper_marker,
 )
 from ._util import _stderr_reader, _stdout_reader
@@ -344,6 +345,7 @@ class TaskLauncher:
             node_groups=self._node_groups,
             node_state=self._node_state,
             audit_path=self._audit_path,
+            quota_gate_holder=self._quota_gate_holder,
         )
         self._quota_probe_fn = quota_probe_fn
         self._monotonic_fn = monotonic_fn
@@ -760,6 +762,14 @@ class TaskLauncher:
         stderr_bytes = rt.stderr_buf.getvalue()
         if isinstance(rt.host, SshProcessHost):
             started, stderr_bytes = split_wrapper_marker(stderr_bytes)
+            stderr_bytes, report_lines = split_quota_reports(stderr_bytes)
+            if report_lines:
+                apply_task_reports(
+                    self._quota_gate,
+                    [line.decode("utf-8", errors="replace") for line in report_lines],
+                    task_uuid=uuid,
+                    audit_path=self._audit_path,
+                )
         else:
             started = False
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()

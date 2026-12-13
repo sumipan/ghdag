@@ -8,8 +8,10 @@ remembering the remote launch context for exit handling.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+import tempfile
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Literal
 
 from ghdag.core.exceptions import GhdagError
+from ghdag.quota import QuotaGate, build_task_view
 
 from ._node_groups import NodeGroups, uses_node_group
 from ._node_state import NodeState, audit_nodes_reload_failed
@@ -50,12 +53,14 @@ class NodeLaunch:
         node_groups: NodeGroups,
         node_state: NodeState,
         audit_path: Path,
+        quota_gate_holder: list[QuotaGate] | None = None,
     ) -> None:
         self._nodes_file = nodes_file
         self._node_hosts = node_hosts
         self._node_groups = node_groups
         self._node_state = node_state
         self._audit_path = audit_path
+        self._quota_gate_holder = quota_gate_holder
         # uuid -> (command before apply_resume, node group bound by this launch)
         self._remote_launch_ctx: dict[str, tuple[str, str | None]] = {}
 
@@ -145,7 +150,29 @@ class NodeLaunch:
                 message=f"cannot deliver {exc.path} to node {node}: {exc.reason}",
                 group_was_new=group_was_new,
             )
-        push_err = host.push_inputs(uuid, inputs.files)
+        files_to_push = list(inputs.files)
+        view_tmp: Path | None = None
+        if self._quota_gate_holder is not None:
+            view_rel = f".ghdag/{uuid}.quota-view.json"
+            view_payload = build_task_view(
+                self._quota_gate_holder[0],
+                node=node,
+                unavailable_engines=host.node.unavailable_engines,
+            )
+            fd, view_tmp_name = tempfile.mkstemp(suffix=".quota-view.json")
+            view_tmp = Path(view_tmp_name)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    json.dump(view_payload, fh, ensure_ascii=False, indent=2, sort_keys=True)
+            except BaseException:
+                view_tmp.unlink(missing_ok=True)
+                raise
+            files_to_push.append((view_tmp, view_rel))
+        try:
+            push_err = host.push_inputs(uuid, files_to_push)
+        finally:
+            if view_tmp is not None:
+                view_tmp.unlink(missing_ok=True)
         if push_err is not None:
             if push_err.unreachable:
                 tail = push_err.message

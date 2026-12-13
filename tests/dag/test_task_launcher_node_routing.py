@@ -21,18 +21,20 @@ from ghdag.io.done import is_done, read_done_content
 
 
 def _two_impl_nodes_yaml(tmp_path: Path) -> Path:
+    node = tmp_path / "node"
+    node.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "nodes-two-impl.yml"
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
         "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
-        "    workdir: /srv/ghdag\n"
+        f"    workdir: {node}\n"
         "    max_parallel: 1\n"
         "  - name: build-2\n"
         "    labels: {impl: 1}\n"
         "    ssh: build-2\n"
-        "    workdir: /srv/ghdag\n"
+        f"    workdir: {node}\n"
         "    max_parallel: 1\n",
         encoding="utf-8",
     )
@@ -40,18 +42,20 @@ def _two_impl_nodes_yaml(tmp_path: Path) -> Path:
 
 
 def _two_impl_capacity_two_yaml(tmp_path: Path) -> Path:
+    node = tmp_path / "node"
+    node.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "nodes-two-impl-cap2.yml"
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
         "    labels: {impl: 2}\n"
         "    ssh: build-1\n"
-        "    workdir: /srv/ghdag\n"
+        f"    workdir: {node}\n"
         "    max_parallel: 2\n"
         "  - name: build-2\n"
         "    labels: {impl: 2}\n"
         "    ssh: build-2\n"
-        "    workdir: /srv/ghdag\n"
+        f"    workdir: {node}\n"
         "    max_parallel: 2\n",
         encoding="utf-8",
     )
@@ -59,13 +63,15 @@ def _two_impl_capacity_two_yaml(tmp_path: Path) -> Path:
 
 
 def _nodes_yaml(tmp_path: Path, *, max_parallel: int = 1) -> Path:
+    node = tmp_path / "node"
+    node.mkdir(parents=True, exist_ok=True)
     path = tmp_path / "nodes.yml"
     path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
         "    labels: {linux: 1}\n"
         "    ssh: build-1\n"
-        "    workdir: /srv/ghdag\n"
+        f"    workdir: {node}\n"
         f"    max_parallel: {max_parallel}\n",
         encoding="utf-8",
     )
@@ -237,21 +243,28 @@ def test_local_node_runs_in_controller_cwd_when_ssh_node_full(
     remote_rt.proc.wait()
 
 
-@patch("ghdag.dag._process_host.subprocess.Popen")
 def test_same_node_group_launches_on_bound_node(
-    mock_popen: MagicMock,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """AC1 — second group task uses first task's node."""
-    proc = MagicMock()
-    proc.pid = 31
-    proc.stderr = io.BytesIO()
-    proc.stdout = io.BytesIO()
-    mock_popen.return_value = proc
+    _install_fake_ssh(tmp_path, monkeypatch)
     launcher = _make_launcher(tmp_path, nodes_path=_two_impl_nodes_yaml(tmp_path))
+    try:
+        return _same_node_group_launches_on_bound_node_body(launcher, tmp_path)
+    finally:
+        first = launcher._running.get("g-first")
+        if first is not None:
+            launcher._process_host.terminate_group(first.proc.pid)
+            first.proc.wait()
+
+
+def _same_node_group_launches_on_bound_node_body(
+    launcher: TaskLauncher, tmp_path: Path,
+) -> None:
     first = Task(
         uuid="g-first",
-        command="echo one",
+        command="sleep 600",
         annotations={"node_label": "impl", "node_group": "g"},
     )
     assert launcher.launch("g-first", first) is True
@@ -313,22 +326,27 @@ def test_task_with_missing_label_fails_with_reason(tmp_path: Path) -> None:
     assert "gpu" in args[3]
 
 
-@patch("ghdag.dag._process_host.subprocess.Popen")
 def test_task_with_full_nodes_is_not_launched(
-    mock_popen: MagicMock,
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Refs sumipan/ghdag#7651 — full node capacity defers launch without done marker."""
-    proc = MagicMock()
-    proc.pid = 11
-    proc.stderr = io.BytesIO()
-    proc.stdout = io.BytesIO()
-    mock_popen.return_value = proc
+    _install_fake_ssh(tmp_path, monkeypatch)
     nodes_path = _nodes_yaml(tmp_path, max_parallel=1)
     launcher = _make_launcher(tmp_path, nodes_path=nodes_path)
+    try:
+        return _task_with_full_nodes_body(launcher, tmp_path)
+    finally:
+        first = launcher._running.get("busy-1")
+        if first is not None:
+            launcher._process_host.terminate_group(first.proc.pid)
+            first.proc.wait()
+
+
+def _task_with_full_nodes_body(launcher: TaskLauncher, tmp_path: Path) -> None:
     first = Task(
         uuid="busy-1",
-        command="echo one",
+        command="sleep 600",
         annotations={"node_label": "linux"},
     )
     assert launcher.launch("busy-1", first) is True
@@ -484,7 +502,7 @@ def test_no_push_without_inputs(
     )
     assert launcher.launch("remote-1", node_task) is True
     _wait_launcher_idle(launcher, "remote-1")
-    assert _ssh_call_count(ssh_log) == 1
+    assert _ssh_call_count(ssh_log) == 3
 
     ssh_log.write_text("", encoding="utf-8")
     local_root = tmp_path / "local-only"
@@ -533,13 +551,15 @@ def test_nodes_file_change_applies_new_label_limit_without_restart(
 ) -> None:
     """Refs #9392 AC1."""
     _install_fake_ssh(tmp_path, monkeypatch)
+    node = tmp_path / "node"
+    node.mkdir(parents=True, exist_ok=True)
     nodes_path = tmp_path / "nodes.yml"
     nodes_path.write_text(
         "nodes:\n"
         "  - name: build-1\n"
         "    labels: {impl: 1}\n"
         "    ssh: build-1\n"
-        "    workdir: /srv/w\n",
+        f"    workdir: {node}\n",
         encoding="utf-8",
     )
     launcher = _make_launcher(tmp_path, nodes_path=nodes_path)
@@ -554,7 +574,7 @@ def test_nodes_file_change_applies_new_label_limit_without_restart(
         "  - name: build-1\n"
         "    labels: {impl: 2}\n"
         "    ssh: build-1\n"
-        "    workdir: /srv/w\n",
+        f"    workdir: {node}\n",
         encoding="utf-8",
     )
     second = Task(
@@ -830,18 +850,11 @@ exit 0
     assert task.command == "echo hi"
 
 
-@patch("ghdag.dag._process_host.subprocess.Popen")
 def test_new_groups_spread_across_nodes_by_load(
-    mock_popen: MagicMock,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Refs #9874 AC7."""
-    proc = MagicMock()
-    proc.pid = 40
-    proc.stderr = io.BytesIO()
-    proc.stdout = io.BytesIO()
-    mock_popen.return_value = proc
     _install_fake_ssh(tmp_path, monkeypatch)
     launcher = _make_launcher(
         tmp_path, nodes_path=_two_impl_capacity_two_yaml(tmp_path),

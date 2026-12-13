@@ -13,6 +13,7 @@ from ghdag.dag._nodes import NodeSpec
 from ghdag.dag._process_host import PushError, SshProcessHost
 from ghdag.dag.launch_gates import LaunchPlan
 from ghdag.dag.models import Task
+from ghdag.quota import QuotaGate
 
 _NODE = NodeSpec(
     name="build-1",
@@ -50,12 +51,14 @@ def _make(
     state = NodeState(
         tmp_path, now_fn=lambda: clock[0], audit_path=tmp_path / "audit.jsonl",
     )
+    holder = [QuotaGate(tmp_path / "quota-gate.json")]
     launch = NodeLaunch(
         nodes_file=None,
         node_hosts={_NODE.name: host},
         node_groups=groups,
         node_state=state,
         audit_path=tmp_path / "audit.jsonl",
+        quota_gate_holder=holder,
     )
     return launch, groups, state
 
