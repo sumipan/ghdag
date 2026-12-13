@@ -278,46 +278,50 @@ def test_issue_update_reraises_when_not_converged(github_http: Any) -> None:
         client.issue_update(1, labels_remove=["old"], labels_add=["new"])
 
 
-# --- rate_limit_max_wait_sec / GHDAG_RATE_LIMIT_MAX_WAIT_SEC (#3752) ---
+# --- rate_limit_max_wait_sec default (#3752, #9583) ---
 
 
-def test_rate_limit_max_wait_from_env(
+def test_rate_limit_default_max_wait(
     monkeypatch: pytest.MonkeyPatch, github_http: Any
 ) -> None:
-    """AC-4: GHDAG_RATE_LIMIT_MAX_WAIT_SEC=5 is used as the limit."""
+    """Refs #9583 AC4."""
     import time
 
     from ghdag.core.exceptions import RateLimitError
 
-    monkeypatch.setenv("GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "5")
     now = 1_700_000_000
     monkeypatch.setattr(time, "time", lambda: now)
     slept: list[float] = []
     monkeypatch.setattr(time, "sleep", lambda s: slept.append(s))
     client = GitHubClient(token="tok", repo="o/r")
-    assert client._rate_limit_max_wait_sec == 5
+    assert client._rate_limit_max_wait_sec == 900
+
     github_http.reply(
         {"message": "API rate limit exceeded"},
         status=403,
         headers={
             "X-RateLimit-Remaining": "0",
-            "X-RateLimit-Reset": str(now + 6),
+            "X-RateLimit-Reset": str(now + 800),
         },
     )
+    github_http.reply({})
+    client._request("GET", "/repos/o/r/issues/1")
+    assert slept == [800.0]
+    assert len(github_http.requests) == 2
 
+    slept.clear()
+    github_http.reply(
+        {"message": "API rate limit exceeded"},
+        status=403,
+        headers={
+            "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": str(now + 1000),
+        },
+    )
     with pytest.raises(RateLimitError):
-        client._request("GET", "/repos/o/r/issues/1")
+        client._request("GET", "/repos/o/r/issues/2")
     assert slept == []
-    assert len(github_http.requests) == 1
-
-
-def test_rate_limit_max_wait_default_when_env_unset_or_invalid(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("GHDAG_RATE_LIMIT_MAX_WAIT_SEC", raising=False)
-    assert GitHubClient(token="tok", repo="o/r")._rate_limit_max_wait_sec == 900
-    monkeypatch.setenv("GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "abc")
-    assert GitHubClient(token="tok", repo="o/r")._rate_limit_max_wait_sec == 900
+    assert len(github_http.requests) == 3
 
 
 def test_graphql_passes_variables(github_http: Any) -> None:

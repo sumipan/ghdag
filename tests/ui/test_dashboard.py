@@ -103,20 +103,19 @@ class TestAggregateTokenUsage:
         assert result["by_correlation"][0]["total_tokens"] == 100
         assert result["by_correlation"][0]["task_count"] == 1
 
-    def test_warn_threshold_from_env(self, audit_path, fixed_now, monkeypatch):
+    def test_default_warn_threshold(self, audit_path, fixed_now):
         from ghdag.ui.dashboard import aggregate_token_usage
 
-        monkeypatch.setenv("GHDAG_TOKEN_WARN_THRESHOLD", "1000")
         _write_events(audit_path, [
-            {"event_type": "task_complete", "status": "success", "token_count": 500,
+            {"event_type": "task_complete", "status": "success", "token_count": 500_001,
              "correlation_id": "c1", "timestamp": _ts(-1), "uuid": "u1"},
         ])
 
         with patch("ghdag.ui.dashboard.time.time", return_value=fixed_now):
             result = aggregate_token_usage(audit_path, since_sec=86400.0)
 
-        assert result["warn_threshold"] == 1000
-        assert result["by_correlation"][0]["over_threshold"] is False
+        assert result["warn_threshold"] == 500_000
+        assert result["by_correlation"][0]["over_threshold"] is True
 
 
 class TestDashboardApiEndpoints:

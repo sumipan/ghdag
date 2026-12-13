@@ -444,7 +444,6 @@ class TestRepairTurn:
         self, tmp_path, monkeypatch
     ):
         """Refs #6874."""
-        monkeypatch.delenv("GHDAG_ENGINE_STALL_GUARD", raising=False)
         launcher = _make_launcher(tmp_path)
         uuid = "task-cursor-stall-repair"
         result = tmp_path / "jobs" / "result.md"

@@ -10,6 +10,7 @@ import pytest
 
 import ghdag.llm.engines as engines
 from ghdag.core.models.metrics import FailureClass
+from ghdag.core.stall_guard import STALL_GUARD_STALL_SEC
 from ghdag.llm.engines import call
 
 ROOT_PID = 100
@@ -37,6 +38,7 @@ class FakeProc:
         timeouts_before_done: int,
         returncode: int = 0,
         result: tuple[str, str] = ("out", "err"),
+        mono: dict[str, float],
     ) -> None:
         self.cmd = cmd
         self.pid = ROOT_PID
@@ -44,6 +46,7 @@ class FakeProc:
         self._final_returncode = returncode
         self._remaining = timeouts_before_done
         self._result = result
+        self._mono = mono
         self.calls: list[dict] = []
         self.kill_invocations = 0
 
@@ -60,27 +63,21 @@ class FakeProc:
         if self._remaining is None or self._remaining > 0:
             if self._remaining is not None:
                 self._remaining -= 1
+            if timeout is not None:
+                self._mono["t"] += float(timeout)
             raise subprocess.TimeoutExpired(self.cmd, timeout)
         self.returncode = self._final_returncode
         return self._result
 
 
 @pytest.fixture
-def guard_env(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
-    monkeypatch.delenv("GHDAG_ENGINE_STALL_GUARD", raising=False)
-    monkeypatch.setenv("GHDAG_ENGINE_STALL_SEC", "0.1")
-    monkeypatch.setenv("GHDAG_ENGINE_STALL_INTERVAL_SEC", "0.05")
+def guard_env(monkeypatch: pytest.MonkeyPatch) -> tuple[list[tuple[int, int]], dict[str, float]]:
     kills: list[tuple[int, int]] = []
+    mono = {"t": 0.0}
     monkeypatch.setattr(engines, "_stall_kill", lambda pid, sig: kills.append((pid, sig)))
     monkeypatch.setattr(engines, "_stall_ps", lambda: _STALLED_PS)
-    mono = {"t": 0.0}
-
-    def fake_monotonic() -> float:
-        mono["t"] += 0.06
-        return mono["t"]
-
-    monkeypatch.setattr(engines.time, "monotonic", fake_monotonic)
-    return kills
+    monkeypatch.setattr(engines.time, "monotonic", lambda: mono["t"])
+    return kills, mono
 
 
 def _patch_popen(proc_factory):
@@ -94,9 +91,14 @@ def _patch_popen(proc_factory):
     return patch("ghdag.llm.engines.subprocess.Popen", side_effect=fake_popen), holder
 
 
-def test_guard_fires_and_kills_cat_once(guard_env: list[tuple[int, int]]) -> None:
+def test_guard_fires_and_kills_cat_once(
+    guard_env: tuple[list[tuple[int, int]], dict[str, float]],
+) -> None:
+    kills, mono = guard_env
     popen, holder = _patch_popen(
-        lambda cmd: FakeProc(cmd, timeouts_before_done=2, returncode=3)
+        lambda cmd: FakeProc(
+            cmd, timeouts_before_done=10, returncode=3, mono=mono
+        )
     )
     ps_runs: list = []
 
@@ -108,20 +110,24 @@ def test_guard_fires_and_kills_cat_once(guard_env: list[tuple[int, int]]) -> Non
         r = call("p", timeout=600, route=[("cursor", None)])
 
     assert ps_runs == []
-    assert guard_env == [(CAT_PID, signal.SIGTERM)]
+    assert kills == [(CAT_PID, signal.SIGTERM)]
     assert r.returncode == 3
     assert r.stdout == "out"
     last = r.stderr.rstrip("\n").splitlines()[-1]
-    assert last.startswith(f"[stall-guard] killed cat pid={CAT_PID}")
+    assert last == f"[stall-guard] killed cat pid={CAT_PID} after {STALL_GUARD_STALL_SEC:.0f}s"
     assert r.stderr.startswith("err\n")
 
 
 def test_timeout_kills_process_and_maps_to_124(
-    guard_env: list[tuple[int, int]], monkeypatch: pytest.MonkeyPatch
+    guard_env: tuple[list[tuple[int, int]], dict[str, float]],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    _kills, mono = guard_env
     monkeypatch.setattr(engines, "_stall_ps", lambda: _BUSY_PS)
     popen, holder = _patch_popen(
-        lambda cmd: FakeProc(cmd, timeouts_before_done=None, result=("partial", "e"))
+        lambda cmd: FakeProc(
+            cmd, timeouts_before_done=None, result=("partial", "e"), mono=mono
+        )
     )
     with popen:
         r = call("p", timeout=1, route=[("cursor", None)])
@@ -144,12 +150,14 @@ def test_timeout_kills_process_and_maps_to_124(
     ],
 )
 def test_launch_failure_maps_like_before(
-    guard_env: list[tuple[int, int]],
+    guard_env: tuple[list[tuple[int, int]], dict[str, float]],
     exc_type: type[OSError],
     errno_: int,
     returncode: int,
     reason: str,
 ) -> None:
+    kills, _mono = guard_env
+
     def boom(cmd, **kwargs):
         raise exc_type(errno_, "x", cmd[0])
 
@@ -159,4 +167,4 @@ def test_launch_failure_maps_like_before(
     exe = mock_popen.call_args.args[0][0]
     assert r.returncode == returncode
     assert r.stderr == f"{exe}: {reason}\n"
-    assert guard_env == []
+    assert kills == []

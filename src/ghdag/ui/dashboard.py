@@ -7,7 +7,6 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ghdag.config.env import ghdag_token_warn_threshold
 from ghdag.config.project import resolve_settings
 from ghdag.io.audit_query import read_task_exit_events
 
@@ -51,18 +50,6 @@ def _parse_timestamp_epoch(ts_str: str | None) -> float | None:
         return datetime.fromisoformat(ts_str).timestamp()
     except ValueError:
         return None
-
-
-def _warn_threshold(override: int | None = None) -> int:
-    if override is not None:
-        return override
-    env_val = ghdag_token_warn_threshold()
-    if env_val is not None:
-        try:
-            return int(env_val)
-        except ValueError:
-            pass
-    return _DEFAULT_WARN_THRESHOLD
 
 
 def aggregate_task_status(
@@ -109,7 +96,9 @@ def aggregate_token_usage(
     now = time.time()
     since_epoch = now - since_sec
     events = read_task_exit_events(audit_path, since=since_epoch)
-    threshold = _warn_threshold(warn_threshold)
+    threshold = (
+        warn_threshold if warn_threshold is not None else _DEFAULT_WARN_THRESHOLD
+    )
 
     totals: dict[str, int] = defaultdict(int)
     task_counts: dict[str, int] = defaultdict(int)

@@ -11,7 +11,6 @@ import threading
 
 import pytest
 
-from ghdag.config import env as env_mod
 from ghdag.core.stall_guard import (
     StallTracker,
     find_stalled_state_readers,
@@ -96,18 +95,6 @@ class TestStallTracker:
         with caplog.at_level("WARNING"):
             assert tracker.check(0.0) == []
         assert any("[stall-guard]" in r.message for r in caplog.records)
-
-
-class TestStallGuardEnv:
-
-
-    def test_interval_sec(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("GHDAG_ENGINE_STALL_INTERVAL_SEC", raising=False)
-        assert env_mod.stall_guard_interval_sec() == 30.0
-        monkeypatch.setenv("GHDAG_ENGINE_STALL_INTERVAL_SEC", "abc")
-        assert env_mod.stall_guard_interval_sec() == 30.0
-        monkeypatch.setenv("GHDAG_ENGINE_STALL_INTERVAL_SEC", "-1")
-        assert env_mod.stall_guard_interval_sec() == 30.0
 
 
 def _run_socketpair_integration(shell: str) -> None:
