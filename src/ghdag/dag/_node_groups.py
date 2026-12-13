@@ -96,8 +96,6 @@ class NodeGroups:
                 for uid, task in tasks.items()
                 if uses_node_group(task) and task.annotations.get("node_group") == name
             ]
-            if not members:
-                continue
             if all(uid in done for uid in members):
                 self._groups[name] = GroupBinding(
                     node=binding.node,

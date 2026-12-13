@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1205,6 +1205,19 @@ class TaskLauncher:
         if "_command_without_resume" not in task.annotations:
             return False
         return bool(_RESUME_ERROR_RE.search(stderr_text))
+
+    def release_finished_groups(
+        self,
+        tasks: Mapping[str, Task],
+        done: Collection[str],
+    ) -> list[str]:
+        """Release node-group holds using loaded tasks plus in-flight work."""
+        merged = dict(tasks)
+        for rt in self._running.values():
+            merged.setdefault(rt.task.uuid, rt.task)
+        for at in self._adopted.values():
+            merged.setdefault(at.task.uuid, at.task)
+        return self.node_launch.release_finished(merged, done)
 
     def is_running(self, uuid: str) -> bool:
         """Return True if the given task uuid is currently running or adopted."""
