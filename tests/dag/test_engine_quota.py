@@ -154,7 +154,6 @@ def test_resume_fallback_attaches_stall_tracker_for_cursor(
     tmp_path: Path, monkeypatch
 ) -> None:
     """Refs #6874."""
-    monkeypatch.delenv("GHDAG_ENGINE_STALL_GUARD", raising=False)
     config = DagConfig(
         exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
         exec_done_dir=tmp_path / "jobs" / "done",

@@ -12,6 +12,8 @@ from ghdag.core.models.metrics import FailureClass
 
 logger = logging.getLogger(__name__)
 
+QUOTA_DEFAULT_PAUSE_SECONDS = 18_000
+
 # Always treated as a question ending; language packs can only add to it.
 _BUILTIN_QUESTION_SUFFIXES: tuple[str, ...] = ("?",)
 

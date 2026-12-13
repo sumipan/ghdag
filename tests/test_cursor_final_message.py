@@ -190,7 +190,15 @@ class TestCursorStreamAdapterFinalMessage:
 class TestCallStreamNormalization:
     @pytest.fixture(autouse=True)
     def _stall_guard_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GHDAG_ENGINE_STALL_GUARD", "0")
+        import dataclasses
+
+        from ghdag.core.engine_spec import ENGINE_SPECS
+
+        monkeypatch.setitem(
+            ENGINE_SPECS,
+            "cursor",
+            dataclasses.replace(ENGINE_SPECS["cursor"], stall_guard=False),
+        )
 
     @patch("ghdag.llm.engines.subprocess.run")
     def test_call_cursor_stream_body_becomes_joined_turns(self, mock_run):

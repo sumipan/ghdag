@@ -15,6 +15,9 @@ from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
+STALL_GUARD_STALL_SEC = 180.0
+STALL_GUARD_INTERVAL_SEC = 30.0
+
 _STATE_SNAP_MARKER = "snap=$(command cat <&3)"
 # GNU ps on Linux truncates the args column; the snap prefix still appears in snapshots.
 _STATE_SNAP_PREFIX = "snap=$(command cat"

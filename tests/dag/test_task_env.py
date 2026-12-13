@@ -18,7 +18,6 @@ def test_task_env_deny_from_project_config(
     """Refs #9623 AC2."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
-    monkeypatch.delenv("GHDAG_TASK_ENV_ALLOW", raising=False)
     project_dir = tmp_path / ".ghdag"
     project_dir.mkdir(parents=True)
     (project_dir / "config.yml").write_text(
@@ -86,22 +85,10 @@ def test_launch_passes_task_env_to_child(mock_popen, tmp_path, monkeypatch) -> N
     assert env["PARENT_MARKER"] == "kept"
 
 
-@pytest.mark.parametrize(
-    "policy",
-    [
-        {"allow": "PATH"},
-        {"deny": "GHDAG_*"},
-    ],
-    ids=["allow_path", "deny_ghdag_prefix"],
-)
-def test_task_env_sets_workflow_dir_under_env_policy(monkeypatch, policy) -> None:
+def test_task_env_sets_workflow_dir_under_env_policy(monkeypatch) -> None:
     """Refs sumipan/ghdag#9063 AC6."""
-    monkeypatch.delenv("GHDAG_TASK_ENV_ALLOW", raising=False)
     monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
-    if "allow" in policy:
-        monkeypatch.setenv("GHDAG_TASK_ENV_ALLOW", policy["allow"])
-    if "deny" in policy:
-        monkeypatch.setenv("GHDAG_TASK_ENV_DENY", policy["deny"])
+    monkeypatch.setenv("GHDAG_TASK_ENV_DENY", "GHDAG_*")
     monkeypatch.setenv("PATH", "/bin")
     wf_dir = "/abs/workflow/templates"
     task = Task(
