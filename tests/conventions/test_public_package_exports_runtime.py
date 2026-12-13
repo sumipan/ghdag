@@ -28,7 +28,6 @@ CURATED_RUNTIME_EXPORTS: dict[str, frozenset[str]] = {
             "check_pipeline_status",
             "default_check_rejected",
             "execute_recover",
-            "extract_tee_target",
             "find_reply_block",
             "split_reply_block",
             "parse_fanout_spec",
