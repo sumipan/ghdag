@@ -384,3 +384,47 @@ def test_load_nodes_rejects_invalid_unavailable_engines(
     with pytest.raises(GhdagError) as exc_info:
         load_nodes(path)
     assert exc_info.value.code == "NODES_FILE_INVALID"
+
+
+def test_load_nodes_reads_optional_gui_session(tmp_path: Path) -> None:
+    """Refs #9895 AC1."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(
+        "nodes:\n"
+        "  - name: plain\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: h\n"
+        "    workdir: /w\n"
+        "  - name: gui-node\n"
+        "    labels: {impl: 1}\n"
+        "    ssh: h2\n"
+        "    workdir: /w2\n"
+        "    session: gui\n",
+        encoding="utf-8",
+    )
+    specs = load_nodes(path)
+    assert specs[0].session is None
+    assert specs[1].session == "gui"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "nodes:\n"
+            "  - {name: a, labels: {impl: 1}, ssh: h, workdir: /w, session: tty}\n"
+        ),
+        (
+            "nodes:\n"
+            "  - {name: a, local: true, labels: {impl: 1}, session: gui}\n"
+        ),
+    ],
+    ids=["unsupported_session_value", "gui_on_local_node"],
+)
+def test_load_nodes_rejects_invalid_session(tmp_path: Path, body: str) -> None:
+    """Refs #9895 AC1."""
+    path = tmp_path / "nodes.yml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(GhdagError) as exc_info:
+        load_nodes(path)
+    assert exc_info.value.code == "NODES_FILE_INVALID"
