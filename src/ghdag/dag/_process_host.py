@@ -19,6 +19,8 @@ from ghdag.dag._nodes import NodeSpec
 logger = logging.getLogger(__name__)
 
 WRAPPER_STARTED_MARKER = b"ghdag-wrap: started\n"
+QUOTA_REPORTS_BEGIN_MARKER = b"ghdag-quota-reports: begin\n"
+QUOTA_REPORTS_END_MARKER = b"ghdag-quota-reports: end\n"
 
 _SSH_ARGV: list[str] = [
     "ssh",
@@ -151,6 +153,25 @@ def split_wrapper_marker(stderr: bytes) -> tuple[bool, bytes]:
     return False, stderr
 
 
+def split_quota_reports(stderr: bytes) -> tuple[bytes, list[bytes]]:
+    """Extract quota report lines from the tail of remote *stderr*."""
+    begin = QUOTA_REPORTS_BEGIN_MARKER
+    idx = stderr.rfind(begin)
+    if idx == -1:
+        return stderr, []
+    before = stderr[:idx]
+    if before.endswith(b"\n"):
+        before = before[:-1]
+    block = stderr[idx + len(begin) :]
+    end_idx = block.find(QUOTA_REPORTS_END_MARKER)
+    if end_idx == -1:
+        body = block
+    else:
+        body = block[:end_idx]
+    lines = [line for line in body.splitlines() if line.strip()]
+    return before, lines
+
+
 def _stderr_tail(stderr: bytes, lines: int = 3) -> str:
     """Return the last *lines* lines of *stderr* joined by `` | ``."""
     text = stderr.decode("utf-8", errors="replace").strip()
@@ -211,6 +232,10 @@ def build_wrapper_script() -> str:
         'cd -- "$1" || exit 125; '
         'mkdir -p .ghdag || exit 125; '
         'f=".ghdag/$2.pgid"; '
+        'qv=".ghdag/$2.quota-view.json"; '
+        'qr=".ghdag/$2.quota-reports.jsonl"; '
+        'rm -f "$qr"; '
+        'if [ -f "$qv" ]; then export GHDAG_QUOTA_VIEW="$(pwd)/$qv"; fi; '
         "exec 3>&2 2>/dev/null; "
         "set -m; "
         'if [ -n "$3" ]; then '
@@ -222,7 +247,13 @@ def build_wrapper_script() -> str:
         "set +m; "
         'echo "$pid" > "$f"; '
         'wait "$pid"; rc=$?; '
-        'rm -f "$f"; '
+        'if [ -f "$qr" ] && [ -s "$qr" ]; then '
+        'printf "\\n" >&3; '
+        'printf "ghdag-quota-reports: begin\\n" >&3; '
+        'cat "$qr" >&3; '
+        'printf "ghdag-quota-reports: end\\n" >&3; '
+        "fi; "
+        'rm -f "$f" "$qr" "$qv" "${qv}.lock"; '
         'exit "$rc"'
     )
 

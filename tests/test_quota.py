@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.core.exceptions import ConfigError
-from ghdag.quota import QuotaGate
+from ghdag.quota import QuotaGate, build_task_view, task_quota
 
 JST = timezone(timedelta(hours=9))
 
@@ -145,5 +145,88 @@ def test_admission_decision_cause(
 
     assert decision.allowed is False
     assert decision.cause == expected_cause
+
+
+def test_task_quota_without_view_writes_controller_state(tmp_path: Path) -> None:
+    """Refs #9892 AC1."""
+    state_path = tmp_path / "quota-gate.json"
+    gate = task_quota(state_path)
+    gate.report(
+        engine="claude",
+        status="paused",
+        observed_at=_dt(12, 0),
+        kind="budget",
+        reason="limit",
+    )
+    assert QuotaGate(state_path).snapshot(now=_dt(12, 1)).engines["claude"].status == "paused"
+
+
+def test_task_quota_view_reports_without_touching_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9892 AC2."""
+    import json
+
+    controller_path = tmp_path / "never-created.json"
+    view_path = tmp_path / "task.quota-view.json"
+    reports_path = tmp_path / "task.quota-reports.jsonl"
+    base = QuotaGate(tmp_path / "seed-quota.json")
+    base.report(
+        engine="claude",
+        status="paused",
+        observed_at=_dt(11, 0),
+        kind="budget",
+        reason="limit",
+    )
+    view_payload = build_task_view(
+        base,
+        node="build-1",
+        unavailable_engines=(),
+        now=_dt(11, 0),
+    )
+    view_path.write_text(json.dumps(view_payload), encoding="utf-8")
+    monkeypatch.setenv("GHDAG_QUOTA_VIEW", str(view_path))
+    node_gate = task_quota(controller_path)
+    assert node_gate.snapshot(now=_dt(11, 1)).engines["claude"].status == "paused"
+    node_gate.report(
+        engine="cursor",
+        status="paused",
+        observed_at=_dt(11, 5),
+        kind="budget",
+        reason="limit",
+    )
+    assert node_gate.snapshot(now=_dt(11, 6)).engines["cursor"].status == "paused"
+    assert reports_path.is_file()
+    assert not controller_path.exists()
+    assert node_gate.snapshot(now=_dt(11, 6)).engines["claude"].status == "paused"
+    assert "cursor" in node_gate.snapshot(now=_dt(11, 6)).engines
+
+
+def test_task_quota_view_rejects_controller_only_clear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9892 AC3."""
+    import json
+
+    controller_path = tmp_path / "quota-gate.json"
+    view_path = tmp_path / "view.quota-view.json"
+    view_path.write_text(
+        json.dumps(
+            build_task_view(
+                QuotaGate(controller_path),
+                node="n",
+                unavailable_engines=(),
+                now=_dt(12, 0),
+            ),
+        ),
+        encoding="utf-8",
+    )
+    reports_path = tmp_path / "view.quota-reports.jsonl"
+    monkeypatch.setenv("GHDAG_QUOTA_VIEW", str(view_path))
+    node_gate = task_quota(controller_path)
+    with pytest.raises(ConfigError) as exc_info:
+        node_gate.clear(engine="claude", observed_at=_dt(12, 1))
+    assert exc_info.value.code == "QUOTA_INVALID_INPUT"
+    assert not reports_path.exists()
 
 
