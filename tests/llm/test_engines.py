@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -15,7 +16,11 @@ from ghdag.llm.engines import LLMResult, build_llm_cmd, call
 @pytest.fixture(autouse=True)
 def _stall_guard_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep cursor calls on the plain ``subprocess.run`` path these tests mock."""
-    monkeypatch.setenv("GHDAG_ENGINE_STALL_GUARD", "0")
+    monkeypatch.setitem(
+        ENGINE_SPECS,
+        "cursor",
+        dataclasses.replace(ENGINE_SPECS["cursor"], stall_guard=False),
+    )
 
 
 class TestLLMResultLatencyMs:

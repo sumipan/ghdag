@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import logging
 import shutil
@@ -15,6 +16,7 @@ import yaml
 
 from ghdag.core import engine_spec
 from ghdag.core.capabilities import TEXT_ONLY
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm import DANGEROUS_FULL_ACCESS, Permission, call
 from ghdag.llm.engines import EngineModelError, build_llm_cmd
@@ -32,7 +34,11 @@ _SECONDARY_RESET = 1766103600
 @pytest.fixture(autouse=True)
 def _stall_guard_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep cursor calls on the plain ``subprocess.run`` path these tests mock."""
-    monkeypatch.setenv("GHDAG_ENGINE_STALL_GUARD", "0")
+    monkeypatch.setitem(
+        ENGINE_SPECS,
+        "cursor",
+        dataclasses.replace(ENGINE_SPECS["cursor"], stall_guard=False),
+    )
 
 
 def _last_subprocess_cmd(mock_run: MagicMock) -> list:

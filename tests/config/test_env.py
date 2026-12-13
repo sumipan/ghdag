@@ -2,11 +2,40 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
 from ghdag.config import env
+
+_ENV_READ_RE = re.compile(
+    r"""os\.environ(?:\.get)?\(\s*["']([A-Z][A-Z0-9_]*)["']"""
+)
+
+_ENV_VAR_TABLE = frozenset(
+    {
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_REPOSITORIES",
+        "ENABLE_GIT",
+        "CODEX_HOME",
+        "GHDAG_AUDIT_PATH",
+        "GHDAG_LLM_MODELS",
+        "GHDAG_ENGINE_MODULES",
+        "GHDAG_ENGINE_ISOLATION",
+        "GHDAG_VCS_CONFIG",
+        "GHDAG_STATE_DIR",
+        "GHDAG_LANGUAGE_PACK",
+        "GHDAG_TASK_ENV_DENY",
+        "GHDAG_REDACT_PATTERNS",
+        "GHDAG_ETAG_CACHE",
+        "GHDAG_FORGE",
+        "GHDAG_FORGE_ROOT",
+        "GHDAG_EXEC_JSONL",
+        "GHDAG_RUN_RECORDER",
+    }
+)
 
 
 def test_github_token_prefers_github_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -102,14 +131,6 @@ def test_state_dir_set(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 _ENV_ACCESSOR_CASES: list[tuple[str, str, object, object]] = [
   # name, env var, env value (None=unset), expected or exception type
-    ("quota_default_pause_seconds", "GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS", None, 18000),
-    ("quota_default_pause_seconds", "GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS", "3600", 3600),
-    ("quota_default_pause_seconds", "GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS", "x", ValueError),
-    ("ghdag_rate_limit_max_wait_sec", "GHDAG_RATE_LIMIT_MAX_WAIT_SEC", None, 900),
-    ("ghdag_rate_limit_max_wait_sec", "GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "", 900),
-    ("ghdag_rate_limit_max_wait_sec", "GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "  ", 900),
-    ("ghdag_rate_limit_max_wait_sec", "GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "120", 120),
-    ("ghdag_rate_limit_max_wait_sec", "GHDAG_RATE_LIMIT_MAX_WAIT_SEC", "nope", 900),
     ("ghdag_etag_cache", "GHDAG_ETAG_CACHE", None, None),
     ("ghdag_etag_cache", "GHDAG_ETAG_CACHE", "/tmp/etag", "/tmp/etag"),
     ("ghdag_forge", "GHDAG_FORGE", None, None),
@@ -147,8 +168,6 @@ def test_central_env_accessors(
 
 _TARGET_ENV_VARS = frozenset(
     {
-        "GHDAG_QUOTA_DEFAULT_PAUSE_SECONDS",
-        "GHDAG_RATE_LIMIT_MAX_WAIT_SEC",
         "GHDAG_ETAG_CACHE",
         "GHDAG_FORGE",
         "GHDAG_FORGE_ROOT",
@@ -157,8 +176,17 @@ _TARGET_ENV_VARS = frozenset(
 )
 
 
+def test_env_reads_match_table() -> None:
+    """Refs #9583 AC1."""
+    env_py = (
+        Path(__file__).resolve().parents[2] / "src" / "ghdag" / "config" / "env.py"
+    )
+    found = frozenset(_ENV_READ_RE.findall(env_py.read_text(encoding="utf-8")))
+    assert found == _ENV_VAR_TABLE
+
+
 def test_ghdag_owned_env_reads_only_in_config_env() -> None:
-    """Refs sumipan/ghdag#7545 — os.environ reads for six vars live only in env.py."""
+    """Refs sumipan/ghdag#7545 — os.environ reads for four vars live only in env.py."""
     src = Path(__file__).resolve().parents[2] / "src" / "ghdag"
     env_py = src / "config" / "env.py"
     offenders: list[str] = []

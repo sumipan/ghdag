@@ -12,6 +12,7 @@ from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineErrorKind
 from ghdag.llm.adapters.failure_classification import (
+    QUOTA_DEFAULT_PAUSE_SECONDS,
     classify_common_failure,
     looks_like_question,
 )
@@ -242,13 +243,13 @@ def _classify_error(message: str, observed_at: datetime) -> tuple[EngineErrorKin
     lower = message.lower()
     if "quota" in lower and "exhaust" in lower:
         resume_at = _parse_reset_at(message) or (
-            observed_at + timedelta(seconds=env.quota_default_pause_seconds())
+            observed_at + timedelta(seconds=QUOTA_DEFAULT_PAUSE_SECONDS)
         )
         return EngineErrorKind.QUOTA_EXHAUSTED, False, resume_at
     if "usage limit" in lower:
         # "You've hit your usage limit. ... try again at Sep 10th, 2026 2:13 AM." (observed 2026-09-09)
         resume_at = _parse_reset_at(message) or (
-            observed_at + timedelta(seconds=env.quota_default_pause_seconds())
+            observed_at + timedelta(seconds=QUOTA_DEFAULT_PAUSE_SECONDS)
         )
         return EngineErrorKind.QUOTA_EXHAUSTED, False, resume_at
     if "rate limit" in lower or "ratelimit" in lower:
