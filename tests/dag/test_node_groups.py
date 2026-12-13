@@ -133,11 +133,15 @@ def test_waiting_slots_counts_released_group_with_startable_work(tmp_path: Path)
             annotations={"node_group": "blocked-g", "node_label": "impl"},
         ),
         "hold": _task("hold", group="hold", label="impl"),
+        "fin": _task("fin", group="fin-g", label="impl"),
     }
     groups.acquire("hold", "n2", "impl")
-    groups.update_startable(tasks, set())
+    groups.acquire("fin-g", "n3", "impl")
+    groups.release_finished(tasks, {"fin"})
+    assert groups.lookup("fin-g").holding is False
+    groups.update_startable(tasks, {"fin"})
     assert groups.waiting_slots() == {"n1": {"impl": 1}}
 
     groups.acquire("g", "n1", "impl")
-    groups.update_startable(tasks, set())
+    groups.update_startable(tasks, {"fin"})
     assert groups.waiting_slots() == {}
