@@ -543,3 +543,82 @@ def test_waiting_groups_block_new_pick_but_not_each_other(tmp_path: Path) -> Non
         plan = LaunchPlan(cwd="/tmp", engine="shell", busy_counts={})
         assert gate.check(uid, task, plan).outcome == "pass"
         assert plan.node == "n1"
+
+
+def test_node_gate_routes_engine_away_from_unavailable_node(
+    tmp_path: Path,
+) -> None:
+    """Refs #9892 AC8."""
+    nodes = [
+        NodeSpec(
+            name="n1",
+            labels=("impl",),
+            ssh="h1",
+            workdir="/w",
+            label_limits=(("impl", 1),),
+            unavailable_engines=("codex",),
+        ),
+        NodeSpec(
+            name="n2",
+            labels=("impl",),
+            ssh="h2",
+            workdir="/w2",
+            label_limits=(("impl", 1),),
+        ),
+    ]
+    gate = NodeGate(
+        nodes,
+        NodeGroups(tmp_path / "groups.json", lambda: 0.0),
+        NodeState(tmp_path, lambda: 0.0, tmp_path / "audit.jsonl"),
+    )
+    codex_task = Task(
+        uuid="codex-task",
+        command="codex exec",
+        engine="codex",
+        annotations={"node_label": "impl"},
+    )
+    codex_plan = LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+    verdict = gate.check("codex-task", codex_task, codex_plan)
+    assert verdict.outcome == "pass"
+    assert codex_plan.node == "n2"
+
+    claude_task = Task(
+        uuid="claude-task",
+        command="claude -p hi",
+        engine="claude",
+        annotations={"node_label": "impl"},
+    )
+    claude_plan = LaunchPlan(cwd=str(tmp_path), engine="claude", busy_counts={})
+    assert gate.check("claude-task", claude_task, claude_plan).outcome == "pass"
+    assert claude_plan.node == "n1"
+
+
+def test_node_gate_fails_when_only_node_blocks_engine(tmp_path: Path) -> None:
+    """Refs #9892 AC8."""
+    nodes = [
+        NodeSpec(
+            name="n1",
+            labels=("impl",),
+            ssh="h1",
+            workdir="/w",
+            label_limits=(("impl", 1),),
+            unavailable_engines=("codex",),
+        ),
+    ]
+    gate = NodeGate(
+        nodes,
+        NodeGroups(tmp_path / "groups.json", lambda: 0.0),
+        NodeState(tmp_path, lambda: 0.0, tmp_path / "audit.jsonl"),
+    )
+    task = Task(
+        uuid="t",
+        command="codex exec",
+        engine="codex",
+        annotations={"node_label": "impl"},
+    )
+    plan = LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+    verdict = gate.check("t", task, plan)
+    assert verdict.outcome == "fail"
+    assert verdict.failure_message is not None
+    assert "impl" in verdict.failure_message
+    assert "codex" in verdict.failure_message

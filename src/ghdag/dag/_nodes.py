@@ -9,6 +9,7 @@ from typing import Literal
 
 import yaml
 
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 
 __all__ = ["NodeSpec", "NodesFile", "load_nodes", "pick_node"]
@@ -24,6 +25,7 @@ class NodeSpec:
     max_parallel: int = 1
     local: bool = False
     spill: bool = False
+    unavailable_engines: tuple[str, ...] = ()
 
 
 def load_nodes(path: str | Path) -> list[NodeSpec]:
@@ -146,6 +148,7 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
             f"{prefix}: 'max_parallel' must be at least 1 (got {max_parallel})",
             code="NODES_FILE_INVALID",
         )
+    unavailable_engines = _parse_unavailable_engines(item, prefix, local=local)
     return NodeSpec(
         name=name,
         labels=labels,
@@ -155,7 +158,45 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         label_limits=label_limits,
         local=local,
         spill=spill,
+        unavailable_engines=unavailable_engines,
     )
+
+
+def _parse_unavailable_engines(
+    item: dict[object, object],
+    prefix: str,
+    *,
+    local: bool,
+) -> tuple[str, ...]:
+    if "unavailable_engines" not in item:
+        return ()
+    raw = item.get("unavailable_engines")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise GhdagError(
+            f"{prefix}: 'unavailable_engines' must be a list of engine names",
+            code="NODES_FILE_INVALID",
+        )
+    if local and raw:
+        raise GhdagError(
+            f"{prefix}: 'unavailable_engines' cannot be set on a local node",
+            code="NODES_FILE_INVALID",
+        )
+    names: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, str) or not entry:
+            raise GhdagError(
+                f"{prefix}: 'unavailable_engines' entries must be non-empty strings",
+                code="NODES_FILE_INVALID",
+            )
+        if entry not in ENGINE_SPECS:
+            raise GhdagError(
+                f"{prefix}: unknown engine {entry!r} in unavailable_engines",
+                code="NODES_FILE_INVALID",
+            )
+        names.append(entry)
+    return tuple(names)
 
 
 def _parse_labels(
