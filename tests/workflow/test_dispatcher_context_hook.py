@@ -14,6 +14,7 @@ from ghdag_workflow_conftest_helpers import (
     _make_dispatcher,
     _make_extended_workflow,
     _make_issue,
+    _write_folder_workflow,
 )
 
 from ghdag.core.models.workflow import (
@@ -153,9 +154,6 @@ class TestTC9ContextHook:
 def _write_hook_workflow(wf_dir: Path, *, hook_cmd: str, order_body: str) -> str:
     import json
 
-    tdir = wf_dir / "templates"
-    tdir.mkdir(parents=True)
-    (tdir / "step.md").write_text(order_body, encoding="utf-8")
     yaml_content = f"""\
 name: wf-hook
 template_dir: templates
@@ -170,7 +168,10 @@ handlers:
         model: bash
         engine: shell
 """
-    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    wf_sub = _write_folder_workflow(wf_dir, "wf", yaml_content)
+    tdir = wf_sub / "templates"
+    tdir.mkdir(parents=True, exist_ok=True)
+    (tdir / "step.md").write_text(order_body, encoding="utf-8")
     return str(tdir.resolve())
 
 
@@ -178,10 +179,11 @@ def _dispatch_hook_workflow(tmp_path: Path) -> str:
     workflow = load_workflows(tmp_path)[0]
     queue = tmp_path / "queue"
     queue.mkdir()
+    template_root = Path(workflow.template_dir or tmp_path)
     task_queue = TaskQueue(
         state_dir=tmp_path / ".pipeline-state",
         exec_jsonl_path=queue / "exec.jsonl",
-        order_builder=TemplateOrderBuilder(tmp_path / "templates"),
+        order_builder=TemplateOrderBuilder(template_root),
         queue_dir=str(queue),
     )
     github = MagicMock(spec=ForgePort)

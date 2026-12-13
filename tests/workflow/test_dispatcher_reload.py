@@ -8,6 +8,8 @@ import shutil
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
 from ghdag.core.models.workflow import WorkflowConfig
 from ghdag.core.ports.forge import ForgePort
 from ghdag.pipeline.llm_pipeline import build_order_builders
@@ -70,11 +72,9 @@ polling_interval: 0
 def _setup_workflow_dir(tmp_path: Path, yaml_content: str, templates: list[str]) -> Path:
     workflows_dir = tmp_path / "workflows"
     workflows_dir.mkdir(exist_ok=True)
-    (workflows_dir / "test.yml").write_text(yaml_content)
-    tdir = workflows_dir / "templates"
-    tdir.mkdir(exist_ok=True)
+    wf_dir = _write_folder_workflow(workflows_dir, "test", yaml_content)
     for name in templates:
-        (tdir / f"{name}.md").write_text(f"# {name}\n")
+        (wf_dir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
     return workflows_dir
 
 
@@ -93,7 +93,7 @@ class TestAC2InvalidYamlFallback:
         )
 
         # Corrupt the yml before run
-        (workflows_dir / "test.yml").write_text("invalid: yaml: {broken")
+        _write_folder_workflow(workflows_dir, "test", "invalid: yaml: {broken")
 
         dispatcher.run(max_iterations=1)  # must not raise
 
@@ -122,15 +122,18 @@ def _write_workflow_bundle(
     tpl_b_step: str = "from tpl_b",
 ) -> None:
     workflows_dir.mkdir(parents=True, exist_ok=True)
-    (workflows_dir / "wf.yml").write_text(wf_yaml)
-    tpl_a = workflows_dir / "tpl_a"
+    wf_dir = _write_folder_workflow(workflows_dir, "wf", wf_yaml)
+    tpl_a = wf_dir / "tpl_a"
     tpl_a.mkdir(exist_ok=True)
-    (tpl_a / "step.md").write_text(tpl_a_step)
-    tpl_b = workflows_dir / "tpl_b"
+    (tpl_a / "step.md").write_text(tpl_a_step, encoding="utf-8")
+    tpl_b = wf_dir / "tpl_b"
     tpl_b.mkdir(exist_ok=True)
-    (tpl_b / "step.md").write_text(tpl_b_step)
+    (tpl_b / "step.md").write_text(tpl_b_step, encoding="utf-8")
     if wf2_yaml is not None:
-        (workflows_dir / "wf2.yml").write_text(wf2_yaml)
+        wf2_dir = _write_folder_workflow(workflows_dir, "wf2", wf2_yaml)
+        tpl_b = wf2_dir / "tpl_b"
+        tpl_b.mkdir(exist_ok=True)
+        (tpl_b / "step.md").write_text(tpl_b_step, encoding="utf-8")
 
 
 _WF_TPL_A = """\
@@ -194,8 +197,8 @@ class TestHotReloadOrderBuilders:
         )
         assert task_queue.order_builder_for("wf").build_order("step", {}) == "from tpl_a"
 
-        (workflows_dir / "wf.yml").write_text(_WF_TPL_B)
-        _bump_mtime_ahead(workflows_dir / "wf.yml")
+        _write_folder_workflow(workflows_dir, "wf", _WF_TPL_B)
+        _bump_mtime_ahead(workflows_dir / "wf" / "workflow.yml")
         dispatcher._maybe_reload_workflows()
 
         assert task_queue.order_builder_for("wf").build_order("step", {}) == "from tpl_b"
@@ -256,14 +259,14 @@ def test_reload_keeps_previous_definition_of_broken_file_and_applies_others(
     """Refs Issue #9062 AC4 — per-file reload keeps prior definition for broken files."""
     workflows_dir = tmp_path / "workflows"
     workflows_dir.mkdir(parents=True)
-    (workflows_dir / "a.yml").write_text(_WF_A)
-    (workflows_dir / "b.yml").write_text(_WF_B_INITIAL)
-    tpl_a = workflows_dir / "tpl_a"
-    tpl_a.mkdir()
-    (tpl_a / "step.md").write_text("a step\n")
-    tpl_b = workflows_dir / "tpl_b"
-    tpl_b.mkdir()
-    (tpl_b / "step.md").write_text("b step\n")
+    a_dir = _write_folder_workflow(workflows_dir, "a", _WF_A)
+    b_dir = _write_folder_workflow(workflows_dir, "b", _WF_B_INITIAL)
+    tpl_a = a_dir / "tpl_a"
+    tpl_a.mkdir(exist_ok=True)
+    (tpl_a / "step.md").write_text("a step\n", encoding="utf-8")
+    tpl_b = b_dir / "tpl_b"
+    tpl_b.mkdir(exist_ok=True)
+    (tpl_b / "step.md").write_text("b step\n", encoding="utf-8")
 
     initial = load_workflows(workflows_dir)
     task_queue = _make_real_pipeline(tmp_path, initial)
@@ -279,10 +282,10 @@ def test_reload_keeps_previous_definition_of_broken_file_and_applies_others(
     )
     assert len(dispatcher._workflows) == 2
 
-    (workflows_dir / "a.yml").write_text("invalid: yaml: {broken")
-    (workflows_dir / "b.yml").write_text(_WF_B_UPDATED)
-    _bump_mtime_ahead(workflows_dir / "a.yml")
-    _bump_mtime_ahead(workflows_dir / "b.yml")
+    _write_folder_workflow(workflows_dir, "a", "invalid: yaml: {broken")
+    _write_folder_workflow(workflows_dir, "b", _WF_B_UPDATED)
+    _bump_mtime_ahead(workflows_dir / "a" / "workflow.yml")
+    _bump_mtime_ahead(workflows_dir / "b" / "workflow.yml")
     dispatcher._maybe_reload_workflows()
 
     by_name = {wf.name: wf for wf in dispatcher._workflows}
@@ -299,7 +302,7 @@ def test_reload_keeps_previous_definition_of_broken_file_and_applies_others(
     ]
     a_failures = [
         r for r in records
-        if r.get("event_type") == "workflow_load_failed" and r.get("file") == "a.yml"
+        if r.get("event_type") == "workflow_load_failed" and r.get("file") == "a/workflow.yml"
     ]
     assert len(a_failures) == 1
 
@@ -342,8 +345,8 @@ def test_reload_detects_folder_workflow_change(tmp_path: Path) -> None:
     workflows_dir = tmp_path / "workflows"
     review = workflows_dir / "review"
     review.mkdir(parents=True)
-    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
-    (review / "step.md").write_text("step\n", encoding="utf-8")
+    (review / "workflow.yml").write_text( _REVIEW_INITIAL)
+    (review / "step.md").write_text("step\n")
 
     initial = load_workflows(workflows_dir)
     task_queue = _make_real_pipeline(tmp_path, initial)
@@ -356,7 +359,7 @@ def test_reload_detects_folder_workflow_change(tmp_path: Path) -> None:
     )
     assert len(dispatcher._workflows[0].triggers) == 1
 
-    (review / "workflow.yml").write_text(_REVIEW_UPDATED, encoding="utf-8")
+    (review / "workflow.yml").write_text( _REVIEW_UPDATED)
     _bump_mtime_ahead(review / "workflow.yml")
     dispatcher._maybe_reload_workflows()
 
@@ -391,13 +394,11 @@ polling_interval: 0
 
 
 def test_reload_duplicate_name_keeps_running_definition(tmp_path: Path) -> None:
-    """Refs Issue #9064 AC10 — duplicate folder workflow does not replace flat definition."""
+    """Refs #9240 — duplicate folder workflow keeps the definition that was already running."""
     workflows_dir = tmp_path / "workflows"
     workflows_dir.mkdir(parents=True)
-    (workflows_dir / "dup.yml").write_text(_DUP_FLAT, encoding="utf-8")
-    templates = workflows_dir / "templates"
-    templates.mkdir()
-    (templates / "step.md").write_text("step\n", encoding="utf-8")
+    dup_a = _write_folder_workflow(workflows_dir, "dup", _DUP_FLAT)
+    (dup_a / "step.md").write_text("step\n", encoding="utf-8")
     queue_dir = tmp_path / "queue"
     queue_dir.mkdir(parents=True, exist_ok=True)
 
@@ -412,11 +413,9 @@ def test_reload_duplicate_name_keeps_running_definition(tmp_path: Path) -> None:
     )
     assert dispatcher._workflows[0].triggers[0].label == "dup:ready"
 
-    folder_dup = workflows_dir / "dup"
-    folder_dup.mkdir()
-    (folder_dup / "workflow.yml").write_text(_DUP_FOLDER, encoding="utf-8")
-    (folder_dup / "step.md").write_text("step\n", encoding="utf-8")
-    _bump_mtime_ahead(folder_dup / "workflow.yml")
+    dup_b = _write_folder_workflow(workflows_dir, "dup-alt", _DUP_FOLDER)
+    (dup_b / "step.md").write_text("step\n", encoding="utf-8")
+    _bump_mtime_ahead(dup_b / "workflow.yml")
     dispatcher._maybe_reload_workflows()
 
     by_name = {wf.name: wf for wf in dispatcher._workflows}
@@ -442,8 +441,8 @@ def test_reload_skips_when_workflows_dir_is_missing(tmp_path: Path) -> None:
     workflows_dir = tmp_path / "workflows"
     review = workflows_dir / "review"
     review.mkdir(parents=True)
-    (review / "workflow.yml").write_text(_REVIEW_INITIAL, encoding="utf-8")
-    (review / "step.md").write_text("step\n", encoding="utf-8")
+    (review / "workflow.yml").write_text( _REVIEW_INITIAL)
+    (review / "step.md").write_text("step\n")
 
     initial = load_workflows(workflows_dir)
     task_queue = _make_real_pipeline(tmp_path, initial)

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.core.models.workflow import StepConfig
 from ghdag.io.audit import AuditContext
@@ -20,7 +21,7 @@ def _make_templates(base_dir: Path, *names: str) -> None:
     tdir = base_dir / "templates"
     tdir.mkdir(exist_ok=True)
     for name in names:
-        (tdir / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+        (tdir / f"{name}.md").write_text(f"# {name}\n")
 
 
 def _make_queue(tmp_path, monkeypatch: pytest.MonkeyPatch) -> TaskQueue:
@@ -67,8 +68,8 @@ handlers:
         node_label: "${node}"
         node_group: "${pipeline_id}"
 """
-    (tmp_path / "wf.yml").write_text(yaml_content, encoding="utf-8")
-    _make_templates(tmp_path, "step1")
+    wf_dir = _write_folder_workflow(tmp_path, "wf", yaml_content)
+    (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
     steps = load_workflows(tmp_path)[0].handlers["h"].steps
     api = _make_queue(tmp_path, monkeypatch)
     context = {"workflow_name": "wf", "node": "impl", "pipeline_id": "p-1"}

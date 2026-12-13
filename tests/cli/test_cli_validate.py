@@ -6,13 +6,14 @@ import json
 from pathlib import Path
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 
 def _make_templates(workflow_dir: Path, *names: str) -> None:
     templates = workflow_dir / "templates"
     templates.mkdir(exist_ok=True)
     for name in names:
-        (templates / f"{name}.md").write_text(f"# {name}\n", encoding="utf-8")
+        (templates / f"{name}.md").write_text(f"# {name}\n")
 
 
 class TestValidateCli:
@@ -30,8 +31,8 @@ handlers:
       - template: step1
         model: claude-sonnet-4-6
 """
-        (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "step1")
+        wf_dir = _write_folder_workflow(tmp_path, "test", yaml_content)
+        (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
 
         main(["validate", str(tmp_path)])
         captured = capsys.readouterr()
@@ -52,8 +53,8 @@ handlers:
         model: claude-sonnet-4-6
         engine: nonexistent
 """
-        (tmp_path / "bad.yml").write_text(yaml_content, encoding="utf-8")
-        _make_templates(tmp_path, "step1")
+        wf_dir = _write_folder_workflow(tmp_path, "bad", yaml_content)
+        (wf_dir / "step1.md").write_text("# step1\n", encoding="utf-8")
 
         with pytest.raises(SystemExit) as exc:
             main(["validate", str(tmp_path), "--json"])
@@ -62,7 +63,7 @@ handlers:
         payload = json.loads(captured.out)
         assert payload["valid"] is False
         assert payload["errors"][0]["code"] == "STEP_ENGINE_UNKNOWN"
-        assert str(payload["errors"][0]["file"]).endswith("bad.yml")
+        assert payload["errors"][0]["file"] == "bad/workflow.yml"
 
     def test_missing_directory_exit_two(self, capsys):
         from ghdag.cli import main
@@ -104,9 +105,10 @@ handlers:
 
 
 def _write_mixed_workflows(directory: Path) -> None:
-    (directory / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
-    (directory / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
-    _make_templates(directory, "step")
+    good_dir = _write_folder_workflow(directory, "good", _MIXED_GOOD_YAML)
+    bad_dir = _write_folder_workflow(directory, "bad", _MIXED_BAD_YAML)
+    _make_templates(good_dir, "step")
+    _make_templates(bad_dir, "step")
 
 
 def test_validate_mixed_dir_reports_same_json(tmp_path, capsys) -> None:
@@ -123,30 +125,46 @@ def test_validate_mixed_dir_reports_same_json(tmp_path, capsys) -> None:
     assert payload["files"] == 2
     assert payload["workflows"] == ["good"]
     assert len(payload["errors"]) == 1
-    assert payload["errors"][0]["file"] == "bad.yml"
+    assert payload["errors"][0]["file"] == "bad/workflow.yml"
     assert payload["errors"][0]["code"] == "STEP_ENGINE_UNKNOWN"
     assert payload["errors"][0]["hint"]
 
 
-def test_validate_lists_yml_before_yaml(tmp_path, capsys) -> None:
-    """Workflow names keep the loader order: *.yml first, then *.yaml."""
+def test_validate_reports_misplaced_flat_yaml_exit_three(tmp_path, capsys) -> None:
+    """Refs #9240 AC4 — validate reports WORKFLOW_FILE_MISPLACED for top-level YAML."""
     from ghdag.cli import main
 
-    (tmp_path / "a.yaml").write_text(
-        _MIXED_GOOD_YAML.replace("name: good", "name: from-yaml"), encoding="utf-8"
+    review_yaml = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: h
+handlers:
+  h:
+    steps:
+      - template: p1
+        engine: shell
+"""
+    (tmp_path / "old.yml").write_text(
+        review_yaml.replace("name: review", "name: old"), encoding="utf-8",
     )
-    (tmp_path / "b.yml").write_text(
-        _MIXED_GOOD_YAML.replace("name: good", "name: from-yml"), encoding="utf-8"
-    )
-    _make_templates(tmp_path, "step")
+    review = _write_folder_workflow(tmp_path, "review", review_yaml)
+    (review / "p1.md").write_text('echo "ok"\n', encoding="utf-8")
 
-    main(["validate", str(tmp_path), "--json"])
+    with pytest.raises(SystemExit) as exc:
+        main(["validate", str(tmp_path), "--json"])
+    assert exc.value.code == 3
     payload = json.loads(capsys.readouterr().out)
-    assert payload["workflows"] == ["from-yml", "from-yaml"]
+    assert payload["workflows"] == ["review"]
+    assert len(payload["errors"]) == 1
+    err = payload["errors"][0]
+    assert err["file"] == "old.yml"
+    assert err["code"] == "WORKFLOW_FILE_MISPLACED"
+    assert err.get("hint") and "old/workflow.yml" in err["hint"]
 
 
-def test_validate_duplicate_name_across_layouts_exit_three(tmp_path, capsys) -> None:
-    """Refs Issue #9064 AC6 — validate reports duplicate names from mixed layouts."""
+def test_validate_duplicate_name_across_two_folders_exit_three(tmp_path, capsys) -> None:
+    """Refs #9240 — validate reports duplicate names from two folder workflows."""
     from ghdag.cli import main
 
     shell_yaml = """\
@@ -160,12 +178,10 @@ handlers:
       - template: p1
         engine: shell
 """
-    (tmp_path / "dup.yml").write_text(shell_yaml, encoding="utf-8")
-    _make_templates(tmp_path, "p1")
-    folder_dup = tmp_path / "dup"
-    folder_dup.mkdir()
-    (folder_dup / "workflow.yml").write_text(shell_yaml, encoding="utf-8")
-    (folder_dup / "p1.md").write_text('echo "dup"\n', encoding="utf-8")
+    folder_a = _write_folder_workflow(tmp_path, "a", shell_yaml)
+    folder_b = _write_folder_workflow(tmp_path, "b", shell_yaml)
+    (folder_a / "p1.md").write_text('echo "a"\n', encoding="utf-8")
+    (folder_b / "p1.md").write_text('echo "b"\n', encoding="utf-8")
 
     with pytest.raises(SystemExit) as exc:
         main(["validate", str(tmp_path), "--json"])
@@ -174,7 +190,7 @@ handlers:
     assert payload["valid"] is False
     assert len(payload["errors"]) == 2
     paths = {e["file"] for e in payload["errors"]}
-    assert paths == {"dup.yml", "dup/workflow.yml"}
+    assert paths == {"a/workflow.yml", "b/workflow.yml"}
     for entry in payload["errors"]:
         assert entry["code"] == "WORKFLOW_NAME_DUPLICATE"
         assert entry["hint"]

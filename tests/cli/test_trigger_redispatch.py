@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from unittest.mock import MagicMock, patch
 
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
 
 class TestTriggerRedispatch:
     def test_redispatch_reason_recorded_in_audit(self, tmp_path, monkeypatch):
@@ -13,14 +15,10 @@ class TestTriggerRedispatch:
         monkeypatch.chdir(tmp_path)
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("", encoding="utf-8")
+        exec_jsonl.write_text("")
         workflows_dir = tmp_path / "workflows"
         workflows_dir.mkdir()
-        templates = workflows_dir / "templates"
-        templates.mkdir()
-        (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-        (workflows_dir / "host.yml").write_text(
-            """
+        yaml_content = """
 name: host
 template_dir: templates
 polling_interval: 30
@@ -33,9 +31,11 @@ handlers:
       - id: p1
         template: p1
         model: claude-opus-4-6
-""".strip(),
-            encoding="utf-8",
-        )
+""".strip()
+        host_dir = _write_folder_workflow(workflows_dir, "host", yaml_content)
+        templates = host_dir / "templates"
+        templates.mkdir(exist_ok=True)
+        (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
 
         issue = {"number": 2876, "labels": [], "title": "test", "body": ""}
         mock_github = MagicMock()

@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 _WORKFLOW_YAML = """
 name: host
@@ -26,10 +27,10 @@ handlers:
 def _setup_workflow_dir(root: Path) -> Path:
     workflows_dir = root / "workflows"
     workflows_dir.mkdir(exist_ok=True)
-    templates = workflows_dir / "templates"
+    host_dir = _write_folder_workflow(workflows_dir, "host", _WORKFLOW_YAML)
+    templates = host_dir / "templates"
     templates.mkdir(exist_ok=True)
     (templates / "p1.md").write_text("order ${issue_number}", encoding="utf-8")
-    (workflows_dir / "host.yml").write_text(_WORKFLOW_YAML, encoding="utf-8")
     return workflows_dir
 
 
@@ -93,7 +94,7 @@ class TestTriggerStateDirDerivation:
         repo_root = tmp_path / "repo"
         exec_jsonl = repo_root / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("", encoding="utf-8")
+        exec_jsonl.write_text("")
 
         workflows_dir = _setup_workflow_dir(repo_root)
         captured = {}
@@ -119,7 +120,7 @@ class TestTriggerStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("", encoding="utf-8")
+        exec_jsonl.write_text("")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         custom_state_dir = str(tmp_path / "custom-state")
@@ -144,7 +145,7 @@ class TestTriggerStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("", encoding="utf-8")
+        exec_jsonl.write_text("")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         captured = {}
@@ -174,7 +175,7 @@ class TestWatchStateDirDerivation:
 
         exec_jsonl = tmp_path / "jobs" / "exec.jsonl"
         exec_jsonl.parent.mkdir(parents=True)
-        exec_jsonl.write_text("", encoding="utf-8")
+        exec_jsonl.write_text("")
         workflows_dir = _setup_workflow_dir(tmp_path)
 
         custom_state_dir = str(tmp_path / "custom-state")

@@ -279,6 +279,13 @@ def sample_ndjson_engine(monkeypatch: pytest.MonkeyPatch):
     _unregister_engine(_SAMPLE_NDJSON)
 
 
+def _write_folder_workflow(parent: Path, folder_name: str, yaml_content: str) -> Path:
+    wf_dir = parent / folder_name
+    wf_dir.mkdir(parents=True, exist_ok=True)
+    (wf_dir / "workflow.yml").write_text(yaml_content, encoding="utf-8")
+    return wf_dir
+
+
 def _workflow_dir(tmp_path: Path, *, engine: str) -> Path:
     yaml_content = f"""\
 name: test
@@ -292,10 +299,8 @@ handlers:
         engine: {engine}
         model: {_SAMPLE_MODEL}
 """
-    (tmp_path / "test.yml").write_text(yaml_content, encoding="utf-8")
-    templates = tmp_path / "templates"
-    templates.mkdir(exist_ok=True)
-    (templates / "step1.md").write_text("# step\n", encoding="utf-8")
+    wf_dir = _write_folder_workflow(tmp_path, "test", yaml_content)
+    (wf_dir / "step1.md").write_text("# step\n", encoding="utf-8")
     return tmp_path
 
 

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import get_type_hints
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 from ghdag.core.ports.forge import ForgePort
 from ghdag.github_client import GitHubClient
@@ -63,11 +64,7 @@ _UNKNOWN_FORGE_MSG = (
 
 def _write_minimal_run_workflow(workflows_dir: Path) -> None:
     workflows_dir.mkdir(parents=True, exist_ok=True)
-    tdir = workflows_dir / "templates"
-    tdir.mkdir(exist_ok=True)
-    (tdir / "t1.md").write_text("echo hello\n", encoding="utf-8")
-    (workflows_dir / "sample.yml").write_text(
-        """\
+    yaml_content = """\
 name: sample
 triggers:
   - label: "pipeline:develop-ready"
@@ -78,9 +75,9 @@ handlers:
       - id: step1
         template: t1
         engine: shell
-""",
-        encoding="utf-8",
-    )
+"""
+    wf_dir = _write_folder_workflow(workflows_dir, "sample", yaml_content)
+    (wf_dir / "t1.md").write_text("echo hello\n", encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -121,7 +118,7 @@ def test_unknown_forge_fails_with_same_message(
     workflows_dir = tmp_path / "workflows"
     _write_minimal_run_workflow(workflows_dir)
     exec_jsonl = tmp_path / "exec.jsonl"
-    exec_jsonl.write_text("", encoding="utf-8")
+    exec_jsonl.write_text("")
 
     if entrypoint == "github_cli":
         from ghdag.github_cli import cli_main

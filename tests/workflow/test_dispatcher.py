@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
+
 from ghdag.core.exceptions import RateLimitError
 from ghdag.core.models.workflow import (
     HandlerConfig,
@@ -188,9 +190,6 @@ def test_dispatch_rate_limit_without_reset_continues(tmp_path):
 
 def _write_workflow_dir_fixture(wf_dir: Path, *, order_marker: str) -> str:
     """Write a minimal workflow; return resolved template_dir path."""
-    tdir = wf_dir / "templates"
-    tdir.mkdir(parents=True)
-    (tdir / "step.md").write_text(order_marker, encoding="utf-8")
     yaml_content = """\
 name: wf-dir
 template_dir: templates
@@ -204,17 +203,21 @@ handlers:
         model: bash
         engine: shell
 """
-    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    wf_sub = _write_folder_workflow(wf_dir, "wf", yaml_content)
+    tdir = wf_sub / "templates"
+    tdir.mkdir(parents=True)
+    (tdir / "step.md").write_text(order_marker)
     return str(tdir.resolve())
 
 
 def _dispatch_loaded_workflow(tmp_path: Path, workflow) -> None:
     queue = tmp_path / "queue"
     queue.mkdir()
+    template_root = Path(workflow.template_dir or tmp_path)
     task_queue = TaskQueue(
         state_dir=tmp_path / ".pipeline-state",
         exec_jsonl_path=queue / "exec.jsonl",
-        order_builder=TemplateOrderBuilder(tmp_path / "templates"),
+        order_builder=TemplateOrderBuilder(template_root),
         queue_dir=str(queue),
     )
     github = MagicMock(spec=ForgePort)
@@ -267,9 +270,6 @@ def test_dispatch_records_workflow_dir_annotation(tmp_path: Path) -> None:
 
 
 def _write_workflow_without_template_dir(wf_dir: Path, *, marker: str) -> None:
-    tdir = wf_dir / "templates"
-    tdir.mkdir(parents=True)
-    (tdir / "p1.md").write_text(marker, encoding="utf-8")
     yaml_content = """\
 name: cwd-wf
 triggers:
@@ -283,4 +283,5 @@ handlers:
         model: bash
         engine: shell
 """
-    (wf_dir / "wf.yml").write_text(yaml_content, encoding="utf-8")
+    wf_sub = _write_folder_workflow(wf_dir, "wf", yaml_content)
+    (wf_sub / "p1.md").write_text(marker)

@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from ghdag_workflow_conftest_helpers import _write_folder_workflow
 
 
 class TestTriggerNormal:
@@ -34,11 +35,9 @@ handlers:
         template: p1-implement
         model: claude-sonnet-4-6
 """
-        (workflows_dir / "test.yml").write_text(yaml_content, encoding="utf-8")
-        tdir = workflows_dir / "templates"
-        tdir.mkdir(exist_ok=True)
-        (tdir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
-        (tdir / "p1-implement.md").write_text("# p1-implement\n", encoding="utf-8")
+        wf_dir = _write_folder_workflow(workflows_dir, "test", yaml_content)
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
+        (wf_dir / "p1-implement.md").write_text("# p1-implement\n", encoding="utf-8")
 
     def test_trigger_with_workflow_option(self, tmp_path):
         workflows_dir = tmp_path / "workflows"
@@ -110,10 +109,8 @@ handlers:
       - template: brushup
         model: claude-opus-4-6
 """
-        (workflows_dir / "test.yml").write_text(yaml_content, encoding="utf-8")
-        tdir = workflows_dir / "templates"
-        tdir.mkdir(exist_ok=True)
-        (tdir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
+        wf_dir = _write_folder_workflow(workflows_dir, "test", yaml_content)
+        (wf_dir / "brushup.md").write_text("# brushup\n", encoding="utf-8")
 
     def test_trigger_nonexistent_dir_exits_2(self, capsys):
         from ghdag.cli import main
@@ -202,7 +199,7 @@ class TestTriggerStructuredErrors:
     def test_invalid_yaml_exits_3_without_traceback(self, tmp_path, capsys):
         workflows_dir = tmp_path / "workflows"
         workflows_dir.mkdir()
-        (workflows_dir / "bad.yml").write_text("name: [\n", encoding="utf-8")
+        _write_folder_workflow(workflows_dir, "bad", "name: [\n")
         from ghdag.cli import main
 
         with pytest.raises(SystemExit) as exc:
@@ -247,11 +244,12 @@ handlers:
 
 def _write_mixed_workflows(workflows_dir: Path) -> None:
     workflows_dir.mkdir(exist_ok=True)
-    (workflows_dir / "good.yml").write_text(_MIXED_GOOD_YAML, encoding="utf-8")
-    (workflows_dir / "bad.yml").write_text(_MIXED_BAD_YAML, encoding="utf-8")
-    tdir = workflows_dir / "templates"
-    tdir.mkdir(exist_ok=True)
-    (tdir / "step.md").write_text("# step\n", encoding="utf-8")
+    good_dir = _write_folder_workflow(workflows_dir, "good", _MIXED_GOOD_YAML)
+    bad_dir = _write_folder_workflow(workflows_dir, "bad", _MIXED_BAD_YAML)
+    for wf in (good_dir, bad_dir):
+        tdir = wf / "templates"
+        tdir.mkdir(exist_ok=True)
+        (tdir / "step.md").write_text("# step\n", encoding="utf-8")
 
 
 class TestTriggerPartialLoad:
@@ -333,10 +331,8 @@ handlers:
       - template: step
         engine: shell
 """
-    (workflows_dir / "a.yml").write_text(self_yaml, encoding="utf-8")
-    tdir = workflows_dir / "templates"
-    tdir.mkdir()
-    (tdir / "step.md").write_text('echo "a"\n', encoding="utf-8")
+    a_dir = _write_folder_workflow(workflows_dir, "a", self_yaml)
+    (a_dir / "step.md").write_text('echo "a"\n', encoding="utf-8")
     review = workflows_dir / "review"
     review.mkdir()
     review_yaml = """\
@@ -350,8 +346,8 @@ handlers:
       - template: step
         engine: shell
 """
-    (review / "workflow.yml").write_text(review_yaml, encoding="utf-8")
-    (review / "step.md").write_text('echo "review"\n', encoding="utf-8")
+    (review / "workflow.yml").write_text( review_yaml)
+    (review / "step.md").write_text('echo "review"\n')
     exec_md = tmp_path / "exec.jsonl"
     exec_md.write_text("")
 
@@ -390,3 +386,67 @@ handlers:
         ])
 
     assert trigger_state["workflow_name"] == "review"
+
+
+def test_trigger_runs_folder_workflow_when_flat_yaml_is_misplaced(tmp_path):
+    """Refs #9240 AC7 — trigger --workflow selects folder definition beside misplaced YAML."""
+    workflows_dir = tmp_path / "workflows"
+    workflows_dir.mkdir()
+    review_yaml = """\
+name: review
+triggers:
+  - label: "review:ready"
+    handler: run
+handlers:
+  run:
+    steps:
+      - template: step
+        engine: shell
+"""
+    (workflows_dir / "old.yml").write_text(
+        review_yaml.replace("name: review", "name: old"), encoding="utf-8",
+    )
+    review = _write_folder_workflow(workflows_dir, "review", review_yaml)
+    (review / "step.md").write_text('echo "ok"\n', encoding="utf-8")
+    exec_md = tmp_path / "exec.jsonl"
+    exec_md.write_text('{"uuid":"prev"}\n')
+
+    mock_dispatch_result = MagicMock()
+    mock_dispatch_result.status = "dispatched"
+    mock_dispatch_result.reason = ""
+    mock_dispatch_result.exec_lines = ['{"uuid": "2", "command": "cat"}']
+    issue_data = {
+        "number": 10, "title": "T", "body": "", "labels": [], "url": "",
+    }
+    mock_github_client = MagicMock()
+    mock_github_client.issue_get.return_value = issue_data
+    trigger_state: dict[str, object] = {"workflow_name": None, "dispatched": False}
+
+    class FakeDispatcher:
+        def __init__(self, workflows, *args, **kwargs):
+            trigger_state["workflow_name"] = workflows[0].name
+
+        def dispatch(self, issue, *args, **kwargs):
+            trigger_state["dispatched"] = True
+            return mock_dispatch_result
+
+    with patch("ghdag.workflow.dispatcher.WorkflowDispatcher", FakeDispatcher), \
+         patch(
+            "ghdag.github_client.create_github_clients",
+            return_value=[mock_github_client],
+        ), \
+         patch("ghdag.pipeline.task_queue.TaskQueue"), \
+         patch("ghdag.pipeline.order.TemplateOrderBuilder"):
+        from ghdag.cli import main
+        main([
+            "trigger", "10",
+            "--handler", "run",
+            "--workflow", "review",
+            "--workflows-dir", str(workflows_dir),
+            "--exec-jsonl", str(exec_md),
+        ])
+
+    assert trigger_state["workflow_name"] == "review"
+    assert trigger_state["dispatched"] is True
+    lines = [ln for ln in exec_md.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    assert len(lines) == 1
