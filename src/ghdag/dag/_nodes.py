@@ -23,6 +23,7 @@ class NodeSpec:
     label_limits: tuple[tuple[str, int], ...]
     max_parallel: int = 1
     local: bool = False
+    spill: bool = False
 
 
 def load_nodes(path: str | Path) -> list[NodeSpec]:
@@ -88,17 +89,28 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
     return specs
 
 
+def _parse_optional_bool(
+    item: dict[object, object],
+    key: str,
+    prefix: str,
+    *,
+    default: bool = False,
+) -> bool:
+    raw = item.get(key, default)
+    if not isinstance(raw, bool):
+        raise GhdagError(
+            f"{prefix}: '{key}' must be a boolean",
+            code="NODES_FILE_INVALID",
+        )
+    return raw
+
+
 def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
     name = item.get("name")
     if not isinstance(name, str) or not name:
         raise GhdagError(f"{prefix}: 'name' must be a non-empty string", code="NODES_FILE_INVALID")
-    local_raw = item.get("local", False)
-    if not isinstance(local_raw, bool):
-        raise GhdagError(
-            f"{prefix}: 'local' must be a boolean",
-            code="NODES_FILE_INVALID",
-        )
-    local = local_raw
+    local = _parse_optional_bool(item, "local", prefix)
+    spill = _parse_optional_bool(item, "spill", prefix)
     labels, label_limits, default_max_parallel = _parse_labels(item.get("labels"), prefix)
     if local:
         if "ssh" in item or "workdir" in item:
@@ -142,6 +154,7 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         max_parallel=max_parallel,
         label_limits=label_limits,
         local=local,
+        spill=spill,
     )
 
 
@@ -226,16 +239,31 @@ class NodesFile:
         return True
 
 
+def add_counts(
+    base: dict[str, dict[str, int]],
+    extra: Mapping[str, Mapping[str, int]],
+) -> dict[str, dict[str, int]]:
+    """Return base with per-label counts from extra merged in."""
+    merged = {name: dict(labels) for name, labels in base.items()}
+    for node_name, labels in extra.items():
+        node_counts = merged.setdefault(node_name, {})
+        for label_name, occupied in labels.items():
+            node_counts[label_name] = node_counts.get(label_name, 0) + occupied
+    return merged
+
+
 def pick_node(
     nodes: Sequence[NodeSpec],
     label: str,
     busy: Mapping[str, Mapping[str, int]],
 ) -> NodeSpec | Literal["wait", "missing"]:
-    """Pick the first matching node with capacity, or wait / missing."""
+    """Pick the least-loaded matching node with capacity, or wait / missing."""
     matching = [n for n in nodes if label in n.labels]
     if not matching:
         return "missing"
     limits_by_node = {n.name: dict(n.label_limits) for n in matching}
+    order = {n.name: index for index, n in enumerate(nodes)}
+    candidates: list[NodeSpec] = []
     for node in matching:
         node_busy = busy.get(node.name, {})
         total = sum(node_busy.values())
@@ -245,5 +273,14 @@ def pick_node(
             continue
         if total >= node.max_parallel:
             continue
-        return node
-    return "wait"
+        candidates.append(node)
+    if not candidates:
+        return "wait"
+
+    def sort_key(node: NodeSpec) -> tuple[bool, float, int]:
+        label_cap = limits_by_node[node.name].get(label, 0)
+        label_busy = busy.get(node.name, {}).get(label, 0)
+        ratio = label_busy / label_cap if label_cap else float("inf")
+        return (node.spill, ratio, order[node.name])
+
+    return min(candidates, key=sort_key)

@@ -158,6 +158,7 @@ class DagEngine:
 
             self._propagate_dep_failed(known_done, known_succeeded)
             self._launcher.node_launch.release_finished(self._tasks, known_done)
+            self._launcher.node_launch.update_startable(self._tasks, known_done)
 
             gate = self._exclusive_gate(known_done, known_succeeded)
             self._write_exclusive_state(gate)
