@@ -18,11 +18,6 @@ from ghdag.ui.monitor import extract_engine_model
             "claude/sonnet-4-6",
         ),
         (
-            "cat jobs/o.md | gemini -p 'Execute' --model 'gemini-2.5-flash' --approval-mode yolo",
-            "gemini -p --model 'gemini-2.5-flash' --approval-mode yolo < jobs/o.md",
-            "gemini/2.5-flash",
-        ),
-        (
             "agent --model 'auto' -p --force < jobs/o.md",
             "cursor-agent --model 'auto' -p --force < jobs/o.md",
             "cursor/auto",

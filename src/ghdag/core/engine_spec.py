@@ -23,7 +23,7 @@ class InputMode(Enum):
 
 class PromptFlag(Enum):
     NONE = auto()       # do not emit the flag at all (shell, codex)
-    FLAG_ONLY = auto()  # `-p` only, no value (claude, gemini, cursor)
+    FLAG_ONLY = auto()  # `-p` only, no value (claude, cursor)
 
 
 DangerFlagPosition = Literal["leading", "trailing"]
@@ -101,33 +101,6 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             "claude-haiku-4-5-20251001",
         ),
         quota_probe_model="claude-haiku-4-5-20251001",
-    ),
-    "gemini": EngineSpec(
-        name="gemini", cli="gemini",
-        input_mode=InputMode.STDIN,
-        prompt_flag=PromptFlag.FLAG_ONLY,
-        prompt_flag_token="-p",
-        model_flag="--model",
-        default_model="gemini-2.5-flash",
-        danger_flag=None,
-        danger_flag_position="trailing",
-        extra_args=("--approval-mode", "yolo"),
-        verified=False,
-        unsupported_permission_attrs=frozenset(
-            {
-                "disallowed_tools",
-                "allowed_tools",
-                "permission_mode",
-                "stream",
-                "sandbox",
-                "resume",
-                "web_search",
-            }
-        ),
-        allowed_models=(
-            "gemini-2.5-pro",
-            "gemini-2.5-flash",
-        ),
     ),
     "cursor": EngineSpec(
         name="cursor", cli="cursor-agent",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -10,7 +11,12 @@ import ghdag.llm
 from ghdag.core.capabilities import JSON_ONLY
 from ghdag.core.exceptions import LLMParseError
 from ghdag.llm import Permission, call, load_engine_models, validate_engine_model
-from ghdag.llm.engines import ENGINE_DEFAULTS, EngineModelError, LLMResult, list_models
+from ghdag.llm.engines import (
+    ENGINE_DEFAULTS,
+    EngineModelError,
+    LLMResult,
+    list_models,
+)
 
 
 class TestEngineModels:
@@ -31,11 +37,6 @@ class TestValidateEngineModel:
         """model=None → engine default"""
         result = validate_engine_model("claude", None)
         assert result == ENGINE_DEFAULTS["claude"]
-
-    def test_default_model_gemini(self):
-        """model=None → engine default"""
-        result = validate_engine_model("gemini", None)
-        assert result == ENGINE_DEFAULTS["gemini"]
 
     def test_valid_cursor_model(self):
         """cursor + allowed model → returned as-is"""
@@ -66,7 +67,7 @@ def test_validate_engine_model_models_rejects_unlisted_model():
 def test_validate_engine_model_models_unknown_engine():
     """Refs sumipan/ghdag#9321 AC-3 — engine absent from explicit table."""
     with pytest.raises(EngineModelError) as exc_info:
-        validate_engine_model("gemini", "m-x", models={"claude": ["m-x"]})
+        validate_engine_model("cursor", "m-x", models={"claude": ["m-x"]})
     assert exc_info.value.code == "ENGINE_UNKNOWN"
 
 
@@ -83,6 +84,31 @@ def test_validate_engine_model_models_ignores_env_and_previous_table(
     with pytest.raises(EngineModelError) as exc_info:
         validate_engine_model("claude", "m-x", models={"claude": ["m-y"]})
     assert exc_info.value.code == "MODEL_NOT_ALLOWED"
+
+
+@pytest.mark.parametrize("model", [None, "orphan-model"])
+@patch("ghdag.llm.engines.subprocess.run")
+def test_call_rejects_unregistered_engine_listed_in_models_file(
+    mock_run: MagicMock,
+    model: str | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9420 AC2 — YAML-only engines are rejected without spawning a process."""
+    import ghdag.llm.engines as engines_mod
+
+    yaml_path = tmp_path / "llm-models.yml"
+    yaml_path.write_text("engines:\n  yaml-only-engine: [orphan-model]\n", encoding="utf-8")
+    monkeypatch.setenv("GHDAG_LLM_MODELS", str(yaml_path))
+    engines_mod._ENGINE_MODELS = None
+    try:
+        with pytest.raises(EngineModelError) as exc_info:
+            call("hello", route=[("yaml-only-engine", model)])
+        assert exc_info.value.code == "ENGINE_UNKNOWN"
+        mock_run.assert_not_called()
+    finally:
+        monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
+        engines_mod._ENGINE_MODELS = None
 
 
 def test_load_engine_models_is_public(tmp_path):

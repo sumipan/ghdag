@@ -83,7 +83,6 @@ class TestMonitor:
 
         assert extract_engine_model("claude -p 'hello'") == "claude"
         assert extract_engine_model("claude --model claude-sonnet-4-6 -p 'hello'") == "claude/sonnet-4-6"
-        assert extract_engine_model("gemini -p 'hi' --model gemini-2.5-flash") == "gemini/2.5-flash"
         assert extract_engine_model("echo hello") == ""
 
     def test_build_rows_prefers_recorded_registered_engine(self, tmp_path, monkeypatch):
