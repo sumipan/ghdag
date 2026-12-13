@@ -80,7 +80,6 @@ def test_second_group_waits_until_first_group_finishes(tmp_path: Path) -> None:
         cwd=str(tmp_path),
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
     engine = DagEngine(config, hooks=hooks)
     _run_engine_with_timeout(engine, timeout=10.0)
 
@@ -128,7 +127,6 @@ def test_failed_group_releases_slot_after_dep_failed(tmp_path: Path) -> None:
         cwd=str(tmp_path),
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
     engine = DagEngine(config, hooks=hooks)
     _run_engine_with_timeout(engine, timeout=10.0)
 
@@ -188,7 +186,6 @@ def test_released_group_runs_before_later_group_in_exec_file(tmp_path: Path) -> 
         cwd=str(tmp_path),
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
     engine = DagEngine(config, hooks=hooks)
     _run_engine_with_timeout(engine, timeout=10.0)
 

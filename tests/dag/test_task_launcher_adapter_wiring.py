@@ -23,8 +23,6 @@ def _make_config(tmp_path):
 
 def _make_engine(tmp_path):
     hooks = MagicMock(spec=DagHooks)
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     return DagEngine(_make_config(tmp_path), hooks), hooks
 
 

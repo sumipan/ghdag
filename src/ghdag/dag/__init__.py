@@ -13,7 +13,7 @@ from ghdag.core.vocabulary import (
     REPLY_BLOCK_INFO,
 )
 
-from ._util import WaitQuotaSignal, check_pipeline_status, default_check_rejected, parse_wait_quota_signal
+from ._util import WaitQuotaSignal, default_check_rejected, parse_wait_quota_signal
 from .audit_hooks import AuditHooks
 from .engine import DagEngine
 from .fanout import FanOutSpec, parse_fanout_spec
@@ -31,7 +31,6 @@ __all__ = [
     "PIPELINE_WAIT_QUOTA",
     "Task",
     "WaitQuotaSignal",
-    "check_pipeline_status",
     "default_check_rejected",
     "execute_recover",
     "find_reply_block",

@@ -17,7 +17,6 @@ CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
             "get_command_adapter",
             "TaskResult",
             "read_result",
-            "wait_for_result",
             "wait_result",
             "write_task_exit_audit",
         }

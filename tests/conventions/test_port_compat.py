@@ -18,8 +18,6 @@ _DAGHOOKS_BASELINE: frozenset[str] = frozenset({
     "on_task_cancelled",
     "on_task_progress",
     "on_shutdown",
-    "check_rejected",
-    "check_pipeline_status",
     "check_promote_target",
 })
 

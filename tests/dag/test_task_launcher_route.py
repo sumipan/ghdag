@@ -28,8 +28,6 @@ def _make_launcher(tmp_path: Path) -> TaskLauncher:
         audit_path=jobs / "audit.jsonl",
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     return TaskLauncher(
         config,
         hooks,

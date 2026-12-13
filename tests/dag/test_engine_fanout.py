@@ -39,12 +39,6 @@ class _CapturingHooks:
     def on_shutdown(self, signum):
         pass
 
-    def check_rejected(self, result_path):
-        return False
-
-    def check_pipeline_status(self, result_path):
-        return None
-
     def on_task_start(self, uuid, task):
         pass
 

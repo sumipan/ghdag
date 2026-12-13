@@ -52,7 +52,6 @@ def _make_launcher(
         max_repair_turns=max_repair_turns,
     )
     hooks = MemoryHooks()
-    hooks.pipeline_status = PIPELINE_REPLY_BLOCK_FAILED
     fm = MagicMock()
     gate = quota_gate or QuotaGate(jobs / "quota-gate.json", audit_path=jobs / "audit.jsonl")
     return TaskLauncher(

@@ -60,8 +60,6 @@ def test_draining_one_engine_still_launches_other_engine(tmp_path: Path, fake_cl
 
     config = DagConfig(exec_jsonl_path=exec_path, exec_done_dir=done_dir, poll_interval=0.01)
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     engine._quota_gate.drain(engine="claude", now=datetime(2026, 9, 2, 12, 0, tzinfo=JST))
 
@@ -88,8 +86,6 @@ def test_launch_popen_failure_rolls_back_running_reservation(tmp_path: Path) -> 
 
     config = DagConfig(exec_jsonl_path=exec_path, exec_done_dir=done_dir)
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     task = Task(uuid="task-1", command="claude -p hello", depends=[])
 
@@ -108,8 +104,6 @@ def test_resume_fallback_relaunches_async_without_blocking(tmp_path: Path, fake_
         exec_done_dir=tmp_path / "jobs" / "done",
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     task = Task(
         uuid="task-1",
@@ -159,8 +153,6 @@ def test_resume_fallback_attaches_stall_tracker_for_cursor(
         exec_done_dir=tmp_path / "jobs" / "done",
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     original_command = "agent -p --force < order.md"
     task = Task(
@@ -219,8 +211,6 @@ def test_resume_fallback_command_forms_unchanged_across_engines(
         exec_done_dir=tmp_path / "jobs" / "done",
     )
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     task = Task(
         uuid=f"task-{engine_name}",
@@ -273,8 +263,6 @@ def test_enqueue_records_are_kept_without_task_ledger(tmp_path: Path) -> None:
 
     config = DagConfig(exec_jsonl_path=exec_path, exec_done_dir=done_dir)
     hooks = MagicMock()
-    hooks.check_rejected.return_value = False
-    hooks.check_pipeline_status.return_value = None
     engine = DagEngine(config, hooks)
     engine._quota_gate.report(
         engine="claude",

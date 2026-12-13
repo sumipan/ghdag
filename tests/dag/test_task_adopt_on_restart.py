@@ -345,8 +345,6 @@ class TestEngineAdoptOnce:
             lock_file=str(tmp_path / "lock"),
         )
         hooks = MagicMock()
-        hooks.check_rejected.return_value = None
-        hooks.check_pipeline_status.return_value = None
         engine = DagEngine(config, hooks=hooks)
 
         adopt_event = threading.Event()
