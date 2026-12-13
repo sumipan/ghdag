@@ -282,7 +282,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 |---|---|
 | Working directory of tasks | `ghdag run` starts tasks with `cwd` set to the parent of the directory that holds `exec.jsonl` (for `jobs/exec.jsonl`, the repository root) |
 | One runner per queue | `DagEngine` holds `<queue dir>/.ghdag.lock`; a second runner on the same queue logs "Another DagEngine is already running" and stops |
-| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, `check_rejected` is true as soon as one hook returns true, and `check_pipeline_status` / `check_promote_target` use the first non-`None` return. A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND` before the runner starts |
+| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see [Reply block](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND` before the runner starts |
 | `watch` and rate limits | `watch` never sleeps on a rate limit. After a `RateLimitError` it skips polls until the reset time (log: `rate limited: skip poll until <ISO8601>`), and it doubles the polling interval while the remaining quota is low. Pause-file checks and workflow hot reload keep running |
 | `trigger --redispatch` | Increments the handler generation and starts a new run, for when `dag recover` is not possible; `--reason` is written to `audit.jsonl` |
 | `dag recover` | Clears the done markers of failed and pending steps so the runner runs them again; running steps are left alone. Existing result files are first moved to `<result>.prev-<timestamp>` unless `--keep-results` is given |
@@ -313,13 +313,13 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 |---|---|
 | `ghdag` | `GhdagError` |
 | `ghdag.cli` | `main` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `check_pipeline_status`, `default_check_rejected`, `execute_recover`, `extract_tee_target`, `find_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
 | `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage` |
-| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `wait_for_result`, `write_task_exit_audit` |
+| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `issue_status`, `read_exclusive_gate` |
 | `ghdag.tool` | `ToolDef` |
@@ -341,7 +341,6 @@ Intake:
 | `TaskQueue.enqueue_records` | `(records, audit_context=None) -> None`; appends pre-built exec records |
 | `TaskQueue.write_order` | `(ts, order_uuid, content, queue_dir, engine="claude", order_footer_fn=None) -> str` |
 | `TaskQueue.set_order_builders` | `(mapping) -> None`; replaces the per-workflow builders |
-| `ghdag.pipeline.wait_for_result` | `(exec_done_dir, uuid, *, timeout, poll_interval=0.5) -> tuple[str, str]` |
 | `ghdag.forge.get_forge` | `(repo=None) -> ForgePort` |
 | `ghdag.forge.GitHubClient` | `(token=None, repo=None, etag_cache_path=None, rate_limit_max_wait_sec=None)` |
 | `ghdag.forge.LocalForge` | `(root, *, repo="local/forge", checks_command=None)` |
@@ -351,6 +350,9 @@ Execution and inspection:
 | Callable | Signature |
 |---|---|
 | `ghdag.dag.DagEngine` | `(config: DagConfig, hooks: DagHooks \| None = None)`; `.run()` blocks until shutdown |
+| `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TimeoutError` after `timeout` seconds |
+| `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker |
+| `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; an invalid block raises `ReplyBlockError` |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |
@@ -395,6 +397,21 @@ Helpers that have no package-level export and are imported from their module:
 | `ghdag.config.language` | `load_language_pack(path)`, `get_language_pack()` (cached per process) |
 
 The `STATE_*` identifiers are language-neutral: `pending_deps`, `pending_run`, `running`, `deferred`, `ok`, `fail`, `rejected`, `empty`, `engine_error`, `unknown`. Use `state_label()` for display text.
+
+### `TaskResult`
+
+A frozen dataclass returned by `wait_result` and `read_result`. `jobs_dir` is the queue directory; only result files named the way `TaskQueue` names them are found.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | `str` | `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` (non-zero exit code) or `other` (every other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>`) |
+| `done` | `str` | First line of the done marker |
+| `body` | `str` | Result text without the reply block, stripped; empty when there is no result file |
+| `reply` | `ReplyBlock \| None` | The parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`); `None` when it is absent or invalid |
+| `output_tail` | `str` | For a task that did not succeed, the last 2000 characters of `body`, or of the newest stderr log when `body` is empty; otherwise empty |
+| `stderr_path` | `str \| None` | Newest stderr log of a task that did not succeed |
+
+The done marker can appear before the stderr log is written, so `output_tail` and `stderr_path` may be empty or out of date right after completion; call `read_result` again to refresh them.
 
 ### `LLMResult`
 
@@ -475,7 +492,7 @@ These are the extension points. All are `typing.Protocol` classes.
 
 | Protocol | Defined in | Implement to |
 |---|---|---|
-| `DagHooks` | `ghdag.core.ports.dag_hooks` (re-exported by `ghdag.dag`) | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_progress`, `on_shutdown`, and decide `check_rejected`, `check_pipeline_status`, `check_promote_target`. Subclass `ghdag.dag.hooks.DefaultHooks` and load the module with `ghdag run --hooks` |
+| `DagHooks` | `ghdag.core.ports.dag_hooks` (re-exported by `ghdag.dag`) | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Subclass `ghdag.dag.hooks.DefaultHooks` and load the module with `ghdag run --hooks` |
 | `ForgePort` | `ghdag.core.ports.forge` | Provide an Issue / PR backend (`GitHubClient` and `LocalForge` implement it) |
 | `GitHubIssuePort` | `ghdag.core.ports.github` | The smaller Issue client that `WorkflowDispatcher` needs (`get_issue`, `list_issues`, `update_label`, `add_comment`, ...) |
 | `OrderBuilder` | `ghdag.core.ports.order` | Build order text: `build_order(step_id, context) -> str` |
@@ -551,7 +568,7 @@ The intake side and the execution side never import each other; `import-linter` 
 | Launch | A task starts when every task in `depends` has succeeded and `QuotaGate.admit` admits its engine. Each task runs in its own process group, with the environment described under [Task environment](#task-environment) |
 | Dependency failure | Tasks downstream of a failed task get `DEP_FAILED` |
 | Timeout / cancel | SIGTERM to the process group, SIGKILL after `DagConfig.kill_grace`; done marker `TIMEOUT` / `CANCELLED` |
-| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`). It carries the task status, and `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. |
+| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`). When the process exits `0` without an engine error, this block is the only part of the result text that decides how the task is closed: `status: rejected` gives `REJECTED_FINAL`, `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, `status: wait_quota` keeps the task pending, and `status: ok` or no block is a success unless the result is [empty](#done-markers). `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. |
 | Repair turn | When the reply block or fan-out is invalid and the task has a stored session, the runner resumes that session once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`). The relaunch goes through quota admission like any launch; if it is refused, the original failure stands |
 | Quota wait | A task whose reply block reports `status: wait_quota` stays pending without a done marker. The named engines are paused in the quota gate and the task is relaunched when one of them is available again |
 | Retry | Retryable engine errors are relaunched up to `DagConfig.max_retry` times |
@@ -666,7 +683,7 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 | `ENGINE_ENVIRONMENT_ERROR` | Engine environment problem, such as a missing binary | same name |
 | `INTERACTIVE_PROMPT` | The engine stopped to ask a question | same name |
 | `TIMEOUT` | Task timeout | same name |
-| `EMPTY_RESULT` | The engine produced no result text | same name |
+| `EMPTY_RESULT` | An LLM task exited `0` but its result is empty or only whitespace. A task that runs no LLM engine (for example `shell`) succeeds with an empty result | same name |
 | `DEP_FAILED` | An upstream task failed | same name |
 | `PIPELINE_FAILED:<reason>` | The task reported a failure status | `PIPELINE_FAILED` |
 | `FANOUT_CHILD_FAILED` / `FANOUT_PARSE_FAILED` | Fan-out failures | same name |
@@ -807,6 +824,7 @@ Every Python module under `src/ghdag/`.
 | `core/exceptions.py` | `GhdagError` and the GitHub API exception hierarchy |
 | `core/parsers.py` | Token usage parsing helpers |
 | `core/reply_block.py` | Reply-block parsing (`ReplyBlockError`) |
+| `core/result_text.py` | What counts as an empty result, and for which engines it is a failure |
 | `core/stall_guard.py` | Stall detection for cursor tasks (`StallTracker`) |
 | `core/vocabulary.py` | Done markers, queue file naming, reply-block and fan-out conventions |
 | `core/models/__init__.py` | Package marker |
@@ -829,6 +847,8 @@ Every Python module under `src/ghdag/`.
 | `dag/audit_hooks.py` | `AuditHooks`: `DefaultHooks` plus `audit.jsonl` writes |
 | `dag/circuit_breaker.py` | `CircuitBreakerPolicy`: consecutive-failure breaker |
 | `dag/completion.py` | `decide_completion`: the pure decision of how a finished task is closed |
+| `dag/completion_apply.py` | Applies the decision: done marker, hooks, metrics, promotion |
+| `dag/completion_facts.py` | Reads the exit code, engine output and reply block that `decide_completion` needs |
 | `dag/engine.py` | `DagEngine`: main loop, signal handling, dependency resolution |
 | `dag/engine_quarantine.py` | `EngineQuarantine`: temporary launch block for broken engines |
 | `dag/fanout.py` | Fan-out spec parsing and child record building (`FanoutError`) |
@@ -882,7 +902,7 @@ Every Python module under `src/ghdag/`.
 | `pipeline/state.py` | Idempotency key and front matter helpers |
 | `pipeline/status.py` | Task state identifiers (`task_status`, `STATE_*`) and `state_label` |
 | `pipeline/task_queue.py` | `TaskQueue` |
-| `pipeline/wait.py` | `wait_for_result`: done-marker polling |
+| `pipeline/task_result.py` | `TaskResult`, `wait_result`, `read_result`: a finished task's done marker, result body and reply block |
 | `schemas/__init__.py` | Bundled JSON Schema loader |
 | `tool/__init__.py` | Tool definition API |
 | `tool/cli.py` | `ghdag tools list` handler |
