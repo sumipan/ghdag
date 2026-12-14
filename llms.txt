@@ -9,9 +9,9 @@
 - [Public API](README.md#public-api): supported import paths, package exports, key signatures
 - [Design and extension points](README.md#design-and-extension-points): hooks, workflow hooks, order builders, engines, forge, language pack, quota
 - [Architecture](README.md#architecture): processes, runner lifecycle, exclusive tasks, MCP, forges, Web UI
-- [Configuration](README.md#configuration): environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, quota state, language pack
-- [Environment variables](README.md#environment-variables): full table of variables ghdag reads
-- [Workflow YAML](README.md#workflow-yaml): layouts, validation, handler fields, context hooks
+- [Configuration](README.md#configuration): `.ghdag/` project settings, environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, quota state, language pack
+- [Environment variables](README.md#environment-variables): the remaining variables ghdag reads (tokens, repositories, forge, queue path)
+- [Workflow YAML](README.md#workflow-yaml): folder layout, validation, handler fields, context hooks
 - [exec.jsonl task fields](README.md#execjsonl-task-fields): one queue line per task
 - [Done markers](README.md#done-markers): values in `done/<uuid>` and failure classes
 - [Permissions](README.md#permissions): `Permission` presets and container sandbox fields
@@ -60,19 +60,21 @@ Module entry points ([Module entry points](README.md#module-entry-points)):
 - [Design and extension points](README.md#design-and-extension-points): `ghdag run --hooks MODULE` loads `DagHooks` subclasses (`HOOKS_CLASS` or first public hook class on `DefaultHooks`)
 - Workflow handler `context_hook`: shell printing JSON merged into template variables ([Workflow YAML](README.md#workflow-yaml), schema `context-hook-output`)
 - `OrderBuilder` on `TaskQueue`: custom order file generation ([Public API](README.md#public-api))
-- `register_engine` with `GHDAG_ENGINE_MODULES`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
+- `register_engine` with `engine_modules` in `.ghdag/config.yml`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
 - `GHDAG_FORGE` / `GHDAG_FORGE_ROOT`: GitHub or `local` forge ([Architecture](README.md#architecture))
-- `GHDAG_LANGUAGE_PACK`: UI strings and state labels ([Configuration](README.md#configuration))
+- `.ghdag/language.yml`: UI strings and state labels ([Language pack](README.md#language-pack-languageyml))
 - `ghdag quota drain` / `ghdag quota resume`: pause new launches per engine without stopping the runner
-- Workflow layouts: top-level `<dir>/<name>.yml` and `<dir>/<folder>/workflow.yml`; folder handlers pass `${workflow_dir}` into order templates ([Workflow YAML](README.md#workflow-yaml))
+- Workflow layout: one `<dir>/<folder>/workflow.yml` per workflow; order templates receive `${workflow_dir}` ([Workflow YAML](README.md#workflow-yaml))
 
 ## Configuration
 
+- [Project settings](README.md#project-settings-ghdag): `.ghdag/` files and `config.yml` keys, read from the working directory; start here for models, language, redaction, git sink and engine modules
+- [Moved environment variables](README.md#moved-environment-variables): old names that stop every command with `ENV_MOVED`, and where each setting lives now
 - [Environment variables](README.md#environment-variables): names and defaults (values live in README only)
-- [Task environment](README.md#task-environment): filtering, `GHDAG_*` passthrough, `${workflow_dir}`
+- [Task environment](README.md#task-environment): variables the runner adds, the `task_env_deny` filter, `${workflow_dir}`
 - [Workflow YAML](README.md#workflow-yaml): document shape and load paths
 - [exec.jsonl task fields](README.md#execjsonl-task-fields): fields on each queue line
-- [llm-models.yml](README.md#llm-modelsyml): optional model allow-list file
+- [Models file](README.md#models-file-modelsyml): `.ghdag/models.yml`, the optional model allow-list
 
 ## Errors
 
@@ -90,6 +92,7 @@ Bundled JSON Schemas describe the file formats. List or print with `ghdag schema
 - [reply-block](src/ghdag/schemas/reply-block.schema.json)
 - [issue-status](src/ghdag/schemas/issue-status.schema.json)
 - [context-hook-output](src/ghdag/schemas/context-hook-output.schema.json)
+- [project-config](src/ghdag/schemas/project-config.schema.json)
 
 ## MCP
 
