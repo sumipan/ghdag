@@ -19,7 +19,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
-from ghdag.config.env import engine_isolation_enabled
 from ghdag.config.project import resolve_settings
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import (
@@ -176,7 +175,7 @@ def validate_engine_model(
             code="MODEL_NOT_ALLOWED",
             hint=(
                 f"allowed models: {allowed_sorted}; "
-                "override with llm-models.yml / GHDAG_LLM_MODELS"
+                "override with .ghdag/models.yml"
             ),
         )
     return model
@@ -194,10 +193,8 @@ def _permission_attr_sets(engine: str) -> tuple[frozenset[str], frozenset[str]]:
 
 
 def _resolve_isolation(isolation: bool | None) -> bool:
-    """Resolve from the explicit isolation value, else from the GHDAG_ENGINE_ISOLATION env var."""
-    if isolation is not None:
-        return isolation
-    return engine_isolation_enabled()
+    """Resolve from the explicit isolation value; off when not given."""
+    return bool(isolation)
 
 def supports_capability(engine: str, capability: str) -> bool:
     """Whether the engine supports the capability (public API).

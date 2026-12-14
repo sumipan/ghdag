@@ -30,9 +30,12 @@ PROJECT_CONFIG_KEYS: frozenset[str] = frozenset(
 _NAMED_FILE_BY_KEY: dict[str, str] = {
     "models": "models.yml",
     "language": "language.yml",
-    "redact": "redact.yml",
+    "redact": "redact.txt",
     "vcs": "vcs.yml",
 }
+
+_RENAMED_REDACT_FILE = "redact.yml"
+
 
 @dataclass(frozen=True)
 class ProjectConfig:
@@ -51,7 +54,7 @@ class ProjectConfig:
 
 @dataclass(frozen=True)
 class Settings:
-    """Effective settings for ghdag internals (env overrides project files)."""
+    """Effective settings for ghdag internals, read from ``.ghdag/`` only."""
 
     llm_models: str | None
     language_pack: str | None
@@ -91,6 +94,7 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
         else:
             data = raw
             _reject_unknown_keys(data, PROJECT_CONFIG_KEYS, "config", str(config_path))
+    _reject_renamed_files(data, project_dir)
 
     return ProjectConfig(
         engine_modules=_parse_string_list(data, "engine_modules", config_path),
@@ -123,59 +127,39 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
 
 
 def resolve_settings(root: Path | None = None) -> Settings:
-    """Resolve env → ``.ghdag/`` → unset (priority order lives here only)."""
+    """Resolve ``.ghdag/`` → built-in defaults (moved environment variables are rejected)."""
+    env.reject_moved_env()
     project = load_project_config(root)
 
-    llm_models = env.ghdag_llm_models()
-    if llm_models is None and project.models is not None:
-        llm_models = str(project.models)
-
-    language_pack = env.ghdag_language_pack()
-    if language_pack is None and project.language is not None:
-        language_pack = str(project.language)
-
-    redact_patterns = env.ghdag_redact_patterns_path()
-    if redact_patterns is None and project.redact is not None:
-        redact_patterns = str(project.redact)
-
-    vcs_config = env.ghdag_vcs_config()
-    if vcs_config is None and project.vcs is not None:
-        vcs_config = str(project.vcs)
-
-    enable_git_raw = env.enable_git_raw()
-    if enable_git_raw is not None:
-        git_sink = env.enable_git()
-    else:
-        git_sink = project.vcs is not None
-
-    engine_modules = env.ghdag_engine_modules()
-    if engine_modules is None and project.engine_modules:
-        engine_modules = ",".join(project.engine_modules)
-
-    task_env_deny = env.ghdag_task_env_deny()
-    if task_env_deny is None and project.task_env_deny:
-        task_env_deny = ",".join(project.task_env_deny)
-
-    etag_cache = env.ghdag_etag_cache()
-    if etag_cache is None and project.etag_cache is not None:
-        etag_cache = str(project.etag_cache)
-
-    audit_path = env.ghdag_audit_path()
-    if audit_path is None and project.audit_path is not None:
-        audit_path = str(project.audit_path)
-
     return Settings(
-        llm_models=llm_models,
-        language_pack=language_pack,
-        redact_patterns=redact_patterns,
-        vcs_config=vcs_config,
-        git_sink=git_sink,
-        engine_modules=engine_modules,
-        task_env_deny=task_env_deny,
-        etag_cache=etag_cache,
-        audit_path=audit_path,
+        llm_models=_optional_str(project.models),
+        language_pack=_optional_str(project.language),
+        redact_patterns=_optional_str(project.redact),
+        vcs_config=_optional_str(project.vcs),
+        git_sink=project.vcs is not None,
+        engine_modules=",".join(project.engine_modules) or None,
+        task_env_deny=",".join(project.task_env_deny) or None,
+        etag_cache=_optional_str(project.etag_cache),
+        audit_path=_optional_str(project.audit_path),
         call_observers=project.call_observers,
     )
+
+
+def _optional_str(path: Path | None) -> str | None:
+    return None if path is None else str(path)
+
+
+def _reject_renamed_files(data: dict, project_dir: Path) -> None:
+    old_redact = project_dir / _RENAMED_REDACT_FILE
+    if "redact" not in data and old_redact.is_file():
+        raise ConfigError(
+            f"{old_redact}: rename it to {_NAMED_FILE_BY_KEY['redact']}",
+            code="PROJECT_FILE_RENAMED",
+            hint=(
+                f"the redact patterns file is .ghdag/{_NAMED_FILE_BY_KEY['redact']} "
+                "(one pattern per line)"
+            ),
+        )
 
 
 def _reject_unknown_keys(

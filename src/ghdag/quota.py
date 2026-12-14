@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Literal, NoReturn, cast
 
+from ghdag.config.env import ghdag_quota_view
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.io.audit import append_audit_record
@@ -1282,14 +1283,13 @@ def _parse_optional_dt(raw: object, field_name: str) -> datetime | None:
     return _parse_dt(raw, field_name)
 
 
-_QUOTA_VIEW_ENV = "GHDAG_QUOTA_VIEW"
 _VIEW_SUFFIX = ".quota-view.json"
 _REPORTS_SUFFIX = ".quota-reports.jsonl"
 
 
 def task_quota(state_path: str | Path) -> QuotaGate:
     """Open quota state for the current task context (controller or node view)."""
-    view_env = os.environ.get(_QUOTA_VIEW_ENV)
+    view_env = ghdag_quota_view()
     if not view_env:
         return QuotaGate(state_path)
     view_path = Path(view_env)

@@ -6,7 +6,6 @@ import argparse
 from pathlib import Path
 from typing import cast
 
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import GhdagError
 from ghdag.status import read_exclusive_gate
 
@@ -14,7 +13,7 @@ from ghdag.status import read_exclusive_gate
 def cmd_cancel(args) -> None:
     """ghdag dag cancel: create the jobs/cancel/<uuid> control file (does not touch processes)."""
     uuid = args.uuid.strip()
-    queue_dir = (Path(args.state_dir) if args.state_dir else resolve_state_dir("jobs")).resolve()
+    queue_dir = Path(args.state_dir or "jobs").resolve()
     running_path = queue_dir / "running" / f"{uuid}.json"
     if not running_path.is_file():
         gate = read_exclusive_gate(queue_dir)
@@ -44,7 +43,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing running/ and cancel/ (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing running/ and cancel/ (default: jobs)",
     )
     cancel_parser.set_defaults(func=cmd_cancel)
     return cast(argparse.ArgumentParser, cancel_parser)

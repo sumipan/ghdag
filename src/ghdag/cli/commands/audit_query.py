@@ -99,7 +99,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="audit_path",
         help=(
-            "Path to audit.jsonl (default: $GHDAG_AUDIT_PATH, "
+            "Path to audit.jsonl (default: "
             ".ghdag/config.yml audit_path, or jobs/audit.jsonl)"
         ),
     )

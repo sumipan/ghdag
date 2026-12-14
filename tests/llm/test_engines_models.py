@@ -71,13 +71,17 @@ def test_validate_engine_model_models_unknown_engine():
     assert exc_info.value.code == "ENGINE_UNKNOWN"
 
 
-def test_validate_engine_model_models_ignores_env_and_previous_table(
+def _write_project_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    (tmp_path / ".ghdag").mkdir()
+    (tmp_path / ".ghdag" / "models.yml").write_text(body, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+
+def test_validate_engine_model_models_ignores_project_and_previous_table(
     monkeypatch: pytest.MonkeyPatch, tmp_path,
 ):
-    """Refs sumipan/ghdag#9321 AC-4 — models= bypasses env and cached allowlist."""
-    yaml_path = tmp_path / "llm-models.yml"
-    yaml_path.write_text("engines:\n  claude: [m-z]\n", encoding="utf-8")
-    monkeypatch.setenv("GHDAG_LLM_MODELS", str(yaml_path))
+    """Refs sumipan/ghdag#9321 AC-4 — models= bypasses .ghdag/ and cached allowlist."""
+    _write_project_models(tmp_path, monkeypatch, "engines:\n  claude: [m-z]\n")
 
     assert validate_engine_model("claude", "m-x", models={"claude": ["m-x"]}) == "m-x"
 
@@ -97,9 +101,9 @@ def test_call_rejects_unregistered_engine_listed_in_models_file(
     """Refs #9420 AC2 — YAML-only engines are rejected without spawning a process."""
     import ghdag.llm.engines as engines_mod
 
-    yaml_path = tmp_path / "llm-models.yml"
-    yaml_path.write_text("engines:\n  yaml-only-engine: [orphan-model]\n", encoding="utf-8")
-    monkeypatch.setenv("GHDAG_LLM_MODELS", str(yaml_path))
+    _write_project_models(
+        tmp_path, monkeypatch, "engines:\n  yaml-only-engine: [orphan-model]\n"
+    )
     engines_mod._ENGINE_MODELS = None
     try:
         with pytest.raises(EngineModelError) as exc_info:
@@ -107,7 +111,6 @@ def test_call_rejects_unregistered_engine_listed_in_models_file(
         assert exc_info.value.code == "ENGINE_UNKNOWN"
         mock_run.assert_not_called()
     finally:
-        monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
         engines_mod._ENGINE_MODELS = None
 
 

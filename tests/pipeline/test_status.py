@@ -136,7 +136,6 @@ class TestStateLabel:
     def _reset_pack_cache(self, monkeypatch):
         from ghdag.config.language import get_language_pack
 
-        monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
         get_language_pack.cache_clear()
         yield
         get_language_pack.cache_clear()

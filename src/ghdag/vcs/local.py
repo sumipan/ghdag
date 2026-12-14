@@ -28,7 +28,7 @@ class LocalGitSink:
     ) -> GitSink:
         """Create ``<tmp_dir>/remote.git`` (bare) and ``<tmp_dir>/work`` (clone with one commit).
 
-        Returns a ``GitSink`` rooted at ``work``. Does not consult ``ENABLE_GIT``.
+        Returns a ``GitSink`` rooted at ``work``. Does not consult ``.ghdag/``.
         """
         tmp_dir = Path(tmp_dir)
         remote = tmp_dir / "remote.git"

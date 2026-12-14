@@ -59,7 +59,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Path to audit.jsonl (default: $GHDAG_AUDIT_PATH, .ghdag/config.yml audit_path, or jobs/audit.jsonl)",
+          "help": "Path to audit.jsonl (default: .ghdag/config.yml audit_path, or jobs/audit.jsonl)",
           "const": null
         },
         {
@@ -288,7 +288,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing running/ and cancel/ (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing running/ and cancel/ (default: jobs)",
           "const": null
         },
         {
@@ -421,7 +421,7 @@
           "nargs": null,
           "default": null,
           "metavar": "PATH",
-          "help": "Pipeline state directory (default: $GHDAG_STATE_DIR/.pipeline-state or .pipeline-state)",
+          "help": "Pipeline state directory (default: .pipeline-state)",
           "const": null
         },
         {
@@ -476,7 +476,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Path to audit.jsonl (env: GHDAG_AUDIT_PATH; else .ghdag/config.yml audit_path)",
+          "help": "Path to audit.jsonl (default: .ghdag/config.yml audit_path)",
           "const": null
         },
         {
@@ -976,7 +976,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         }
       ],
@@ -1043,7 +1043,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         }
       ],
@@ -1110,7 +1110,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         },
         {
@@ -1217,7 +1217,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         },
         {
@@ -1288,7 +1288,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         }
       ],
@@ -1318,7 +1318,7 @@
           "nargs": null,
           "default": null,
           "metavar": null,
-          "help": "Path to done marker directory (default: $GHDAG_STATE_DIR/done or <exec.jsonl parent>/done)",
+          "help": "Path to done marker directory (default: <exec.jsonl parent>/done)",
           "const": null
         },
         {
@@ -1357,7 +1357,7 @@
           "nargs": null,
           "default": null,
           "metavar": "DIR",
-          "help": "State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+          "help": "State directory containing quota-gate.json (default: jobs)",
           "const": null
         }
       ],
@@ -1464,7 +1464,7 @@
           "nargs": null,
           "default": null,
           "metavar": "PATH",
-          "help": "Path to quota gate state JSON (default: $GHDAG_STATE_DIR/quota-gate.json or <exec.jsonl parent>/quota-gate.json)",
+          "help": "Path to quota gate state JSON (default: <exec.jsonl parent>/quota-gate.json)",
           "const": null
         },
         {
@@ -1477,7 +1477,7 @@
           "nargs": 0,
           "default": true,
           "metavar": null,
-          "help": "Disable the built-in audit/metrics recorder (same as GHDAG_RUN_RECORDER=0 when unset)",
+          "help": "Disable the built-in audit/metrics recorder",
           "const": false
         },
         {
@@ -1708,7 +1708,7 @@
           "nargs": null,
           "default": null,
           "metavar": "PATH",
-          "help": "Pipeline state directory (default: $GHDAG_STATE_DIR/.pipeline-state or .pipeline-state)",
+          "help": "Pipeline state directory (default: .pipeline-state)",
           "const": null
         },
         {

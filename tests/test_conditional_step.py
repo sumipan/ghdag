@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -75,6 +76,14 @@ def _reset_engine_module_loader() -> None:
     registry._LOADED_MODULES.clear()
 
 
+def _write_engine_modules_config(root: Path, *modules: str) -> None:
+    project_dir = root / ".ghdag"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yml").write_text(
+        "engine_modules: [" + ", ".join(modules) + "]\n", encoding="utf-8"
+    )
+
+
 def test_main_accepts_registered_stdin_engine(tmp_path, monkeypatch):
     """Issue Refs #8986 AC4."""
     from ghdag.core.engine_spec import ENGINE_SPECS
@@ -102,7 +111,7 @@ register_engine(
     template = tmp_path / "order.md"
     template.write_text("order", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")
+    _write_engine_modules_config(tmp_path, "register_sample_engine")
     monkeypatch.delitem(sys.modules, "register_sample_engine", raising=False)
     _reset_engine_module_loader()
     argv = [
@@ -158,7 +167,7 @@ register_engine(
     template = tmp_path / "order.md"
     template.write_text("order", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_argv_engine")
+    _write_engine_modules_config(tmp_path, "register_argv_engine")
     monkeypatch.delitem(sys.modules, "register_argv_engine", raising=False)
     _reset_engine_module_loader()
     monkeypatch.setattr(

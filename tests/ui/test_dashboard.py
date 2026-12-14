@@ -42,7 +42,6 @@ def test_resolve_audit_path_uses_project_config_from_cwd(
     from ghdag.ui.dashboard import resolve_audit_path
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
     _write_ghdag_audit_config(tmp_path)
     repo_root = tmp_path / "queue"
 
@@ -121,9 +120,13 @@ class TestAggregateTokenUsage:
 class TestDashboardApiEndpoints:
     @pytest.fixture(autouse=True)
     def _pin_audit_path(self, monkeypatch, tmp_path):
-        # Endpoints resolve the audit path from GHDAG_AUDIT_PATH; pin it to the
-        # audit file each test writes so the runner environment cannot leak in.
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(tmp_path / "jobs" / "audit.jsonl"))
+        # Endpoints resolve the audit path from .ghdag/ in cwd; pin it to the
+        # audit file each test writes so the runner's own .ghdag/ cannot leak in.
+        (tmp_path / ".ghdag").mkdir(exist_ok=True)
+        (tmp_path / ".ghdag" / "config.yml").write_text(
+            f"audit_path: {tmp_path / 'jobs' / 'audit.jsonl'}\n", encoding="utf-8"
+        )
+        monkeypatch.chdir(tmp_path)
 
     def _start_server(self, repo_root: Path):
         import urllib.request
