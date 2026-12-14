@@ -145,7 +145,7 @@ def _exec_uuids(exec_jsonl) -> set[str]:
 def _redo_records(step_uuid: str, check_uuid: str) -> list[dict]:
     return [
         {"uuid": step_uuid, "annotations": {}},
-        {"uuid": check_uuid, "annotations": {"redo": {"steps": [step_uuid]}}},
+        {"uuid": check_uuid, "annotations": {"redo": {"max": 2, "range": [step_uuid, check_uuid]}}},
     ]
 
 
@@ -209,7 +209,7 @@ class TestRedoRangeProtection:
         _set_mtime(order_a, days_ago=8)
         _make_queue_files(queue_dir, UUID_B, make_result=False)
         _write_exec_records(
-            exec_jsonl, [{"uuid": UUID_B, "annotations": {"redo": {"steps": [UUID_A]}}}]
+            exec_jsonl, [{"uuid": UUID_B, "annotations": {"redo": {"max": 2, "range": [UUID_A, UUID_B]}}}]
         )
 
         cleanup_queue(
@@ -232,8 +232,8 @@ class TestRedoStateCleanup:
         _make_queue_files(queue_dir, UUID_B, make_result=False)
         _write_exec_records(exec_jsonl, _redo_records(UUID_A, UUID_B)[1:])
         state_dir = redo_state.state_dir(queue_dir)
-        redo_state.write_state(state_dir, UUID_B, {UUID_A: 2})
-        redo_state.write_state(state_dir, UUID_C, {UUID_A: 1})
+        redo_state.write_state(state_dir, UUID_B, {"check": UUID_B, "steps": {UUID_A: {"attempt": 2}}})
+        redo_state.write_state(state_dir, UUID_C, {"check": UUID_C, "steps": {UUID_A: {"attempt": 1}}})
 
         cleanup_queue(
             queue_dir=queue_dir,
@@ -242,7 +242,7 @@ class TestRedoStateCleanup:
             exec_jsonl=exec_jsonl,
         )
 
-        assert redo_state.read_state(state_dir, UUID_B) == {UUID_A: 2}
+        assert redo_state.read_state(state_dir, UUID_B)["steps"] == {UUID_A: {"attempt": 2}}
         assert not any(UUID_C in p.name for p in state_dir.iterdir())
 
     def test_dry_run_keeps_stale_state(self, tmp_path):
@@ -251,7 +251,7 @@ class TestRedoStateCleanup:
         queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
         _write_exec_records(exec_jsonl, [])
         state_dir = redo_state.state_dir(queue_dir)
-        redo_state.write_state(state_dir, UUID_C, {UUID_A: 1})
+        redo_state.write_state(state_dir, UUID_C, {"check": UUID_C, "steps": {UUID_A: {"attempt": 1}}})
 
         cleanup_queue(
             queue_dir=queue_dir,
@@ -261,4 +261,4 @@ class TestRedoStateCleanup:
             dry_run=True,
         )
 
-        assert redo_state.read_state(state_dir, UUID_C) == {UUID_A: 1}
+        assert redo_state.read_state(state_dir, UUID_C)["steps"] == {UUID_A: {"attempt": 1}}

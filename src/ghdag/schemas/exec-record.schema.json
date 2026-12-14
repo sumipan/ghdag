@@ -71,12 +71,17 @@
         "redo": {
           "type": "object",
           "additionalProperties": true,
-          "required": ["steps"],
+          "required": ["max", "range"],
           "properties": {
-            "steps": {
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Upper limit on how many times this check step may run its range again."
+            },
+            "range": {
               "type": "array",
               "items": { "type": "string" },
-              "description": "UUIDs of the steps this check step may run again (the redo range)."
+              "description": "UUIDs of the steps this check step may run again (the redo range, in step order)."
             }
           },
           "description": "Marks the record as a check step. Until it has a done marker, ghdag cleanup keeps the redo-range steps; attempt counts live in jobs/redo/<uuid>.json."
