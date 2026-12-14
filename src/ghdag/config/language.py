@@ -1,7 +1,7 @@
 """Language packs for user-facing state labels, UI strings and question suffixes.
 
 ghdag ships only the English pack (:data:`EN`). Hosts may supply another pack
-as a YAML file pointed to by ``GHDAG_LANGUAGE_PACK``::
+as a YAML file at ``.ghdag/language.yml`` (or ``language`` in ``.ghdag/config.yml``)::
 
     state_labels:
       pending_deps: ...
@@ -230,7 +230,7 @@ def load_language_pack(path: str | Path) -> LanguagePack:
 
 @functools.cache
 def get_language_pack() -> LanguagePack:
-    """Return the active language pack (``GHDAG_LANGUAGE_PACK`` or :data:`EN`).
+    """Return the active language pack (``language`` in ``.ghdag/`` or :data:`EN`).
 
     The result is cached for the process; call ``get_language_pack.cache_clear()``
     to reload.

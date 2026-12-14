@@ -15,14 +15,15 @@ from ghdag.llm._config import ConfigLoadError, load_engine_models
 
 class TestLoadEngineModelsNormal:
 
-    def test_load_from_env_var(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-        """Path specified via environment variable"""
-        config = tmp_path / "custom.yml"
+    def test_load_from_project_models_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """Path from .ghdag/models.yml"""
+        (tmp_path / ".ghdag").mkdir()
+        config = tmp_path / ".ghdag" / "models.yml"
         config.write_text(
             "engines:\n  cursor:\n    - composer-2\n    - composer-2-fast\n",
             encoding="utf-8",
         )
-        monkeypatch.setenv("GHDAG_LLM_MODELS", str(config))
+        monkeypatch.chdir(tmp_path)
         result = load_engine_models()
         assert result == {"cursor": ["composer-2", "composer-2-fast"]}
 
@@ -30,7 +31,6 @@ class TestLoadEngineModelsNormal:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         """Prefer cwd llm-models.yml when it exists"""
-        monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
         config = tmp_path / "llm-models.yml"
         config.write_text(
             "engines:\n  claude:\n    - custom-model\n",

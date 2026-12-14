@@ -59,7 +59,6 @@ class TestLlmAuditPath:
     ) -> None:
         """Refs #9624 AC1."""
         monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(tmp_path)
         mock_result = self._make_result(returncode=0)
 
@@ -122,9 +121,8 @@ class TestCLI:
 
 
 class TestLlmStructuredOutput:
-    def test_llm_json_prints_unified_result_fields(self, capsys, monkeypatch):
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
-        monkeypatch.setattr("ghdag.config.env.ghdag_audit_path", lambda: None)
+    def test_llm_json_prints_unified_result_fields(self, capsys, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
         from ghdag.llm.engines import LLMResult
 
         mock_result = LLMResult(
@@ -197,15 +195,43 @@ register_engine(
     env = os.environ.copy()
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     env["PYTHONPATH"] = f"{tmp_path}{os.pathsep}{_worktree_src()}"
-    env["GHDAG_ENGINE_MODULES"] = module_name
+    (tmp_path / ".ghdag").mkdir()
+    (tmp_path / ".ghdag" / "config.yml").write_text(
+        f"engine_modules: [{module_name}]\n", encoding="utf-8"
+    )
 
     proc = subprocess.run(
         [sys.executable, "-m", "ghdag", "llm", "--engine", "broken-out-9153", "hello"],
         capture_output=True,
         text=True,
         env=env,
+        cwd=tmp_path,
     )
     assert proc.returncode == 3, proc.stdout
     assert "error[ENGINE_SPEC_INVALID]" in proc.stderr
     assert "hint:" in proc.stderr
     assert "Traceback" not in proc.stderr
+
+
+def test_llm_list_models_reads_project_models_file(tmp_path: Path) -> None:
+    """AC-6: ``.ghdag/models.yml`` in cwd feeds ``ghdag llm --list-models``.
+
+    Refs #9968.
+    """
+    (tmp_path / ".ghdag").mkdir()
+    (tmp_path / ".ghdag" / "models.yml").write_text(
+        "engines:\n  claude: [project-only-model]\n", encoding="utf-8"
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_worktree_src())
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "ghdag", "llm", "--list-models", "--engine", "claude"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+    )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "project-only-model" in proc.stdout

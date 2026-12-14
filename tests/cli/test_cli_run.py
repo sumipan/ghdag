@@ -26,12 +26,6 @@ def _capture_config(**kwargs):
 _capture_config.last_kwargs = {}
 
 
-@pytest.fixture(autouse=True)
-def _run_recorder_enabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Host env may set GHDAG_RUN_RECORDER=0; unit tests assume recorder on."""
-    monkeypatch.setenv("GHDAG_RUN_RECORDER", "1")
-
-
 class _RecordingEngine:
     """Minimal stand-in that records hooks and whether run() was invoked."""
 
@@ -268,8 +262,7 @@ class TestRunCliOptions:
     def test_run_no_recorder_flag_disables_builtin_recorder(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Refs #9584 AC11 — --no-recorder skips the built-in recorder without env."""
-        monkeypatch.delenv("GHDAG_RUN_RECORDER", raising=False)
+        """Refs #9584 AC11 — --no-recorder skips the built-in recorder."""
         exec_md = tmp_path / "exec.jsonl"
         exec_md.write_text("")
 
@@ -284,31 +277,6 @@ class TestRunCliOptions:
              patch("importlib.import_module", return_value=mod):
             from ghdag.cli import main
             main(["run", str(exec_md), "--hooks", "hook_no_recorder", "--no-recorder"])
-
-        from ghdag.cli.commands.run import _HookChain
-
-        assert isinstance(_RecordingEngine.last_hooks, MyHooks)
-        assert not isinstance(_RecordingEngine.last_hooks, _HookChain)
-
-    def test_run_single_hook_is_unwrapped_when_recorder_disabled(
-        self, tmp_path, monkeypatch: pytest.MonkeyPatch,
-    ):
-        """Refs sumipan/ghdag#8060 AC3 — GHDAG_RUN_RECORDER=0 passes hook unwrapped."""
-        monkeypatch.setenv("GHDAG_RUN_RECORDER", "0")
-        exec_md = tmp_path / "exec.jsonl"
-        exec_md.write_text("")
-
-        class MyHooks:
-            def on_task_success(self, uuid, task, metrics):
-                pass
-
-        mod = self._hooks_module("hook_single", MyHooks)
-
-        with patch("ghdag.dag.engine.DagEngine", _RecordingEngine), \
-             patch("ghdag.dag.models.DagConfig", _capture_config), \
-             patch("importlib.import_module", return_value=mod):
-            from ghdag.cli import main
-            main(["run", str(exec_md), "--hooks", "hook_single"])
 
         from ghdag.cli.commands.run import _HookChain
 

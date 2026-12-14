@@ -62,7 +62,6 @@ def test_pack_is_frozen() -> None:
 
 
 def test_default_is_en(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
     assert get_language_pack() is EN
 
 
@@ -71,7 +70,6 @@ def test_project_language_file_used_when_env_unset(
 ) -> None:
     """Refs #9584 AC1."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
     project_dir = tmp_path / ".ghdag"
     project_dir.mkdir()
     pack_path = project_dir / "language.yml"

@@ -17,7 +17,6 @@ def test_task_env_deny_from_project_config(
 ) -> None:
     """Refs #9623 AC2."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
     project_dir = tmp_path / ".ghdag"
     project_dir.mkdir(parents=True)
     (project_dir / "config.yml").write_text(
@@ -85,10 +84,13 @@ def test_launch_passes_task_env_to_child(mock_popen, tmp_path, monkeypatch) -> N
     assert env["PARENT_MARKER"] == "kept"
 
 
-def test_task_env_sets_workflow_dir_under_env_policy(monkeypatch) -> None:
+def test_task_env_sets_workflow_dir_under_env_policy(tmp_path, monkeypatch) -> None:
     """Refs sumipan/ghdag#9063 AC6."""
-    monkeypatch.delenv("GHDAG_TASK_ENV_DENY", raising=False)
-    monkeypatch.setenv("GHDAG_TASK_ENV_DENY", "GHDAG_*")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".ghdag").mkdir()
+    (tmp_path / ".ghdag" / "config.yml").write_text(
+        yaml.safe_dump({"task_env_deny": ["GHDAG_*"]}), encoding="utf-8"
+    )
     monkeypatch.setenv("PATH", "/bin")
     wf_dir = "/abs/workflow/templates"
     task = Task(

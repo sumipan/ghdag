@@ -147,8 +147,11 @@ def test_admission_decision_cause(
     assert decision.cause == expected_cause
 
 
-def test_task_quota_without_view_writes_controller_state(tmp_path: Path) -> None:
+def test_task_quota_without_view_writes_controller_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Refs #9892 AC1."""
+    monkeypatch.delenv("GHDAG_QUOTA_VIEW", raising=False)
     state_path = tmp_path / "quota-gate.json"
     gate = task_quota(state_path)
     gate.report(

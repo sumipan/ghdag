@@ -9,8 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from ghdag.github_client import GitHubClient
 
 _REALISTIC_ETAG = '"fe991d6a950abb80cb7059ab6aaaca5636b5be168ac6fa515f1ab09de77934e8"'
@@ -22,11 +20,6 @@ def _make_client() -> GitHubClient:
 
 def _inm(req: Any) -> str | None:
     return {k.lower(): v for k, v in req.headers.items()}.get("if-none-match")
-
-
-@pytest.fixture(autouse=True)
-def _no_env_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GHDAG_ETAG_CACHE", raising=False)
 
 
 def test_list_all_issues_revalidates_with_etag(github_http: Any) -> None:

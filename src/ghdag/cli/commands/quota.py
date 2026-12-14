@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from ghdag.config.env import resolve_runtime_paths
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import GhdagError
 from ghdag.io import exec_jsonl
 from ghdag.io.done import load_done_from_dir
@@ -212,9 +211,7 @@ def cmd_quota_status(args) -> None:
 
 
 def _quota_state_path(state_dir: str | None) -> Path:
-    if state_dir:
-        return Path(state_dir) / "quota-gate.json"
-    return resolve_state_dir("jobs") / "quota-gate.json"
+    return Path(state_dir or "jobs") / "quota-gate.json"
 
 
 def _build_gate(state_dir: str | None) -> QuotaGate:
@@ -222,7 +219,7 @@ def _build_gate(state_dir: str | None) -> QuotaGate:
     if state_dir:
         d = Path(state_dir)
         return QuotaGate(state_path, audit_path=d / "audit.jsonl")
-    # Default: quota state follows GHDAG_STATE_DIR, audit stays in jobs/.
+    # Default: quota state and audit both live in jobs/.
     return QuotaGate(state_path, audit_path=Path("jobs") / "audit.jsonl")
 
 
@@ -355,7 +352,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_report.set_defaults(func=cmd_quota_report)
 
@@ -374,7 +371,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_clear.set_defaults(func=cmd_quota_clear)
 
@@ -392,7 +389,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_drain.set_defaults(func=cmd_quota_drain)
 
@@ -405,7 +402,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_resume.set_defaults(func=cmd_quota_resume)
 
@@ -417,7 +414,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_status.add_argument(
         "--exec-jsonl",
@@ -430,7 +427,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--done-dir",
         default=None,
         dest="done_dir",
-        help="Path to done marker directory (default: $GHDAG_STATE_DIR/done or <exec.jsonl parent>/done)",
+        help="Path to done marker directory (default: <exec.jsonl parent>/done)",
     )
     quota_status.set_defaults(func=cmd_quota_status)
 
@@ -455,7 +452,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="state_dir",
         metavar="DIR",
-        help="State directory containing quota-gate.json (default: $GHDAG_STATE_DIR or jobs)",
+        help="State directory containing quota-gate.json (default: jobs)",
     )
     quota_probe.set_defaults(func=cmd_quota_probe)
     return cast(argparse.ArgumentParser, quota_parser)

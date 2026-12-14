@@ -467,7 +467,6 @@ def test_project_config_engine_modules_load_without_env(
     from ghdag.llm import registry
 
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_ENGINE_MODULES", raising=False)
     module_name = "register_project_engine"
     (tmp_path / f"{module_name}.py").write_text(
         "\n".join(

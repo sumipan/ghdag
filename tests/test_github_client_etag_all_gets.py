@@ -68,11 +68,6 @@ def _inm(req: Any) -> str | None:
     return {k.lower(): v for k, v in req.headers.items()}.get("if-none-match")
 
 
-@pytest.fixture(autouse=True)
-def _no_env_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GHDAG_ETAG_CACHE", raising=False)
-
-
 def test_issue_get_sends_if_none_match_and_uses_304_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

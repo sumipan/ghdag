@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from pathlib import Path
 
 import pytest
@@ -10,21 +9,6 @@ import yaml
 
 from ghdag.config.project import load_project_config, resolve_settings
 from ghdag.core.exceptions import ConfigError
-
-_DIRECT_ENV_ACCESSORS = frozenset(
-    {
-        "ghdag_audit_path",
-        "ghdag_llm_models",
-        "ghdag_language_pack",
-        "ghdag_engine_modules",
-    }
-)
-_DIRECT_ENV_ACCESSOR_ALLOWLIST = frozenset(
-    {
-        Path("src/ghdag/config/env.py"),
-        Path("src/ghdag/config/project.py"),
-    }
-)
 
 
 def _write_project(
@@ -49,18 +33,6 @@ def test_resolve_settings_empty_when_no_project_dir(
 ) -> None:
     """Refs #9584 AC3."""
     monkeypatch.chdir(tmp_path)
-    for name in (
-        "GHDAG_LLM_MODELS",
-        "GHDAG_LANGUAGE_PACK",
-        "GHDAG_REDACT_PATTERNS",
-        "GHDAG_VCS_CONFIG",
-        "GHDAG_ENGINE_MODULES",
-        "GHDAG_TASK_ENV_DENY",
-        "GHDAG_ETAG_CACHE",
-        "GHDAG_AUDIT_PATH",
-        "ENABLE_GIT",
-    ):
-        monkeypatch.delenv(name, raising=False)
     settings = resolve_settings()
     assert settings.llm_models is None
     assert settings.language_pack is None
@@ -79,20 +51,21 @@ def test_config_models_path_resolves_from_project_root(
 ) -> None:
     """Refs #9584 AC4."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
     _write_project(tmp_path, config={"models": "configs/m.yml"})
     expected = (tmp_path / "configs" / "m.yml").expanduser()
     assert resolve_settings().llm_models == str(expected)
 
 
-def test_env_llm_models_overrides_project_models(
+def test_moved_env_var_is_rejected_even_with_project_models(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refs #9584 AC5."""
+    """Refs #9968 — environment variables no longer override ``.ghdag/``."""
     monkeypatch.chdir(tmp_path)
     _write_project(tmp_path, named_files={"models.yml": "engines: {}"})
     monkeypatch.setenv("GHDAG_LLM_MODELS", "/env/models.yml")
-    assert resolve_settings().llm_models == "/env/models.yml"
+    with pytest.raises(ConfigError) as exc_info:
+        resolve_settings()
+    assert exc_info.value.code == "ENV_MOVED"
 
 
 def test_config_lists_and_paths_resolve_in_settings(
@@ -100,13 +73,6 @@ def test_config_lists_and_paths_resolve_in_settings(
 ) -> None:
     """Refs #9584 AC6."""
     monkeypatch.chdir(tmp_path)
-    for name in (
-        "GHDAG_ENGINE_MODULES",
-        "GHDAG_TASK_ENV_DENY",
-        "GHDAG_ETAG_CACHE",
-        "GHDAG_AUDIT_PATH",
-    ):
-        monkeypatch.delenv(name, raising=False)
     _write_project(
         tmp_path,
         config={
@@ -123,25 +89,62 @@ def test_config_lists_and_paths_resolve_in_settings(
     assert settings.audit_path == str(tmp_path / "logs" / "audit.jsonl")
 
 
-def test_git_sink_from_vcs_file_when_enable_git_unset(
+def test_git_sink_from_vcs_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refs #9584 AC7."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("ENABLE_GIT", raising=False)
-    monkeypatch.delenv("GHDAG_VCS_CONFIG", raising=False)
     _write_project(tmp_path, named_files={"vcs.yml": "sink: git\n"})
     assert resolve_settings().git_sink is True
 
 
-def test_enable_git_zero_disables_git_sink_even_with_vcs_file(
+def test_enable_git_does_not_change_git_sink(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refs #9584 AC7."""
+    """Refs #9968 — only ``vcs`` in ``.ghdag/`` decides the git sink."""
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("ENABLE_GIT", "0")
     _write_project(tmp_path, named_files={"vcs.yml": "sink: git\n"})
-    assert resolve_settings().git_sink is False
+    assert resolve_settings().git_sink is True
+
+
+def test_redact_txt_is_the_named_redact_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9968."""
+    monkeypatch.chdir(tmp_path)
+    _write_project(tmp_path, named_files={"redact.txt": "secret-[0-9]+\n"})
+    assert resolve_settings().redact_patterns == str(
+        (tmp_path / ".ghdag" / "redact.txt").resolve()
+    )
+
+
+def test_old_redact_yml_name_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """AC-9: ``.ghdag/redact.yml`` without ``redact`` in config.yml asks for a rename.
+
+    Refs #9968.
+    """
+    monkeypatch.chdir(tmp_path)
+    _write_project(tmp_path, named_files={"redact.yml": "secret-[0-9]+\n"})
+    with pytest.raises(ConfigError) as exc_info:
+        resolve_settings()
+    assert exc_info.value.code == "PROJECT_FILE_RENAMED"
+    assert "redact.txt" in str(exc_info.value)
+
+
+def test_redact_yml_is_allowed_when_config_points_at_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Refs #9968 — an explicit ``redact`` path may use any file name."""
+    monkeypatch.chdir(tmp_path)
+    _write_project(
+        tmp_path,
+        config={"redact": ".ghdag/redact.yml"},
+        named_files={"redact.yml": "secret-[0-9]+\n"},
+    )
+    assert resolve_settings().redact_patterns == str(tmp_path / ".ghdag" / "redact.yml")
 
 
 def test_call_observers_read_from_project_config(
@@ -190,26 +193,3 @@ def test_engine_modules_scalar_raises_type_error(
     with pytest.raises(ConfigError) as exc_info:
         load_project_config()
     assert exc_info.value.code == "PROJECT_CONFIG_TYPE"
-
-
-def test_only_env_may_read_direct_model_language_engine_vars(
-    repo_root: Path,
-) -> None:
-    """Refs #9584 AC13."""
-    src = repo_root / "src" / "ghdag"
-    violations: list[str] = []
-    for path in sorted(src.rglob("*.py")):
-        if path.relative_to(repo_root) in _DIRECT_ENV_ACCESSOR_ALLOWLIST:
-            continue
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Name) and node.id in _DIRECT_ENV_ACCESSORS:
-                violations.append(f"{path.relative_to(repo_root)}:{node.lineno}")
-            if isinstance(node, ast.Attribute) and node.attr in _DIRECT_ENV_ACCESSORS:
-                violations.append(f"{path.relative_to(repo_root)}:{node.lineno}")
-    assert not violations, f"direct env accessors outside project/env: {violations}"
-
-
-@pytest.fixture
-def repo_root() -> Path:
-    return Path(__file__).resolve().parents[2]

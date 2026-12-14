@@ -21,18 +21,19 @@ _SRC = str(Path(__file__).resolve().parents[2] / "src")
 def test_redact_from_project_redact_file_on_task_launcher_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Refs #9623 AC1."""
-    monkeypatch.delenv("GHDAG_REDACT_PATTERNS", raising=False)
+    """AC-8: patterns in ``.ghdag/redact.txt`` are applied.
+
+    Refs #9623 AC1, #9968.
+    """
     project_dir = tmp_path / ".ghdag"
     project_dir.mkdir(parents=True)
-    (project_dir / "redact.yml").write_text(
+    (project_dir / "redact.txt").write_text(
         "CUSTOM_SECRET\tsecret-[0-9]+\n",
         encoding="utf-8",
     )
     code = f"""
 import os
 os.chdir({str(tmp_path)!r})
-os.environ.pop("GHDAG_REDACT_PATTERNS", None)
 import ghdag.dag.task_launcher  # noqa: F401
 from ghdag.io.redact import redact_text
 out = redact_text("value=secret-123")

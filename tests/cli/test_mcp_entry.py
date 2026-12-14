@@ -11,13 +11,12 @@ import pytest
 from ghdag.mcp.server import SUPPORTED_PROTOCOL_VERSION
 
 
-def test_mcp_status_reads_done_from_ghdag_state_dir(capsys, tmp_path, monkeypatch):
-    """Refs #6801."""
+def test_mcp_status_reads_done_next_to_exec_jsonl(capsys, tmp_path):
+    """Refs #6801, #9968."""
     import json
 
     from ghdag.cli import main
 
-    monkeypatch.setenv("GHDAG_STATE_DIR", str(tmp_path / "state"))
     repo = tmp_path / "repo"
     jobs = repo / "jobs"
     jobs.mkdir(parents=True)
@@ -26,9 +25,9 @@ def test_mcp_status_reads_done_from_ghdag_state_dir(capsys, tmp_path, monkeypatc
         json.dumps({"uuid": uid, "command": "echo x", "depends": []}) + "\n",
         encoding="utf-8",
     )
-    state_done = tmp_path / "state" / "done"
-    state_done.mkdir(parents=True)
-    (state_done / uid).write_text("0\n", encoding="utf-8")
+    jobs_done = jobs / "done"
+    jobs_done.mkdir(parents=True)
+    (jobs_done / uid).write_text("0\n", encoding="utf-8")
 
     messages = [
         {
