@@ -68,6 +68,24 @@
           "enum": ["true"],
           "description": "Marks the task as exclusive (runner holds other launches)."
         },
+        "redo": {
+          "type": "object",
+          "additionalProperties": true,
+          "required": ["max", "range"],
+          "properties": {
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Upper limit on how many times this check step may run its range again."
+            },
+            "range": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "UUIDs of the steps this check step may run again (the redo range, in step order)."
+            }
+          },
+          "description": "Marks the record as a check step. Until it has a done marker, ghdag cleanup keeps the redo-range steps; attempt counts live in jobs/redo/<uuid>.json."
+        },
         "workflow_dir": {
           "type": "string",
           "description": "Absolute workflow template directory from dispatch."

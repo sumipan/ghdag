@@ -11,9 +11,11 @@ from ghdag.cleanup.link_rewriter import LinkRewriter
 from ghdag.cleanup.orphan_detector import OrphanDetector
 from ghdag.cleanup.pruner import ExecJsonlPruner
 from ghdag.core.vocabulary import DONE_ORPHAN_ARCHIVED, QUEUE_FILE_RE
+from ghdag.io import redo_state
 
 _TS14_RE = re.compile(r"^\d{14}$")
 _HEX8_RE = re.compile(r"^[0-9a-fA-F]{8}$")
+_UUID_RE = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 
 
 def is_sweepable_extra(name: str) -> str | None:
@@ -48,6 +50,10 @@ def cleanup_queue(
     Phase 1: cleanup driven by exec.jsonl (Case A-F)
     Phase 2: sweep of files not present in exec.jsonl (OrphanDetector)
     Phase 3: catch-all sweep of files not matching QUEUE_FILE_RE
+
+    Steps in the redo range of a check step without a done marker
+    (``redo_state.protected_uuids``) are left alone by all three phases.
+    Redo state files of check steps no longer in exec.jsonl are removed.
     """
     if not queue_dir.is_dir():
         print(f"error: jobs/ does not exist: {queue_dir}", file=sys.stderr)
@@ -77,6 +83,7 @@ def cleanup_queue(
     pruner = ExecJsonlPruner(exec_jsonl, dry_run)
 
     exec_lines, all_exec_uuids = pruner.load()
+    protected = redo_state.protected_uuids(exec_lines, done_uuids)
 
     archived_done = 0
     archived_orphan = 0
@@ -90,7 +97,7 @@ def cleanup_queue(
     # ── Phase 1: cleanup driven by exec.jsonl ──────────────────────────
     for line in exec_lines:
         uuid = ExecJsonlPruner.extract_uuid(line)
-        if not uuid:
+        if not uuid or uuid in protected:
             continue
 
         entry = by_uuid.get(uuid)
@@ -167,7 +174,10 @@ def cleanup_queue(
     # ── Phase 2: sweep of files not present in exec.jsonl ─────────────────
     active_uuids = all_exec_uuids - prune_uuids
     detector = OrphanDetector(queue_dir, done_dir, archiver, cutoff_ts, orphan_ts, dry_run)
-    p2_done, p2_orphan, p2_moved = detector.sweep(by_uuid, active_uuids, done_uuids, prune_uuids)
+    unprotected = {u: e for u, e in by_uuid.items() if u not in protected}
+    p2_done, p2_orphan, p2_moved = detector.sweep(
+        unprotected, active_uuids, done_uuids, prune_uuids
+    )
     archived_done += p2_done
     archived_orphan += p2_orphan
     all_moved.extend(p2_moved)
@@ -182,6 +192,9 @@ def cleanup_queue(
             continue
         m = QUEUE_FILE_RE.match(path.name)
         if m and m.group(4).lower() in detected_uuids:
+            continue
+        um = _UUID_RE.search(path.name)
+        if um and um.group(0).lower() in protected:
             continue
         try:
             st = path.stat()
@@ -207,6 +220,10 @@ def cleanup_queue(
                 f" (token={token}, age={age_days}d)"
             )
         swept_extras += 1
+
+    redo_state.remove_stale_states(
+        redo_state.state_dir(queue_dir), all_exec_uuids - prune_uuids, dry_run=dry_run
+    )
 
     rewriter = LinkRewriter(queue_dir, dry_run)
     rewriter.rewrite(all_moved)
