@@ -30,6 +30,30 @@ def test_write_exec_line_skipped_audit_record_keys(tmp_path: Path, monkeypatch) 
         assert key in record
 
 
+def test_write_task_redo_audit_records_check_attempt_max_range_reason(tmp_path: Path) -> None:
+    """Refs #9994 — one task_redo line per redo."""
+    from ghdag.io.audit import write_task_redo_audit
+
+    audit_path = tmp_path / "audit.jsonl"
+    write_task_redo_audit(
+        audit_path,
+        uuid="check-u",
+        attempt=2,
+        max_redo=3,
+        range_uuids=["make-u", "check-u"],
+        reason_path="/jobs/result.md.prev-20261214T000000Z",
+    )
+    lines = audit_path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+    record = json.loads(lines[0])
+    assert record["event_type"] == "task_redo"
+    assert record["uuid"] == "check-u"
+    assert record["attempt"] == 2
+    assert record["max"] == 3
+    assert record["range"] == ["make-u", "check-u"]
+    assert record["reason_path"] == "/jobs/result.md.prev-20261214T000000Z"
+
+
 class TestCompatImports:
     """Canonical audit helpers resolve from ghdag.io.audit."""
 

@@ -772,3 +772,39 @@ def test_gui_session_prunes_stale_workdirs_without_active_job(
     assert proc.returncode == 0
     assert old_with_job.is_dir()
     assert not old_idle.exists()
+
+
+def test_start_exports_redo_env_to_the_node_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #9994 — GHDAG_REDO_* of the task env reach the command on the node."""
+    workdir = tmp_path / "node"
+    (workdir / "jobs").mkdir(parents=True)
+    (workdir / "jobs" / "reason.md").write_text("too short\n", encoding="utf-8")
+    node = NodeSpec("n1", ("linux",), "host", str(workdir), (("linux", 1),), max_parallel=1)
+    captured: list[list[str]] = []
+
+    class _Proc:
+        pid = None
+
+    def fake_popen(argv, **_kwargs):
+        captured.append(argv)
+        return _Proc()
+
+    monkeypatch.setattr("ghdag.dag._process_host.subprocess.Popen", fake_popen)
+    SshProcessHost(node).start(
+        'echo "$GHDAG_REDO_ATTEMPT"; cat "$GHDAG_REDO_REASON_PATH"; '
+        'echo "prev=${GHDAG_REDO_PREVIOUS_RESULT-unset}"',
+        cwd=str(tmp_path),
+        env={
+            "GHDAG_TASK_UUID": "u-redo",
+            "GHDAG_REDO_ATTEMPT": "2",
+            "GHDAG_REDO_REASON_PATH": "jobs/reason.md",
+        },
+        capture_stdout=True,
+    )
+    monkeypatch.undo()
+
+    run = subprocess.run([NODE_BASH, "-c", captured[0][-1]], capture_output=True, check=False)
+    assert run.returncode == 0
+    assert run.stdout == b"2\ntoo short\nprev=unset\n"

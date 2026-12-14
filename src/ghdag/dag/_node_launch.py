@@ -24,10 +24,11 @@ from ghdag.quota import QuotaGate, build_task_view
 from ._node_groups import NodeGroups, uses_node_group
 from ._node_state import NodeState, audit_nodes_reload_failed
 from ._nodes import NodesFile, add_counts
-from ._process_host import NodeInputError, SshProcessHost, plan_node_inputs
+from ._process_host import NodeInputError, SshProcessHost, node_rel_path, plan_node_inputs
 from ._util import _extract_tee_target
 from .launch_gates import LaunchPlan
 from .models import Task
+from .redo_manager import ENV_PREVIOUS_RESULT, ENV_REASON_PATH, RedoLaunch
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,8 @@ class NodePrep:
     host: SshProcessHost | None
     message: str | None = None
     group_was_new: bool = False
+    # GHDAG_REDO_* for a node launch: paths relative to the node workdir.
+    redo_env: dict[str, str] | None = None
 
 
 class NodeLaunch:
@@ -117,6 +120,7 @@ class NodeLaunch:
         plan: LaunchPlan,
         deps: Sequence[Task],
         cwd: str | None,
+        redo: RedoLaunch | None = None,
     ) -> NodePrep:
         group = plan.node_group
         group_was_new = (
@@ -139,7 +143,15 @@ class NodeLaunch:
             dep.result_path or _extract_tee_target(dep.command) or ""
             for dep in deps
         ]
+        redo_env: dict[str, str] | None = None
         try:
+            if redo is not None:
+                redo_env = redo.env()
+                for key in (ENV_REASON_PATH, ENV_PREVIOUS_RESULT):
+                    path = redo_env.get(key)
+                    if path:
+                        dep_paths.append(path)
+                        redo_env[key] = node_rel_path(path, base_dir)
             inputs = plan_node_inputs(task.command, plan.engine, dep_paths, base_dir)
         except NodeInputError as exc:
             return NodePrep(
@@ -202,6 +214,7 @@ class NodeLaunch:
             node=node,
             host=host,
             group_was_new=group_was_new,
+            redo_env=redo_env,
         )
 
     def abort(self, uuid: str, prep: NodePrep) -> None:

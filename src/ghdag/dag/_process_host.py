@@ -8,7 +8,7 @@ import re
 import shlex
 import signal
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
@@ -69,6 +69,35 @@ def _normalize_rel(path_str: str, base_dir: str) -> tuple[Path, str]:
     if "\n" in rel or "\0" in rel:
         raise NodeInputError(path_str, "invalid relative path")
     return Path(file_real), rel
+
+
+def node_rel_path(path_str: str, base_dir: str) -> str:
+    """Return the path of a local file as delivered under the node workdir."""
+    return _normalize_rel(path_str, base_dir)[1]
+
+
+_REDO_ENV_PREFIX = "GHDAG_REDO_"
+_REDO_PATH_KEYS = ("GHDAG_REDO_REASON_PATH", "GHDAG_REDO_PREVIOUS_RESULT")
+
+
+def _redo_env_prefix(redo_env: Mapping[str, str]) -> str:
+    """Shell ``export`` that puts ``GHDAG_REDO_*`` in the node task environment.
+
+    Relative paths are made absolute against the node workdir (the wrapper's
+    ``$PWD`` when the command starts).
+    """
+    parts: list[str] = []
+    for key in sorted(redo_env):
+        if not key.startswith(_REDO_ENV_PREFIX) or not key[len(_REDO_ENV_PREFIX):].isidentifier():
+            continue
+        value = redo_env[key]
+        if key in _REDO_PATH_KEYS and not os.path.isabs(value):
+            parts.append(f'{key}="$PWD"/{shlex.quote(value)}')
+        else:
+            parts.append(f"{key}={shlex.quote(value)}")
+    if not parts:
+        return ""
+    return f"export {' '.join(parts)}; "
 
 
 def _read_non_empty(path: Path) -> None:
@@ -324,9 +353,15 @@ def build_ssh_argv(
     uuid: str,
     command: str,
     previous_attempt: str | None,
+    redo_env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Build argv for ``ssh`` to run *command* on *node*."""
+    """Build argv for ``ssh`` to run *command* on *node*.
+
+    ``redo_env`` (``GHDAG_REDO_*``) is exported to the task command on the node.
+    """
     wrapper = build_wrapper_script()
+    if redo_env:
+        command = _redo_env_prefix(redo_env) + command
     remote_parts = [
         "bash",
         "-c",
@@ -479,7 +514,8 @@ class SshProcessHost:
         body, stdin_path = split_stdin_redirect(command)
         uuid = env["GHDAG_TASK_UUID"]
         previous_attempt = env.get("GHDAG_PREVIOUS_ATTEMPT")
-        argv = build_ssh_argv(self._node, uuid, body, previous_attempt)
+        redo_env = {k: v for k, v in env.items() if k.startswith(_REDO_ENV_PREFIX)}
+        argv = build_ssh_argv(self._node, uuid, body, previous_attempt, redo_env)
         stdin_opened = None
         if stdin_path is not None:
             base = Path(cwd) if cwd else Path()

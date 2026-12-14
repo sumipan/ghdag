@@ -134,6 +134,7 @@ class CompletionDecision:
     promote: bool = False
     repair: ContractErrorFact | None = None
     fallback: CompletionDecision | None = None
+    redo: bool = False
 
 
 def _engine_error_decision(
@@ -181,16 +182,18 @@ def _timeout_decision(task_timeout: float | None, returncode: int) -> Completion
     )
 
 
-def _rejected_decision() -> CompletionDecision:
+def _rejected_decision(can_redo: bool) -> CompletionDecision:
+    """A check step that may still redo gets no done marker (dependents wait)."""
     return CompletionDecision(
-        done=DONE_REJECTED_FINAL,
+        done=None if can_redo else DONE_REJECTED_FINAL,
         metrics_status="rejected",
         failure_class=FailureClass.REJECTED,
         hook=HookDecision(
             kind=HookKind.REJECTED,
-            is_final=True,
+            is_final=not can_redo,
         ),
         circuit=CircuitAction.NONE,
+        redo=can_redo,
     )
 
 
@@ -354,8 +357,14 @@ def decide_completion(
     *,
     max_retry: int,
     task_timeout: float | None,
+    can_redo: bool = False,
 ) -> CompletionDecision:
-    """Return side-effect-free completion handling for finished task facts."""
+    """Return side-effect-free completion handling for finished task facts.
+
+    ``can_redo`` is true when the task is a check step whose redo range may run
+    again (below its limit and with every range step in exec.jsonl); a
+    ``rejected`` reply then asks for a redo instead of ``REJECTED_FINAL``.
+    """
     if facts.cancelled:
         return CompletionDecision(
             done=DONE_CANCELLED,
@@ -374,7 +383,7 @@ def decide_completion(
 
     if facts.returncode == 0:
         if facts.rejected:
-            return _rejected_decision()
+            return _rejected_decision(can_redo)
         status = facts.pipeline_status
         if status == PIPELINE_WAIT_QUOTA and facts.wait_quota is not None:
             return _wait_quota_decision(facts.wait_quota)
