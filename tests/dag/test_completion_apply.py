@@ -46,6 +46,8 @@ from ghdag.dag.fanout import FanoutError
 from ghdag.dag.hooks import DagHooks
 from ghdag.dag.launch_gates import QuotaWaitingGate
 from ghdag.dag.models import DagConfig, Task
+from ghdag.dag.redo_manager import RedoManager
+from ghdag.io import redo_state
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
 
@@ -117,6 +119,7 @@ def _make_services(
         fanout_manager=fanout_manager,
         session_store=SessionStore(jobs / ".sessions"),
         promote_fn=promote_fn or (lambda _: None),
+        redo=RedoManager(config, jobs / "audit.jsonl"),
     )
 
 
@@ -443,3 +446,77 @@ def test_failure_hook_persists_bounded_stderr_path(tmp_path: Path) -> None:
     assert artifact.exists()
     assert artifact.stat().st_size <= 1_048_576
     assert artifact.read_bytes().endswith(b"TAIL")
+
+
+def _failure_metrics(uuid: str) -> TaskMetrics:
+    return TaskMetrics(
+        uuid=uuid,
+        engine="cursor",
+        model=None,
+        wall_time_sec=1.0,
+        token_count=None,
+        status="failure",
+        started_at=1.0,
+        finished_at=2.0,
+        correlation_id=None,
+        failure_class=FailureClass.UNKNOWN_FAILURE,
+    )
+
+
+def _second_attempt(tmp_path: Path, uuid: str) -> None:
+    redo_state.write_state(
+        redo_state.state_dir(tmp_path / "jobs"),
+        "check-u",
+        {
+            "check": "check-u",
+            "used": 1,
+            "reason_path": None,
+            "rewinding": False,
+            "steps": {uuid: {"attempt": 2, "previous_result": None}},
+        },
+    )
+
+
+def test_redo_second_attempt_names_stderr_by_redo_count(tmp_path: Path) -> None:
+    """Refs #9994 AC5 — stderr record of the 2nd attempt is -r1."""
+    services = _make_services(tmp_path)
+    _second_attempt(tmp_path, "redo-u")
+    captured: list[TaskMetrics] = []
+    services.hooks.on_task_failure.side_effect = (
+        lambda _u, _t, _rc, _msg, metrics: captured.append(metrics)
+    )
+
+    call_task_failure(
+        services, "redo-u", Task(uuid="redo-u", command="true"), 1, "boom", _failure_metrics("redo-u")
+    )
+
+    assert captured[0].stderr_path is not None
+    assert captured[0].stderr_path.endswith("-r1.log")
+
+
+def test_redo_second_attempt_records_task_retry_attempt_two(tmp_path: Path) -> None:
+    """Refs #9994 AC5 — task_retry attempt is the attempt number (2)."""
+    services = _make_services(tmp_path)
+    _second_attempt(tmp_path, "redo-u")
+    task = Task(uuid="redo-u", command="true")
+    facts = _base_facts(
+        returncode=1, failure_class=FailureClass.ENGINE_ERROR, stderr_text="flaky"
+    )
+    decision = decide_completion(facts, max_retry=2, task_timeout=None)
+
+    apply_completion(
+        services,
+        "redo-u",
+        _exit_ctx(tmp_path, task, returncode=1, stderr_text="flaky"),
+        facts,
+        decision,
+        effective_result_path=None,
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+
+    audit = Path(services.config.audit_path).read_text(encoding="utf-8").splitlines()
+    retries = [json.loads(line) for line in audit if '"task_retry"' in line]
+    assert [r["attempt"] for r in retries] == [2]

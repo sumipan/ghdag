@@ -298,6 +298,37 @@ def write_task_retry_audit(
         print(f"[audit] warning: failed to write task retry audit: {e}", file=sys.stderr)
 
 
+def write_task_redo_audit(
+    audit_path: Path,
+    *,
+    uuid: str,
+    attempt: int,
+    max_redo: int,
+    range_uuids: list[str],
+    reason_path: str | None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Record that check step ``uuid`` sent its redo range back to run again.
+
+    ``attempt`` is the attempt number the check step runs next; ``max`` is the
+    redo limit from ``annotations.redo``; ``range`` lists the steps run again.
+    """
+    record = {
+        "schema_version": 1,
+        "event_type": "task_redo",
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "attempt": attempt,
+        "max": max_redo,
+        "range": list(range_uuids),
+        "reason_path": reason_path,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write task redo audit: {e}", file=sys.stderr)
+
+
 def write_quarantine_audit(
     audit_path: Path,
     *,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -10,9 +12,10 @@ from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._node_launch import NodeLaunch
 from ghdag.dag._node_state import NodeState
 from ghdag.dag._nodes import NodeSpec
-from ghdag.dag._process_host import PushError, SshProcessHost
+from ghdag.dag._process_host import PushError, SshProcessHost, build_ssh_argv
 from ghdag.dag.launch_gates import LaunchPlan
 from ghdag.dag.models import Task
+from ghdag.dag.redo_manager import RedoLaunch
 from ghdag.quota import QuotaGate
 
 _NODE = NodeSpec(
@@ -25,14 +28,22 @@ _NODE = NodeSpec(
 
 
 class _RecordingHost(SshProcessHost):
-    def __init__(self, push_result: PushError | None = None) -> None:
+    def __init__(
+        self, push_result: PushError | None = None, deliver_to: Path | None = None,
+    ) -> None:
         super().__init__(_NODE)
         self.push_result = push_result
+        self.deliver_to = deliver_to
         self.pushed: list[str] = []
         self.released: list[str] = []
 
     def push_inputs(self, uuid, files):  # type: ignore[override]
         self.pushed.append(uuid)
+        if self.deliver_to is not None:
+            for src, rel in files:
+                dest = self.deliver_to / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(src, dest)
         return self.push_result
 
     def release_inputs(self, uuid: str) -> None:
@@ -239,3 +250,40 @@ def test_busy_counts_skip_group_tasks_and_add_held_group_slots(
     ]
 
     assert launch.busy_counts(placed) == {"build-1": {"linux": 2}}
+
+
+def test_redo_reason_and_previous_result_reach_the_node_command(
+    tmp_path: Path, clock: list[float],
+) -> None:
+    """Refs #9994 — a 2nd-attempt node step gets the reason file and previous result."""
+    node_dir = tmp_path / "node"
+    host = _RecordingHost(deliver_to=node_dir)
+    launch, _groups, _state = _make(tmp_path, host, clock)
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    reason = jobs / "check-result.md.prev-20261214T000000Z"
+    reason.write_text("reason: too short\n", encoding="utf-8")
+    previous = jobs / "make-result.md.prev-20261214T000000Z"
+    previous.write_text("first draft\n", encoding="utf-8")
+    task = Task(
+        uuid="make",
+        command=(
+            'echo "$GHDAG_REDO_ATTEMPT"; cat "$GHDAG_REDO_REASON_PATH"; '
+            'cat "$GHDAG_REDO_PREVIOUS_RESULT"'
+        ),
+        annotations={"node_label": "linux"},
+    )
+
+    prep = launch.prepare(
+        "make", task, _plan(tmp_path), [], str(tmp_path),
+        redo=RedoLaunch(2, str(reason), str(previous)),
+    )
+
+    assert prep.outcome == "proceed"
+    assert prep.redo_env is not None
+    node = NodeSpec("n", ("linux",), "n", str(node_dir), (("linux", 1),))
+    remote = build_ssh_argv(node, "make", prep.command, None, prep.redo_env)[-1]
+    run = subprocess.run(["bash", "-c", remote], capture_output=True, check=False)
+
+    assert run.returncode == 0
+    assert run.stdout.decode() == "2\nreason: too short\nfirst draft\n"

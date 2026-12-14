@@ -142,7 +142,7 @@ def execute_recover(
     recovered = 0
     archived: list[tuple[str, str]] = []
 
-    ts = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    ts = prev_timestamp(now)
 
     rerun_set = set(plan.rerun_uuids)
     for info in plan.steps:
@@ -176,7 +176,7 @@ def execute_recover(
             if not rp.is_absolute():
                 rp = cwd / rp
             if rp.is_file():
-                dst = Path(f"{rp}.prev-{ts}")
+                dst = prev_result_path(rp, ts)
                 result_src = str(rp)
                 result_dst = str(dst)
                 if not dry_run:
@@ -205,6 +205,26 @@ def execute_recover(
         errors=errors,
         archived=archived,
     )
+
+
+def prev_result_path(result_path: Path, ts: str) -> Path:
+    """Return a free archive path ``<result>.prev-<ts>`` for ``result_path``.
+
+    When that name is taken (two archives within the same second), a counter is
+    appended (``.prev-<ts>-1``, ``-2``, ...) so an earlier archive is never
+    overwritten.
+    """
+    candidate = Path(f"{result_path}.prev-{ts}")
+    n = 0
+    while candidate.exists():
+        n += 1
+        candidate = Path(f"{result_path}.prev-{ts}-{n}")
+    return candidate
+
+
+def prev_timestamp(now: datetime | None = None) -> str:
+    """Return the UTC timestamp used in ``.prev-<ts>`` archive names."""
+    return (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
 
 
 def format_recover_plan(plan: RecoverPlan) -> str:
