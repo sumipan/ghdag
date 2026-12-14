@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from ghdag_pipeline_conftest_helpers import _TEST_AUDIT_CTX, _make_api, _track_build_order
 
-from ghdag.core.models.workflow import StepConfig
-from ghdag.pipeline.llm_pipeline import DependencyError
+from ghdag.core.models.workflow import RedoConfig, StepConfig
+from ghdag.pipeline.llm_pipeline import DependencyError, redo_range
 from ghdag.pipeline.task_queue import TaskQueue, validate_depends
 
 
@@ -186,3 +186,144 @@ class TestSubmitFileTimestampTimezone:
             else:
                 monkeypatch.setenv("TZ", old_tz)
             time.tzset()
+
+
+def _shell(step_id: str, *depends: str, redo: RedoConfig | None = None) -> StepConfig:
+    return StepConfig(
+        id=step_id, template=step_id, engine="shell", depends=list(depends), redo=redo
+    )
+
+
+class TestRedoRangeValidation:
+    """Refs #9995 — redo ranges are checked with the step dependencies."""
+
+    @pytest.mark.parametrize(
+        "steps",
+        [
+            pytest.param(
+                [_shell("a"), _shell("b"), _shell("check", "b", redo=RedoConfig("a", 1))],
+                id="from-not-an-ancestor",
+            ),
+            pytest.param(
+                [_shell("a"), _shell("check", "a", redo=RedoConfig("missing", 1))],
+                id="from-unknown",
+            ),
+            pytest.param(
+                [_shell("a"), _shell("check", "a", redo=RedoConfig("check", 1))],
+                id="from-is-the-check-step",
+            ),
+            pytest.param(
+                [
+                    _shell("a"),
+                    _shell("b", "a"),
+                    _shell("c1", "b", redo=RedoConfig("a", 1)),
+                    _shell("c2", "c1", redo=RedoConfig("b", 1)),
+                ],
+                id="overlapping-ranges",
+            ),
+            pytest.param(
+                [
+                    _shell("a"),
+                    _shell("b", "a"),
+                    _shell("check", "b", redo=RedoConfig("a", 1)),
+                    _shell("side", "a"),
+                ],
+                id="side-branch",
+            ),
+            pytest.param(
+                [
+                    _shell("a"),
+                    _shell("b", "a"),
+                    _shell("check", "b", redo=RedoConfig("a", 1)),
+                    _shell("side", "b"),
+                    _shell("after", "side", "check"),
+                ],
+                id="side-branch-joined-later",
+            ),
+        ],
+    )
+    def test_invalid_redo_is_rejected(self, steps):
+        with pytest.raises(DependencyError) as exc:
+            validate_depends(steps)
+        assert exc.value.code == "STEP_REDO_INVALID"
+
+    @pytest.mark.parametrize(
+        "steps",
+        [
+            pytest.param(
+                [
+                    _shell("a"),
+                    _shell("c1", "a", redo=RedoConfig("a", 1)),
+                    _shell("b", "c1"),
+                    _shell("c2", "b", redo=RedoConfig("a", 1)),
+                ],
+                id="nested-ranges",
+            ),
+            pytest.param(
+                [
+                    _shell("a"),
+                    _shell("b", "a"),
+                    _shell("check", "b", redo=RedoConfig("a", 2)),
+                    _shell("after", "b", "check"),
+                ],
+                id="later-step-depends-on-range-and-check",
+            ),
+            pytest.param(
+                [
+                    _shell("prep"),
+                    _shell("a", "prep"),
+                    _shell("check", "a", redo=RedoConfig("a", 1)),
+                    _shell("other", "prep"),
+                ],
+                id="input-before-the-range-shared",
+            ),
+        ],
+    )
+    def test_valid_redo_passes(self, steps):
+        validate_depends(steps)
+
+    def test_range_lists_from_step_to_check_step_in_step_order(self):
+        steps = [
+            _shell("prep"),
+            _shell("a", "prep"),
+            _shell("x", "a"),
+            _shell("y", "a"),
+            _shell("check", "y", "x", "prep", redo=RedoConfig("a", 1)),
+            _shell("after", "check"),
+        ]
+        assert redo_range(steps, 4) == [1, 2, 3, 4]
+
+
+class TestRedoAnnotationOnEnqueue:
+    """Refs #9995 — the check step's exec record carries annotations.redo."""
+
+    def test_check_step_record_has_max_and_range_others_have_none(self):
+        import json as _json
+
+        api, _, _ = _make_api()
+        steps = [
+            _shell("prep"),
+            _shell("a", "prep"),
+            _shell("b", "a"),
+            _shell("check", "b", redo=RedoConfig("a", 2)),
+            _shell("after", "check"),
+        ]
+        records = [
+            _json.loads(line)
+            for line in api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+        ]
+        uuids = [r["uuid"] for r in records]
+
+        assert records[3]["annotations"]["redo"] == {
+            "max": 2,
+            "range": [uuids[1], uuids[2], uuids[3]],
+        }
+        for record in records[:3] + records[4:]:
+            assert "redo" not in record["annotations"]
+
+    def test_invalid_redo_is_rejected_before_anything_is_queued(self):
+        api, _, _ = _make_api()
+        steps = [_shell("a"), _shell("check", redo=RedoConfig("a", 1))]
+        with pytest.raises(DependencyError) as exc:
+            api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+        assert exc.value.code == "STEP_REDO_INVALID"
