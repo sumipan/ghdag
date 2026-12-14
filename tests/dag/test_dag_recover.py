@@ -197,6 +197,22 @@ class TestExecuteRecoverResultArchiving:
         assert not (done / UUID_A).exists()
 
 
+    def test_two_archives_in_the_same_second_both_remain(self, tmp_path):
+        """Refs #9994 — archiving the same result twice in one second overwrites nothing."""
+        state, state_dir, exec_jsonl, jobs, done = _make_state(tmp_path)
+        _write_order(jobs, UUID_A)
+        result = self._result_path(jobs, UUID_A)
+        state.enqueue_records([_record(UUID_A, "p1")])
+
+        for body in ("first", "second"):
+            result.write_text(body, encoding="utf-8")
+            mark_done(done, UUID_A, "1")
+            plan = plan_recover(**_plan_kwargs(state_dir, exec_jsonl, jobs, done))
+            execute_recover(plan, queue_dir=jobs, done_dir=done, now=FIXED_NOW)
+
+        archives = sorted(jobs.glob(f"{result.name}.prev-*"))
+        assert sorted(p.read_text(encoding="utf-8") for p in archives) == ["first", "second"]
+
     def test_archive_oserror_raises_recover_error_done_preserved(self, tmp_path):
         state, state_dir, exec_jsonl, jobs, done = _make_state(tmp_path)
         _write_order(jobs, UUID_A)

@@ -76,6 +76,9 @@ class DagEngine:
         """Main loop (blocking). Graceful shutdown on SIGINT/SIGTERM."""
         self._acquire_lock()
         self._install_signal_handlers()
+        # A redo rewind cut short by a stop is finished before anything launches.
+        self._launcher.redo.recover()
+        self._launcher.redo.take_rewound()
 
         exec_jsonl_path = str(self._config.exec_jsonl_path)
         last_mtime = 0.0
@@ -130,6 +133,11 @@ class DagEngine:
 
             self._apply_pending_cancels()
             self._launcher.check_completions()
+            if self._launcher.redo.take_rewound():
+                # A redo rewind removed done markers (and fan-out child lines):
+                # reload exec.jsonl before deciding what to launch.
+                last_mtime = 0.0
+                continue
             try:
                 self._quota_gate.refresh()
             except ValueError:

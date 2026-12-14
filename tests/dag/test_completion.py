@@ -89,6 +89,35 @@ def test_rejected_is_final_and_keeps_result() -> None:
     assert decision.circuit == CircuitAction.NONE
 
 
+def test_rejected_below_redo_limit_leaves_no_done_marker() -> None:
+    """Refs #9994 — a check step that may redo is not final; dependents keep waiting."""
+    decision = decide_completion(
+        _base_facts(rejected=True),
+        max_retry=1,
+        task_timeout=60.0,
+        can_redo=True,
+    )
+    assert decision.done is None
+    assert decision.redo is True
+    assert decision.result_action == ResultActionKind.KEEP
+    assert decision.hook is not None
+    assert decision.hook.kind == HookKind.REJECTED
+    assert decision.hook.is_final is False
+
+
+def test_rejected_at_redo_limit_is_final() -> None:
+    """Refs #9994 — without room to redo the rejection is REJECTED_FINAL."""
+    decision = decide_completion(
+        _base_facts(rejected=True),
+        max_retry=1,
+        task_timeout=60.0,
+        can_redo=False,
+    )
+    assert decision.done == DONE_REJECTED_FINAL
+    assert decision.redo is False
+    assert decision.hook is not None and decision.hook.is_final is True
+
+
 @pytest.mark.parametrize(
     ("wait_quota", "expected_done", "circuit"),
     [
