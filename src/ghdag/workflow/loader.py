@@ -19,12 +19,14 @@ from ghdag.core.models.workflow import (
     HANDLER_KEYS,
     NONTERMINAL_CLOSED_KEYS,
     ON_TRIGGER_KEYS,
+    REDO_KEYS,
     STEP_KEYS,
     TRIGGER_KEYS,
     WORKFLOW_KEYS,
     HandlerConfig,
     NonterminalClosedConfig,
     OnTriggerConfig,
+    RedoConfig,
     StepConfig,
     TriggerConfig,
     WorkflowConfig,
@@ -368,6 +370,28 @@ def _reject_unknown_keys(
         )
 
 
+def _validate_step_redo(redo: object, *, path: str, filename: str) -> None:
+    """Check the shape of a step's ``redo: {from: <step id>, max: <int >= 1>}``."""
+    if not isinstance(redo, dict):
+        raise ValidationError(
+            f"{filename}: {path} must be a mapping with 'from' and 'max'",
+            code="STEP_REDO_INVALID",
+        )
+    _reject_unknown_keys(redo, REDO_KEYS, path, filename)
+    from_step = redo.get("from")
+    if not isinstance(from_step, str) or not from_step:
+        raise ValidationError(
+            f"{filename}: {path}.from is required and must be a step id",
+            code="STEP_REDO_INVALID",
+        )
+    max_redo = redo.get("max")
+    if not isinstance(max_redo, int) or isinstance(max_redo, bool) or max_redo < 1:
+        raise ValidationError(
+            f"{filename}: {path}.max must be an integer >= 1 (got {max_redo!r})",
+            code="STEP_REDO_INVALID",
+        )
+
+
 def _validate(data: dict, filename: str) -> None:
     """Check for required fields."""
     _reject_unknown_keys(data, WORKFLOW_KEYS, "workflow", filename)
@@ -514,6 +538,12 @@ def _validate(data: dict, filename: str) -> None:
                         step_index=i,
                         filename=filename,
                     )
+            if "redo" in step:
+                _validate_step_redo(
+                    step["redo"],
+                    path=f"{handler_path}.steps[{i}].redo",
+                    filename=filename,
+                )
             step_id = step.get("id")
             if isinstance(step_id, str):
                 step_engine_by_id[step_id] = _step_primary_engine(step)
@@ -636,6 +666,12 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
                 step_ids_so_far.add(step.id)
 
 
+def _parse_redo(redo: dict | None) -> RedoConfig | None:
+    if redo is None:
+        return None
+    return RedoConfig(from_step=redo["from"], max=redo["max"])
+
+
 def _parse(
     data: dict,
     *,
@@ -702,6 +738,7 @@ def _parse(
                     env_passthrough=list(s.get("env_passthrough") or []),
                     node_label=s.get("node_label"),
                     node_group=s.get("node_group"),
+                    redo=_parse_redo(s.get("redo")),
                 )
             )
 
