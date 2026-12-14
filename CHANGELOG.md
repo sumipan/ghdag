@@ -7,6 +7,49 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.164.0 - 2026-12-14
+
+### Added
+
+- dag: balance node picks by load and reserve slots for waiting groups
+- **Breaking:** workflow: load only folder workflow.yml layouts
+- quota: push node task quota view and apply reports on controller
+- dag: run node tasks in the macOS GUI session with session: gui
+- **Breaking:** config: read moved settings only from .ghdag/ and reject the old env vars
+- cleanup: keep redo-range steps until their check step is done (#9993)
+- dag: redo a check step's range after a rejected reply (#9994)
+- workflow: declare redo ranges on check steps in workflow YAML (#9995)
+
+### Changed
+
+- dag: remove public extract_tee_target re-export (#9155)
+- **Breaking:** config: drop seven unused ghdag env overrides (#9583)
+- **Breaking:** dag: nodes file labels must be a mapping; write labels: {a: 1} instead of labels: [a]
+- **Breaking:** llm: remove the built-in gemini engine; register it with ghdag.llm.register_engine if you need it
+- readme: split REJECTED done marker table rows
+- **Breaking:** remove wait_for_result (use wait_result), ghdag.dag.check_pipeline_status (use parse_reply_block), and the DagHooks check_rejected / check_pipeline_status methods (write a ghdag reply block)
+- **Breaking:** io: remove the unused ghdag.io.sessions module (use ghdag.llm.session.SessionStore)
+- readme: drop removed ghdag.io.sessions from API tables
+- readme: align result protocol and completion docs with code
+- readme: document .ghdag/ settings and the moved environment variables (#9969)
+- llms: point llms.txt at .ghdag/ settings and drop removed env vars (#9970)
+
+### Fixed
+
+- pipeline: strip invalid reply fences from TaskResult body
+- dag: give local tasks DEVNULL stdin and align ssh connect options
+- address CP2 review findings (#9869)
+- address CP2 review findings (#9874)
+- dag: finish a rejected task as REJECTED_FINAL and keep its result so the reason reaches readers
+- address CP2 review findings (#9240)
+- repair: sync validate workflows_dir help in CLI parser contract (#9240)
+- address CP2 review findings (#9892)
+- dag: release stale node-group holds and avoid cleanup rerun
+- address CP2 review findings (#9929)
+- tests: wait for non-empty marker in route spin helper
+- repair: isolate quota test from inherited GHDAG_QUOTA_VIEW env (#9968)
+- address CP2 review findings (#9993)
+
 ## 0.163.4 - 2026-12-13
 
 ### Added
