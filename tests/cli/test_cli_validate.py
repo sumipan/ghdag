@@ -200,3 +200,129 @@ handlers:
     for entry in payload["errors"]:
         assert entry["code"] == "WORKFLOW_NAME_DUPLICATE"
         assert entry["hint"]
+
+
+def _redo_workflow_yaml(steps: str) -> str:
+    return (
+        "name: redo\n"
+        "triggers:\n"
+        "  - label: \"redo:ready\"\n"
+        "    handler: h\n"
+        "handlers:\n"
+        "  h:\n"
+        "    steps:\n"
+        f"{steps}"
+    )
+
+
+def _shell_step(step_id: str, depends: str = "", redo: str = "") -> str:
+    text = f"      - id: {step_id}\n        template: p\n        engine: shell\n"
+    if depends:
+        text += f"        depends: [{depends}]\n"
+    if redo:
+        text += f"        redo: {redo}\n"
+    return text
+
+
+_REDO_STEPS = (
+    _shell_step("prep")
+    + _shell_step("make", "prep")
+    + _shell_step("fix", "make")
+    + _shell_step("review", "fix", "{from: make, max: 2}")
+    + _shell_step("after", "review")
+)
+
+
+def _write_redo_workflow(tmp_path: Path, steps: str) -> None:
+    wf_dir = _write_folder_workflow(tmp_path, "redo", _redo_workflow_yaml(steps))
+    (wf_dir / "p.md").write_text('echo "ok"\n', encoding="utf-8")
+
+
+def test_validate_lists_redo_range_in_text(tmp_path, capsys) -> None:
+    """Refs #9995 — check step, from step, max and the range steps are listed."""
+    from ghdag.cli import main
+
+    _write_redo_workflow(tmp_path, _REDO_STEPS)
+
+    main(["validate", str(tmp_path)])
+    out = capsys.readouterr().out.splitlines()
+    redo_lines = [line for line in out if "redo" in line and "review" in line]
+    assert len(redo_lines) == 1
+    line = redo_lines[0]
+    for part in ("check=review", "from=make", "max=2", "make, fix, review"):
+        assert part in line
+    assert out[-1] == "validated 1 file(s), 0 error(s)"
+
+
+def test_validate_json_has_redo_key(tmp_path, capsys) -> None:
+    """Refs #9995."""
+    from ghdag.cli import main
+
+    _write_redo_workflow(tmp_path, _REDO_STEPS)
+
+    main(["validate", str(tmp_path), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["valid"] is True
+    assert payload["redo"] == [
+        {
+            "file": "redo/workflow.yml",
+            "workflow": "redo",
+            "handler": "h",
+            "check": "review",
+            "from": "make",
+            "max": 2,
+            "range": ["make", "fix", "review"],
+        }
+    ]
+
+
+def test_validate_without_redo_has_no_redo_output(tmp_path, capsys) -> None:
+    """Refs #9995 — workflows without redo print what they printed before."""
+    from ghdag.cli import main
+
+    steps = _REDO_STEPS.replace("        redo: {from: make, max: 2}\n", "")
+    _write_redo_workflow(tmp_path, steps)
+
+    main(["validate", str(tmp_path)])
+    assert capsys.readouterr().out == "validated 1 file(s), 0 error(s)\n"
+    main(["validate", str(tmp_path), "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert set(payload) == {"valid", "files", "workflows", "errors"}
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param(
+            _shell_step("a")
+            + _shell_step("b")
+            + _shell_step("check", "b", "{from: a, max: 1}"),
+            id="from-not-an-ancestor",
+        ),
+        pytest.param(
+            _shell_step("a")
+            + _shell_step("b", "a")
+            + _shell_step("c1", "b", "{from: a, max: 1}")
+            + _shell_step("c2", "c1", "{from: b, max: 1}"),
+            id="overlapping-ranges",
+        ),
+        pytest.param(
+            _shell_step("a")
+            + _shell_step("b", "a")
+            + _shell_step("check", "b", "{from: a, max: 1}")
+            + _shell_step("side", "a"),
+            id="side-branch",
+        ),
+    ],
+)
+def test_validate_reports_invalid_redo_range(tmp_path, capsys, steps) -> None:
+    """Refs #9995 AC6."""
+    from ghdag.cli import main
+
+    _write_redo_workflow(tmp_path, steps)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["validate", str(tmp_path), "--json"])
+    assert exc.value.code == 3
+    payload = json.loads(capsys.readouterr().out)
+    assert [e["code"] for e in payload["errors"]] == ["STEP_REDO_INVALID"]

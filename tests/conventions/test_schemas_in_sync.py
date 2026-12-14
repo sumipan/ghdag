@@ -17,9 +17,11 @@ from ghdag.core.models.workflow import (
     HANDLER_KEYS,
     NONTERMINAL_CLOSED_KEYS,
     ON_TRIGGER_KEYS,
+    REDO_KEYS,
     STEP_KEYS,
     TRIGGER_KEYS,
     WORKFLOW_KEYS,
+    RedoConfig,
     StepConfig,
 )
 from ghdag.dag.fanout import FanOutItem
@@ -155,6 +157,7 @@ def test_workflow_config_key_sets_match_loader() -> None:
     assert set(schema["$defs"]["on_trigger"]["properties"]) == set(ON_TRIGGER_KEYS)
     assert set(schema["$defs"]["step"]["properties"]) == set(STEP_KEYS)
     assert set(schema["$defs"]["nonterminal_closed"]["properties"]) == set(NONTERMINAL_CLOSED_KEYS)
+    assert set(schema["$defs"]["step"]["properties"]["redo"]["properties"]) == set(REDO_KEYS)
 
     step_engine = schema["$defs"]["step"]["properties"]["engine"]
     assert step_engine["pattern"] == _ENGINE_NAME_PATTERN
@@ -271,10 +274,17 @@ def test_exec_record_keys_subset_of_schema(tmp_path: Path) -> None:
             id="llm",
             depends=["prep"],
         ),
+        StepConfig(
+            template="check",
+            engine="shell",
+            id="check",
+            depends=["llm"],
+            redo=RedoConfig(from_step="prep", max=1),
+        ),
     ]
     lines = api.enqueue(steps, {}, audit_context=AuditContext(source="test"))
     records = [json.loads(line) for line in lines]
-    assert len(records) == 2
+    assert len(records) == 3
     for record in records:
         assert set(record) <= schema_keys
         assert set(record.get("annotations", {})) <= annotation_keys

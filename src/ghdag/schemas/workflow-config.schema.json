@@ -190,6 +190,24 @@
           "type": "string",
           "minLength": 1,
           "description": "Node group name copied to task annotations after context expansion; tasks with the same group run on the same node."
+        },
+        "redo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "max"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Id of the producing step where the redo range starts; must be an ancestor of this step."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Upper limit on how many times the range runs again after this step replies rejected."
+            }
+          },
+          "description": "Marks this step as a check step: a rejected reply runs the steps from 'from' up to this step again."
         }
       }
     },

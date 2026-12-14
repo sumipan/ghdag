@@ -860,3 +860,246 @@ def test_load_workflows_ignores_folders_without_workflow_and_deeper_folders(
     configs = load_workflows(tmp_path)
     assert len(configs) == 1
     assert configs[0].name == "a"
+
+
+# ---------------------------------------------------------------------------
+# redo: a check step sends its range back on a rejected reply (#9995)
+# ---------------------------------------------------------------------------
+
+
+def _redo_yaml(steps: str) -> str:
+    return (
+        "name: redo-flow\n"
+        "triggers:\n"
+        "  - label: ready\n"
+        "    handler: run\n"
+        "handlers:\n"
+        "  run:\n"
+        "    steps:\n"
+        f"{steps}"
+    )
+
+
+_REDO_STEPS = """\
+      - id: a
+        template: a
+        engine: shell
+      - id: check
+        template: check
+        engine: shell
+        depends: [a]
+        redo: {from: a, max: 2}
+      - id: after
+        template: after
+        engine: shell
+        depends: [check]
+"""
+
+
+def _write_redo_workflow(tmp_path: Path, steps: str) -> Path:
+    wf_dir = tmp_path / "workflows" / "redo"
+    wf_dir.mkdir(parents=True)
+    (wf_dir / "workflow.yml").write_text(_redo_yaml(steps), encoding="utf-8")
+    for name in ("a", "b", "c1", "c2", "check", "after"):
+        (wf_dir / f"{name}.md").write_text("echo done\n", encoding="utf-8")
+    return wf_dir
+
+
+def _run_dag_until_settled(config) -> None:
+    """Run the DAG runner until every exec.jsonl line has a done marker."""
+    import json
+    import threading
+
+    from ghdag.dag.engine import DagEngine
+    from ghdag.dag.hooks import DefaultHooks
+
+    engine = DagEngine(config, DefaultHooks())
+    changed = threading.Condition()
+    check_completions = engine._launcher.check_completions
+
+    def check_and_notify() -> None:
+        try:
+            check_completions()
+        finally:
+            with changed:
+                changed.notify_all()
+
+    def settled() -> bool:
+        text = Path(config.exec_jsonl_path).read_text(encoding="utf-8")
+        uuids = [json.loads(line)["uuid"] for line in text.splitlines() if line.strip()]
+        done = Path(config.exec_done_dir)
+        return (
+            all((done / u).exists() for u in uuids)
+            and engine._launcher.running_count == 0
+        )
+
+    def run() -> None:
+        try:
+            engine.run()
+        finally:
+            with changed:
+                changed.notify_all()
+
+    engine._launcher.check_completions = check_and_notify
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    with changed:
+        changed.wait_for(lambda: not thread.is_alive() or settled())
+    engine._shutdown = True
+    thread.join()
+
+
+class TestRedoDeclaration:
+    """Refs #9995 — YAML redo: is read, checked and written to the check step's line."""
+
+    def test_yaml_redo_reaches_the_runner_and_reruns_from_the_make_step(self, tmp_path):
+        import json
+
+        from ghdag.dag.models import DagConfig
+        from ghdag.io.audit import AuditContext
+        from ghdag.pipeline.order import TemplateOrderBuilder
+        from ghdag.pipeline.task_queue import TaskQueue
+
+        wf_dir = _write_redo_workflow(tmp_path, _REDO_STEPS)
+        log = tmp_path / "runs.log"
+        rejected_once = tmp_path / "rejected-once"
+        (wf_dir / "a.md").write_text(f"echo a >> {log}\necho made\n", encoding="utf-8")
+        (wf_dir / "check.md").write_text(
+            f"echo check >> {log}\n"
+            f"if [ -e {rejected_once} ]; then\n"
+            "  echo ok\n"
+            "else\n"
+            f"  touch {rejected_once}\n"
+            "  printf '%s\\n' '```ghdag' 'status: rejected' 'reason: redo it' '```'\n"
+            "fi\n",
+            encoding="utf-8",
+        )
+        (wf_dir / "after.md").write_text(f"echo after >> {log}\n", encoding="utf-8")
+
+        [workflow] = load_workflows(tmp_path / "workflows")
+        jobs = tmp_path / "jobs"
+        (jobs / "done").mkdir(parents=True)
+        exec_jsonl = jobs / "exec.jsonl"
+        queue = TaskQueue(
+            state_dir=tmp_path / "state",
+            exec_jsonl_path=exec_jsonl,
+            order_builder=TemplateOrderBuilder(workflow.template_dir),
+            queue_dir=str(jobs),
+        )
+        lines = queue.enqueue(
+            workflow.handlers["run"].steps, {}, audit_context=AuditContext(source="test")
+        )
+        records = [json.loads(line) for line in lines]
+        a_uuid, check_uuid, after_uuid = (r["uuid"] for r in records)
+
+        assert records[1]["annotations"]["redo"] == {
+            "max": 2,
+            "range": [a_uuid, check_uuid],
+        }
+        assert "redo" not in records[0]["annotations"]
+        assert "redo" not in records[2]["annotations"]
+
+        config = DagConfig(
+            exec_jsonl_path=str(exec_jsonl),
+            exec_done_dir=str(jobs / "done"),
+            poll_interval=0.01,
+            launch_stagger=0.0,
+            lock_file=str(tmp_path / "lock"),
+            cwd=str(tmp_path),
+        )
+        _run_dag_until_settled(config)
+
+        runs = log.read_text(encoding="utf-8").split()
+        assert runs == ["a", "check", "a", "check", "after"]
+        for uuid in (a_uuid, check_uuid, after_uuid):
+            assert (jobs / "done" / uuid).read_text().strip() == "0"
+
+    @pytest.mark.parametrize(
+        "redo",
+        [
+            pytest.param("{from: a, max: 0}", id="max-zero"),
+            pytest.param("{from: a, max: -1}", id="max-negative"),
+            pytest.param("{from: a, max: 1.5}", id="max-float"),
+            pytest.param("{from: a, max: '2'}", id="max-string"),
+            pytest.param("{from: a, max: true}", id="max-bool"),
+            pytest.param("{from: a}", id="max-missing"),
+            pytest.param("{max: 2}", id="from-missing"),
+            pytest.param("{from: '', max: 2}", id="from-empty"),
+            pytest.param("[a, 2]", id="not-a-mapping"),
+        ],
+    )
+    def test_malformed_redo_fails_to_load(self, tmp_path, redo):
+        steps = _REDO_STEPS.replace("redo: {from: a, max: 2}", f"redo: {redo}")
+        _write_redo_workflow(tmp_path, steps)
+        with pytest.raises(ValidationError) as exc:
+            load_workflows(tmp_path / "workflows")
+        assert exc.value.code == "STEP_REDO_INVALID"
+
+    def test_redo_from_outside_the_ancestors_fails_to_load(self, tmp_path):
+        steps = _REDO_STEPS.replace(
+            "redo: {from: a, max: 2}", "redo: {from: after, max: 2}"
+        )
+        _write_redo_workflow(tmp_path, steps)
+        with pytest.raises(ValidationError) as exc:
+            load_workflows(tmp_path / "workflows")
+        assert exc.value.code == "STEP_REDO_INVALID"
+
+    @pytest.mark.parametrize(
+        ("steps", "declared"),
+        [
+            pytest.param(
+                """\
+      - id: a
+        template: a
+        engine: shell
+      - id: c1
+        template: c1
+        engine: shell
+        depends: [a]
+        redo: {from: a, max: 1}
+      - id: b
+        template: b
+        engine: shell
+        depends: [c1]
+      - id: c2
+        template: c2
+        engine: shell
+        depends: [b]
+        redo: {from: a, max: 3}
+""",
+                [("c1", "a", 1), ("c2", "a", 3)],
+                id="nested-ranges",
+            ),
+            pytest.param(
+                """\
+      - id: a
+        template: a
+        engine: shell
+      - id: b
+        template: b
+        engine: shell
+        depends: [a]
+      - id: check
+        template: check
+        engine: shell
+        depends: [b]
+        redo: {from: a, max: 2}
+      - id: after
+        template: after
+        engine: shell
+        depends: [b, check]
+""",
+                [("check", "a", 2)],
+                id="later-step-depends-on-range-and-check",
+            ),
+        ],
+    )
+    def test_allowed_range_shapes_load(self, tmp_path, steps, declared):
+        _write_redo_workflow(tmp_path, steps)
+        [workflow] = load_workflows(tmp_path / "workflows")
+        checks = [
+            (s.id, s.redo.from_step, s.redo.max)
+            for s in workflow.handlers["run"].steps
+            if s.redo is not None
+        ]
+        assert checks == declared

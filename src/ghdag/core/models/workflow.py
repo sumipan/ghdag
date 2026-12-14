@@ -37,9 +37,19 @@ STEP_KEYS = frozenset(
         "env_passthrough",
         "node_label",
         "node_group",
+        "redo",
     }
 )
+REDO_KEYS = frozenset({"from", "max"})
 NONTERMINAL_CLOSED_KEYS = frozenset({"action", "terminal_labels", "trigger"})
+
+
+@dataclass
+class RedoConfig:
+    """``redo:`` of a check step: run the steps from ``from_step`` again on a rejection."""
+
+    from_step: str  # YAML ``from``: id of the producing step where the redo range starts
+    max: int        # upper limit on how many times the range runs again (>= 1)
 
 
 @dataclass
@@ -58,6 +68,7 @@ class StepConfig:
     node_label: str | None = None  # remote node label (before template expansion)
     node_group: str | None = None  # node group name (before template expansion)
     exclusive: bool = False  # Python API / MCP only — marks the exec record _exclusive
+    redo: RedoConfig | None = None  # check step: redo range declaration (YAML redo:)
 
 
 @dataclass
