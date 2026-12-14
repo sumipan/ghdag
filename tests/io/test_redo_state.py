@@ -16,14 +16,24 @@ STEP_C = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 def _line(uuid: str, redo_steps: list[str] | None = None) -> str:
     annotations: dict = {}
     if redo_steps is not None:
-        annotations["redo"] = {"steps": redo_steps}
+        annotations["redo"] = {"max": 2, "range": redo_steps}
     return json.dumps({"uuid": uuid, "command": "true", "annotations": annotations})
+
+
+def _state(check: str, attempts: dict[str, int]) -> dict:
+    return {
+        "check": check,
+        "used": 1,
+        "reason_path": "jobs/reason.md",
+        "rewinding": False,
+        "steps": {u: {"attempt": n, "previous_result": f"jobs/{u}.md"} for u, n in attempts.items()},
+    }
 
 
 class TestAttemptNumber:
     def test_uuid_absent_from_state_files_is_retry_plus_one(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_1, {STEP_C: 3})
+        redo_state.write_state(state_dir, CHECK_1, _state(CHECK_1, {STEP_C: 3}))
 
         assert redo_state.attempt_number(state_dir, STEP_A, retry=0) == 1
         assert redo_state.attempt_number(state_dir, STEP_A, retry=2) == 3
@@ -33,14 +43,22 @@ class TestAttemptNumber:
 
     def test_largest_count_across_state_files_wins(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_1, {STEP_A: 2})
-        redo_state.write_state(state_dir, CHECK_2, {STEP_A: 4})
+        redo_state.write_state(state_dir, CHECK_1, _state(CHECK_1, {STEP_A: 2}))
+        redo_state.write_state(state_dir, CHECK_2, _state(CHECK_2, {STEP_A: 4}))
 
         assert redo_state.attempt_number(state_dir, STEP_A, retry=0) == 4
 
+    def test_uppercase_uuid_and_malformed_entries(self, tmp_path: Path) -> None:
+        state_dir = tmp_path / "redo"
+        redo_state.write_state(state_dir, CHECK_1, _state(CHECK_1, {STEP_A.upper(): 3}))
+        redo_state.write_state(state_dir, CHECK_2, {"steps": {STEP_A: {"attempt": True}, STEP_C: "x"}})
+
+        assert redo_state.attempt_number(state_dir, STEP_A, retry=0) == 3
+        assert redo_state.attempt_number(state_dir, STEP_C, retry=0) == 1
+
     def test_unreadable_state_file_is_ignored(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_1, {STEP_A: 2})
+        redo_state.write_state(state_dir, CHECK_1, _state(CHECK_1, {STEP_A: 2}))
         (state_dir / f"{CHECK_2}.json").write_text("{not json", encoding="utf-8")
 
         assert redo_state.attempt_number(state_dir, STEP_A, retry=0) == 2
@@ -49,9 +67,11 @@ class TestAttemptNumber:
 class TestReadWriteState:
     def test_written_attempts_read_back(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_1, {STEP_A: 2, STEP_C: 1})
+        state = _state(CHECK_1, {STEP_A: 2, STEP_C: 1})
+        redo_state.write_state(state_dir, CHECK_1, state)
 
-        assert redo_state.read_state(state_dir, CHECK_1) == {STEP_A: 2, STEP_C: 1}
+        assert redo_state.read_state(state_dir, CHECK_1) == state
+        assert not [p for p in state_dir.iterdir() if p.name.startswith(".")]
 
     def test_missing_state_reads_empty(self, tmp_path: Path) -> None:
         assert redo_state.read_state(tmp_path / "redo", CHECK_1) == {}
@@ -83,8 +103,8 @@ class TestProtectedUuids:
 class TestRemoveStaleStates:
     def test_state_without_exec_line_is_removed(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_1, {STEP_A: 2})
-        redo_state.write_state(state_dir, CHECK_2, {STEP_A: 1})
+        redo_state.write_state(state_dir, CHECK_1, _state(CHECK_1, {STEP_A: 2}))
+        redo_state.write_state(state_dir, CHECK_2, _state(CHECK_2, {STEP_A: 1}))
 
         removed = redo_state.remove_stale_states(state_dir, live_uuids={CHECK_1})
 
@@ -94,7 +114,7 @@ class TestRemoveStaleStates:
 
     def test_dry_run_keeps_files(self, tmp_path: Path) -> None:
         state_dir = tmp_path / "redo"
-        redo_state.write_state(state_dir, CHECK_2, {STEP_A: 1})
+        redo_state.write_state(state_dir, CHECK_2, _state(CHECK_2, {STEP_A: 1}))
 
         removed = redo_state.remove_stale_states(state_dir, live_uuids=set(), dry_run=True)
 
