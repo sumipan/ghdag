@@ -31,6 +31,7 @@ from ghdag.dag.fanout_manager import FanOutManager
 from ghdag.dag.hooks import DagHooks
 from ghdag.dag.launch_gates import QuotaWaitingGate
 from ghdag.dag.models import DagConfig, Task
+from ghdag.dag.redo_manager import RedoManager
 from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
 from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
 from ghdag.io.done import mark_done as state_mark_done
@@ -80,6 +81,7 @@ class CompletionApplyServices:
     fanout_manager: FanOutManager
     session_store: SessionStore
     promote_fn: Callable[[str | None], None]
+    redo: RedoManager
 
 
 @dataclass(frozen=True)
@@ -140,14 +142,21 @@ def _persist_failure_stderr(
         return None
 
 
+def _redo_count(services: CompletionApplyServices, uuid: str, task: Task) -> int:
+    """How many times ``uuid`` ran before this attempt (attempt number - 1)."""
+    return services.redo.attempt_number(uuid, task.retry) - 1
+
+
 def _enrich_metrics_stderr_path(
-    config: DagConfig,
+    services: CompletionApplyServices,
     uuid: str,
     task: Task,
     diagnostic: str,
     metrics: TaskMetrics,
 ) -> TaskMetrics:
-    rel = _persist_failure_stderr(config, uuid, task.retry, diagnostic)
+    rel = _persist_failure_stderr(
+        services.config, uuid, _redo_count(services, uuid, task), diagnostic
+    )
     if rel is None:
         return metrics
     return replace(metrics, stderr_path=rel)
@@ -162,7 +171,7 @@ def call_task_failure(
     metrics: TaskMetrics,
 ) -> None:
     metrics = _enrich_metrics_stderr_path(
-        services.config, uuid, task, diagnostic, metrics
+        services, uuid, task, diagnostic, metrics
     )
     services.hooks.on_task_failure(uuid, task, returncode, diagnostic, metrics)
 
@@ -175,7 +184,7 @@ def call_task_empty_result(
     metrics: TaskMetrics,
 ) -> None:
     metrics = _enrich_metrics_stderr_path(
-        services.config, uuid, task, stderr_text, metrics
+        services, uuid, task, stderr_text, metrics
     )
     services.hooks.on_task_empty_result(uuid, task, stderr_text, metrics)
 
@@ -388,7 +397,7 @@ def _apply_completion_state(
         write_task_retry_audit(
             _queue_audit_path(services.config),
             uuid=uuid,
-            attempt=exit_ctx.task.retry + 1,
+            attempt=services.redo.attempt_number(uuid, exit_ctx.task.retry),
             failure_class=FailureClass.ENGINE_ERROR,
             stderr_excerpt=(stderr_text[:200] if stderr_text else None),
         )
@@ -421,7 +430,7 @@ def _dispatch_completion_hook(
         services.hooks.on_task_rejected(
             uuid,
             exit_ctx.task,
-            exit_ctx.task.retry,
+            _redo_count(services, uuid, exit_ctx.task),
             bool(hook.is_final),
             metrics,
         )
@@ -566,6 +575,8 @@ def apply_completion(
         cache_creation_tokens=cache_creation_tokens,
     )
     _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics)
+    if decision.redo:
+        services.redo.rewind(uuid, exit_ctx.task, effective_result_path)
     _apply_completion_circuit(services, uuid, exit_ctx, decision)
     fanout_relaunch = _spawn_completion_fanout(
         services,

@@ -79,6 +79,7 @@ from .orphans import (
     AdoptedTask,
     OrphanAdopter,
 )
+from .redo_manager import RedoManager, strip_redo_env
 
 logger = logging.getLogger(__name__)
 
@@ -188,8 +189,9 @@ def _build_task_env(
     uuid: str,
     task: Task,
     previous_attempt: str | None = None,
+    redo_env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, str], int]:
-    env = os.environ.copy()
+    env = strip_redo_env(os.environ.copy())
     env["GHDAG_TASK_UUID"] = uuid
     env["GHDAG_RESULT_PATH"] = task.result_path or ""
     if previous_attempt is not None:
@@ -204,17 +206,26 @@ def _build_task_env(
     env["GHDAG_RESULT_PATH"] = task.result_path or ""
     if previous_attempt is not None:
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt
+    if redo_env:
+        env.update(redo_env)
     return env, denied_count
 
 
-def _task_env(uuid: str, task: Task, previous_attempt: str | None = None) -> dict[str, str]:
+def _task_env(
+    uuid: str,
+    task: Task,
+    previous_attempt: str | None = None,
+    redo_env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
     """Environment for a launched task: the parent's plus the task identity.
 
     ``GHDAG_TASK_UUID`` identifies the attempt in task and audit records so downstream
     dispatchers such as a workflow consumer can correlate it; ``GHDAG_RESULT_PATH`` is the result
-    file ghdag will write for the attempt.
+    file ghdag will write for the attempt. A redo-range step running again also
+    gets ``GHDAG_REDO_ATTEMPT`` / ``GHDAG_REDO_REASON_PATH`` /
+    ``GHDAG_REDO_PREVIOUS_RESULT`` (``redo_env``); other launches get none.
     """
-    env, denied_count = _build_task_env(uuid, task, previous_attempt)
+    env, denied_count = _build_task_env(uuid, task, previous_attempt, redo_env)
     set_pending_env_denied_count(denied_count)
     return env
 
@@ -334,6 +345,7 @@ class TaskLauncher:
                 n.name: SshProcessHost(n) for n in self._nodes if not n.local
             }
         self._audit_path = Path(config.audit_path or state_dir / "audit.jsonl")
+        self.redo = RedoManager(config, self._audit_path)
         self._node_state = NodeState(
             state_dir,
             time.time,
@@ -383,6 +395,7 @@ class TaskLauncher:
             fanout_manager=self._fanout_manager,
             session_store=self._session_store,
             promote_fn=self._promote_fn,
+            redo=self.redo,
         )
 
     def _report_orphan_failure(
@@ -426,13 +439,17 @@ class TaskLauncher:
         previous_attempt: str | None = None,
         host: LocalProcessHost | SshProcessHost | None = None,
         node_name: str | None = None,
+        redo_env: Mapping[str, str] | None = None,
     ) -> _RunningProcess:
         warn_if_unverified(ENGINE_SPECS.get(engine) if engine else None)
         process_host = host or self._process_host
+        if redo_env is None:
+            info = self.redo.launch_info(uuid)
+            redo_env = info.env() if info is not None else None
         proc = process_host.start(
             command,
             cwd=cwd,
-            env=_task_env(uuid, task, previous_attempt),
+            env=_task_env(uuid, task, previous_attempt, redo_env),
             capture_stdout=task.result_path is not None,
         )
         stdout_buf: io.BytesIO | None
@@ -581,6 +598,10 @@ class TaskLauncher:
         self._last_deferred.pop(uuid, None)
         launch_engine = plan.engine
 
+        redo_info = self.redo.launch_info(uuid)
+        if redo_info is not None:
+            task.command = self.redo.redo_command(task.command, launch_engine, redo_info)
+
         logger.info("Launching [%s]: %s", uuid, task.command)
 
         command_before_resume = task.command
@@ -594,7 +615,7 @@ class TaskLauncher:
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
 
-        prep = self.node_launch.prepare(uuid, task, plan, deps, cwd)
+        prep = self.node_launch.prepare(uuid, task, plan, deps, cwd, redo=redo_info)
         if prep.outcome != "proceed":
             self._quota_gate.finish_run(task_uuid=uuid)
             if prep.outcome == "fail":
@@ -613,6 +634,11 @@ class TaskLauncher:
                 previous_attempt=previous_attempt,
                 host=prep.host,
                 node_name=prep.node,
+                redo_env=(
+                    prep.redo_env
+                    if prep.redo_env is not None
+                    else (redo_info.env() if redo_info is not None else {})
+                ),
             )
         except Exception:
             self._quota_gate.finish_run(task_uuid=uuid)
@@ -995,6 +1021,7 @@ class TaskLauncher:
             facts,
             max_retry=self._config.max_retry,
             task_timeout=self._config.task_timeout,
+            can_redo=facts.rejected and self.redo.can_redo(uuid, exit_ctx.task),
         )
         (
             token_count,
