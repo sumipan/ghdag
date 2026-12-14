@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+
+import pytest
+import yaml
 
 from ghdag.dag.models import Task
 from ghdag.dag.task_launcher import _task_env
@@ -20,8 +24,17 @@ def _base_task(**kwargs) -> Task:
     return Task(**defaults)
 
 
-def test_deny_list_removes_matching_vars_but_keeps_path_and_task_uuid(monkeypatch):
-    monkeypatch.setenv("GHDAG_TASK_ENV_DENY", "SLACK_*,GITHUB_TOKEN")
+def _deny(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *patterns: str) -> None:
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(exist_ok=True)
+    (project_dir / "config.yml").write_text(
+        yaml.safe_dump({"task_env_deny": list(patterns)}), encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
+
+
+def test_deny_list_removes_matching_vars_but_keeps_path_and_task_uuid(tmp_path, monkeypatch):
+    _deny(tmp_path, monkeypatch, "SLACK_*", "GITHUB_TOKEN")
     monkeypatch.setenv("SLACK_BOT_TOKEN", "secret")
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_should_go")
     monkeypatch.setenv("PATH", "/bin")
@@ -33,8 +46,8 @@ def test_deny_list_removes_matching_vars_but_keeps_path_and_task_uuid(monkeypatc
     assert env["GHDAG_TASK_UUID"] == "u-env"
 
 
-def test_passthrough_exempts_from_deny(monkeypatch):
-    monkeypatch.setenv("GHDAG_TASK_ENV_DENY", "GITHUB_TOKEN")
+def test_passthrough_exempts_from_deny(tmp_path, monkeypatch):
+    _deny(tmp_path, monkeypatch, "GITHUB_TOKEN")
     monkeypatch.setenv("GITHUB_TOKEN", "keep-me")
     task = _base_task(
         annotations={"env_passthrough": json.dumps(["GITHUB_TOKEN"])},
@@ -45,8 +58,8 @@ def test_passthrough_exempts_from_deny(monkeypatch):
 
 
 
-def test_passthrough_accepts_list_annotation(monkeypatch):
-    monkeypatch.setenv("GHDAG_TASK_ENV_DENY", "GITHUB_TOKEN")
+def test_passthrough_accepts_list_annotation(tmp_path, monkeypatch):
+    _deny(tmp_path, monkeypatch, "GITHUB_TOKEN")
     monkeypatch.setenv("GITHUB_TOKEN", "keep-me")
     task = _base_task(annotations={"env_passthrough": ["GITHUB_TOKEN"]})
     env = _task_env("u-env", task)

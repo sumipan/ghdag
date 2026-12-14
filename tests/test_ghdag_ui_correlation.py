@@ -20,7 +20,6 @@ _JST = timezone(timedelta(hours=9))
 def _fixed_audit_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     fake = types.SimpleNamespace(time=lambda: FIXED_NOW)
     monkeypatch.setattr("ghdag.io.audit_query.time", fake)
-    monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
 
 
 def _ts(offset_sec: float = 0.0) -> str:

@@ -55,32 +55,9 @@ class TestMdWriteBasic:
 
 
 class TestMdWriteAuditPath:
-    def test_env_set_writes_to_env_path(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Issue #8242: GHDAG_AUDIT_PATH directs md_write audit records."""
-        audit_file = repo_root / "logs" / "audit.jsonl"
-        audit_file.parent.mkdir(parents=True)
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(audit_file))
-
-        md_write("result/a.md", "x", repo_root=repo_root)
-
-        record = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert record["event_type"] == "md_write"
-        assert record["path"] == "result/a.md"
-        assert not (repo_root / "result" / "audit.jsonl").exists()
-
     def test_env_unset_writes_next_to_file(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Issue #8242: without GHDAG_AUDIT_PATH, audit stays beside the written file."""
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
-
-        md_write("result/a.md", "x", repo_root=repo_root)
-
-        local_audit = repo_root / "result" / "audit.jsonl"
-        record = json.loads(local_audit.read_text(encoding="utf-8").strip())
-        assert record["event_type"] == "md_write"
-
-    def test_env_empty_writes_next_to_file(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Issue #8242: empty GHDAG_AUDIT_PATH is treated like unset."""
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", "")
+        """Issue #8242: without audit_path in .ghdag/, audit stays beside the written file."""
+        monkeypatch.chdir(repo_root)
 
         md_write("result/a.md", "x", repo_root=repo_root)
 
@@ -93,7 +70,6 @@ class TestMdWriteAuditPath:
     ) -> None:
         """Refs #9624 AC3."""
         monkeypatch.chdir(repo_root)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(repo_root)
 
         md_write("result/a.md", "x", repo_root=repo_root)
@@ -108,7 +84,6 @@ class TestMdWriteAuditPath:
     ) -> None:
         """Refs #9624 AC7."""
         monkeypatch.chdir(repo_root)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(repo_root, extra_key=True)
         target = repo_root / "result" / "a.md"
         write_file(target, "original\n")

@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import cast
 
 from ghdag.cli.commands.trigger import _load_workflow_for_cli
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.dag.recover import execute_recover, format_recover_plan, plan_recover, running_uuids_from_queue_dir
 
 
@@ -20,12 +19,12 @@ def cmd_recover(args) -> None:
 
     exec_jsonl_resolved = Path(args.exec_jsonl).resolve()
     queue_dir = exec_jsonl_resolved.parent
-    queue_state_dir = resolve_state_dir(queue_dir)
+    queue_state_dir = queue_dir
     done_dir = queue_state_dir / "done"
     running_uuids = running_uuids_from_queue_dir(queue_state_dir)
 
     plan = plan_recover(
-        state_dir=args.state_dir or str(resolve_state_dir(".") / ".pipeline-state"),
+        state_dir=args.state_dir or ".pipeline-state",
         exec_jsonl_path=str(exec_jsonl_resolved),
         workflow_name=workflow.name,
         handler_name=handler_name,
@@ -136,7 +135,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--state-dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: $GHDAG_STATE_DIR/.pipeline-state or .pipeline-state)",
+        help="Pipeline state directory (default: .pipeline-state)",
     )
     recover_parser.add_argument(
         "--keep-results",

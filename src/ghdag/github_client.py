@@ -60,7 +60,7 @@ _BACKOFF_CAP_SEC = 8.0
 _RATE_LIMIT_MAX_WAIT_SEC = 900
 # In-memory ETag cache when no disk directory is configured.
 _ETAG_MEMORY_MAX_ENTRIES = 2000
-# Disk ETag cache directory limits (GHDAG_ETAG_CACHE / etag_cache_path).
+# Disk ETag cache directory limits (etag_cache in .ghdag/config.yml / etag_cache_path).
 _ETAG_DISK_MAX_BYTES = 256 * 1024 * 1024
 _ETAG_ENTRY_MAX_BYTES = 16 * 1024 * 1024
 _ETAG_PRUNE_INTERVAL_SEC = 60.0

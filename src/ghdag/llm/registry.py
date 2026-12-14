@@ -50,7 +50,7 @@ def _sync_runtime_engine_tables(name: str, spec: EngineSpec) -> None:
 
 
 def load_engine_modules() -> None:
-    """Import modules listed in ``GHDAG_ENGINE_MODULES`` once per process."""
+    """Import modules listed in ``engine_modules`` of ``.ghdag/config.yml`` once per process."""
     global _LOAD_COMPLETE, _LOADING
     if _LOAD_COMPLETE or _LOADING:
         return
@@ -82,7 +82,7 @@ def load_engine_modules() -> None:
                     f"Failed to import engine module {module_name!r}: {exc}",
                     code="ENGINE_MODULE_IMPORT_FAILED",
                     hint=(
-                        "check GHDAG_ENGINE_MODULES names, PYTHONPATH, and that "
+                        "check engine_modules names in .ghdag/config.yml, PYTHONPATH, and that "
                         "each module calls register_engine on import"
                     ),
                 ) from exc

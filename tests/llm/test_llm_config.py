@@ -15,7 +15,6 @@ def test_project_models_file_used_when_env_unset(
 ) -> None:
     """Refs #9584 AC2."""
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
     project_dir = tmp_path / ".ghdag"
     project_dir.mkdir()
     custom = {
@@ -35,7 +34,6 @@ class TestDefaultEngineModels:
         self, tmp_path, monkeypatch
     ) -> None:
         """Refs sumipan/ghdag#8976 AC4."""
-        monkeypatch.delenv("GHDAG_LLM_MODELS", raising=False)
         monkeypatch.chdir(tmp_path)
         models = load_engine_models()
         for name, spec in ENGINE_SPECS.items():

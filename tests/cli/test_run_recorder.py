@@ -116,11 +116,6 @@ def _run_cli(
     _write_silent_hooks(tmp_path / "silent_hooks.py")
     exec_path = _write_exec(jobs_dir, _make_three_tasks(jobs_dir))
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_RUN_RECORDER", raising=False)
-    if recorder_enabled:
-        monkeypatch.setenv("GHDAG_RUN_RECORDER", "1")
-    else:
-        monkeypatch.setenv("GHDAG_RUN_RECORDER", "0")
 
     engines: list[DagEngine] = []
 
@@ -141,6 +136,8 @@ def _run_cli(
         "--interval-sec",
         "0.05",
     ]
+    if not recorder_enabled:
+        argv.append("--no-recorder")
 
     def _run_main() -> None:
         with patch("ghdag.dag.engine.DagEngine", _RecordingDagEngine):
@@ -162,7 +159,10 @@ def test_run_recorder_writes_audit_and_metrics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/ghdag#8060 AC4."""
+    """AC-7: ``ghdag run`` records to metrics.jsonl and audit.jsonl by default.
+
+    Refs sumipan/ghdag#8060 AC4, #9968.
+    """
     jobs_dir = _run_cli(tmp_path, monkeypatch, recorder_enabled=True)
     done = jobs_dir / "done"
     audit_path = jobs_dir / "audit.jsonl"
@@ -186,11 +186,14 @@ def test_run_recorder_writes_audit_and_metrics(
     assert metrics["task-ok"]["correlation_id"] == "idem-ok"
 
 
-def test_run_recorder_zero_preserves_custom_hook_outputs(
+def test_run_no_recorder_writes_no_builtin_records(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Refs sumipan/ghdag#8060 AC5."""
+    """AC-7: ``--no-recorder`` keeps the built-in recorder from writing.
+
+    Refs sumipan/ghdag#8060 AC5, #9968.
+    """
     jobs_dir = _run_cli(tmp_path, monkeypatch, recorder_enabled=False)
     done = jobs_dir / "done"
     audit_path = jobs_dir / "audit.jsonl"

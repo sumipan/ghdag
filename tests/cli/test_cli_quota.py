@@ -345,13 +345,10 @@ class TestQuotaCli:
             if name != "claude":
                 assert entry["usage"] is None
 
-    def test_quota_status_resolves_done_dir_from_ghdag_state_dir(
-        self, tmp_path, capsys, monkeypatch
-    ):
-        """Refs #6801."""
+    def test_quota_status_resolves_done_dir_next_to_exec_jsonl(self, tmp_path, capsys):
+        """Refs #6801, #9968."""
         from ghdag.cli import main
 
-        monkeypatch.setenv("GHDAG_STATE_DIR", str(tmp_path / "state"))
         jobs = tmp_path / "jobs"
         jobs.mkdir()
         exec_path = jobs / "exec.jsonl"
@@ -375,9 +372,9 @@ class TestQuotaCli:
             ),
             encoding="utf-8",
         )
-        state_done = tmp_path / "state" / "done"
-        state_done.mkdir(parents=True)
-        (state_done / uid).write_text("0\n", encoding="utf-8")
+        jobs_done = jobs / "done"
+        jobs_done.mkdir(parents=True)
+        (jobs_done / uid).write_text("0\n", encoding="utf-8")
 
         main([
             "quota",

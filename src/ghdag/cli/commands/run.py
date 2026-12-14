@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from ghdag.config.env import resolve_runtime_paths, run_recorder_enabled
+from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import GhdagError
 
 if TYPE_CHECKING:
@@ -143,8 +143,8 @@ class _HookChain:
 def cmd_run(args) -> None:
     """Thin wrapper that builds a DagConfig and calls DagEngine.run().
 
-    Host consumers whose custom hooks already record audit and metrics can set
-    ``GHDAG_RUN_RECORDER=0`` before adopting this default-on recorder.
+    Host consumers whose custom hooks already record audit and metrics can pass
+    ``--no-recorder`` to skip the built-in recorder.
     """
     if not os.path.exists(args.exec_jsonl):
         raise GhdagError(
@@ -170,7 +170,7 @@ def cmd_run(args) -> None:
         nodes_path=getattr(args, "nodes", None),
     )
     hook_modules = args.hooks
-    if getattr(args, "recorder", True) and run_recorder_enabled():
+    if getattr(args, "recorder", True):
         runtime = resolve_runtime_paths(args.exec_jsonl)
         recorder = _RunRecorder(
             cast(Path, config.audit_path),
@@ -268,7 +268,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         metavar="PATH",
         help=(
             "Path to quota gate state JSON "
-            "(default: $GHDAG_STATE_DIR/quota-gate.json or <exec.jsonl parent>/quota-gate.json)"
+            "(default: <exec.jsonl parent>/quota-gate.json)"
         ),
     )
     run_parser.add_argument(
@@ -296,10 +296,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--no-recorder",
         action="store_false",
         dest="recorder",
-        help=(
-            "Disable the built-in audit/metrics recorder "
-            "(same as GHDAG_RUN_RECORDER=0 when unset)"
-        ),
+        help="Disable the built-in audit/metrics recorder",
     )
     run_parser.set_defaults(func=cmd_run, recorder=True)
     return cast(argparse.ArgumentParser, run_parser)

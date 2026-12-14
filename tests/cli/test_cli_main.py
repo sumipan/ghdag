@@ -202,6 +202,14 @@ def _reset_engine_module_loader() -> None:
     registry._LOADED_MODULES.clear()
 
 
+def _write_engine_modules_config(root: Path, *modules: str) -> None:
+    project_dir = root / ".ghdag"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yml").write_text(
+        "engine_modules: [" + ", ".join(modules) + "]\n", encoding="utf-8"
+    )
+
+
 class TestEngineModuleLoader:
     """Refs sumipan/ghdag#8882 AC4."""
 
@@ -251,7 +259,7 @@ handlers:
         (wf_dir / "step1.md").write_text("# step\n", encoding="utf-8")
 
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("GHDAG_ENGINE_MODULES", "register_sample_engine")
+        _write_engine_modules_config(tmp_path, "register_sample_engine")
         _reset_engine_module_loader()
         from ghdag.cli import main
         from ghdag.core.engine_spec import ENGINE_SPECS
@@ -269,7 +277,7 @@ handlers:
         capsys,
     ) -> None:
         monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("GHDAG_ENGINE_MODULES", "missing_engine_module")
+        _write_engine_modules_config(tmp_path, "missing_engine_module")
         _reset_engine_module_loader()
         from ghdag.cli import main
 
@@ -280,6 +288,31 @@ handlers:
         payload = json.loads(captured.out)
         assert payload["error"]["code"] == "ENGINE_MODULE_IMPORT_FAILED"
         assert payload["error"]["hint"]
+
+
+def test_moved_env_var_stops_cli_with_destination(tmp_path: Path) -> None:
+    """AC-1: ``GHDAG_LLM_MODELS`` makes ``ghdag llm --list-models`` fail with ``ENV_MOVED``.
+
+    Refs #9968.
+    """
+    import subprocess
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2] / "src")
+    env["GHDAG_LLM_MODELS"] = str(tmp_path / "models.yml")
+
+    proc = subprocess.run(
+        [sys.executable, "-m", "ghdag", "llm", "--list-models", "--engine", "claude"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+    )
+
+    assert proc.returncode != 0
+    assert "error[ENV_MOVED]" in proc.stderr
+    assert "GHDAG_LLM_MODELS" in proc.stderr
+    assert ".ghdag/models.yml" in proc.stderr
 
 
 class TestPythonM:

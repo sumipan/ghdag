@@ -7,7 +7,6 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import GhdagError
 from ghdag.dag._node_state import (
     NodeState,
@@ -18,9 +17,7 @@ from ghdag.dag._nodes import load_nodes
 
 
 def _resolve_state_dir(state_dir: str | None) -> Path:
-    if state_dir:
-        return Path(state_dir)
-    return resolve_state_dir("jobs")
+    return Path(state_dir or "jobs")
 
 
 def _audit_path(state_dir: Path) -> Path:
