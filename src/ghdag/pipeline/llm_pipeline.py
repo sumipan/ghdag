@@ -128,6 +128,104 @@ def validate_depends(steps: "list[StepConfig]") -> None:
                 code="STEP_RESUME_FROM_INVALID",
             )
 
+    _validate_redo_ranges(steps)
+
+
+def _step_label(steps: "list[StepConfig]", index: int) -> str:
+    step = steps[index]
+    return step.id if step.id is not None else f"steps[{index}]"
+
+
+def _ancestor_indices(steps: "list[StepConfig]") -> list[set[int]]:
+    """Return, for each step index, the indices of all its transitive dependencies."""
+    index_by_id = {s.id: i for i, s in enumerate(steps) if s.id is not None}
+    direct = [
+        {index_by_id[d] for d in s.depends if d in index_by_id} for s in steps
+    ]
+    ancestors: list[set[int]] = []
+    for i in range(len(steps)):
+        seen: set[int] = set()
+        queue = list(direct[i])
+        while queue:
+            dep = queue.pop()
+            if dep in seen:
+                continue
+            seen.add(dep)
+            queue.extend(direct[dep])
+        ancestors.append(seen)
+    return ancestors
+
+
+def redo_range(steps: "list[StepConfig]", check_index: int) -> list[int]:
+    """Return the indices of the redo range of ``steps[check_index]``, in step order.
+
+    The range is the producing step (``redo.from``), the check step, and every
+    step that depends on the producing step and that the check step depends on.
+
+    Raises:
+        DependencyError: the step has no ``redo``, or ``redo.from`` is not an
+            ancestor of the check step (``STEP_REDO_INVALID``).
+    """
+    check = steps[check_index]
+    if check.redo is None:
+        raise DependencyError(
+            f"step {_step_label(steps, check_index)!r} has no redo",
+            code="STEP_REDO_INVALID",
+        )
+    from_id = check.redo.from_step
+    from_index = next(
+        (i for i, s in enumerate(steps) if s.id is not None and s.id == from_id), None
+    )
+    ancestors = _ancestor_indices(steps)
+    if from_index is None or from_index not in ancestors[check_index]:
+        raise DependencyError(
+            f"redo.from {from_id!r} of step {_step_label(steps, check_index)!r} "
+            "must be a transitive ancestor of the step",
+            code="STEP_REDO_INVALID",
+        )
+    return [
+        i
+        for i in range(len(steps))
+        if i in (from_index, check_index)
+        or (from_index in ancestors[i] and i in ancestors[check_index])
+    ]
+
+
+def _validate_redo_ranges(steps: "list[StepConfig]") -> None:
+    """Check every redo range: ancestry, no side branch, nested or disjoint."""
+    check_indices = [i for i, s in enumerate(steps) if s.redo is not None]
+    if not check_indices:
+        return
+    index_by_id = {s.id: i for i, s in enumerate(steps) if s.id is not None}
+    ancestors = _ancestor_indices(steps)
+    ranges: dict[int, set[int]] = {}
+    for check_index in check_indices:
+        members = set(redo_range(steps, check_index))
+        inner = members - {check_index}
+        for i, step in enumerate(steps):
+            if i in members or check_index in ancestors[i]:
+                continue
+            branch_from = [d for d in step.depends if index_by_id.get(d) in inner]
+            if branch_from:
+                raise DependencyError(
+                    f"redo range of step {_step_label(steps, check_index)!r} has a side "
+                    f"branch: step {_step_label(steps, i)!r} depends on {branch_from[0]!r} "
+                    "but not on the check step",
+                    code="STEP_REDO_INVALID",
+                    hint="make the step depend on the check step, or move it into the range",
+                )
+        ranges[check_index] = members
+
+    for n, a in enumerate(check_indices):
+        for b in check_indices[n + 1:]:
+            ra, rb = ranges[a], ranges[b]
+            if ra & rb and not (ra <= rb or rb <= ra):
+                raise DependencyError(
+                    f"redo ranges of steps {_step_label(steps, a)!r} and "
+                    f"{_step_label(steps, b)!r} overlap without one containing the other",
+                    code="STEP_REDO_INVALID",
+                )
+
 
 @dataclass
 class SubmittedStep:

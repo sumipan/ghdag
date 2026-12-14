@@ -68,6 +68,18 @@ def _write_workflow(tmp_path: Path, text: str) -> Path:
             ),
             "handlers.impl.steps[0].role",
         ),
+        (
+            _workflow_yaml().replace(
+                "        model: test-model",
+                "        model: test-model\n"
+                "      - id: check\n"
+                "        template: build\n"
+                "        model: test-model\n"
+                "        depends: [build]\n"
+                "        redo: {from: build, max: 1, until: done}",
+            ),
+            "handlers.impl.steps[1].redo.until",
+        ),
     ],
 )
 def test_load_workflows_rejects_unknown_keys(

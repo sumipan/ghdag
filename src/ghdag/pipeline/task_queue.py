@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ghdag.core.exceptions import ConfigError
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, file_ts
-from ghdag.pipeline.llm_pipeline import validate_depends
+from ghdag.pipeline.llm_pipeline import redo_range, validate_depends
 from ghdag.pipeline.order import OrderBuilder, _check_missing_vars
 from ghdag.quota import QuotaGate
 
@@ -283,7 +283,9 @@ class TaskQueue:
             step_engine_map[step_id] = engine
             step_uuid_list.append(step_uuid)
 
-        for step, step_uuid in zip(steps, step_uuid_list, strict=True):
+        for step_index, (step, step_uuid) in enumerate(
+            zip(steps, step_uuid_list, strict=True)
+        ):
             engine = step.engine
             step_id = step.id if step.id else step_uuid
 
@@ -357,6 +359,13 @@ class TaskQueue:
                 record.setdefault("annotations", {})["env_passthrough"] = step.env_passthrough
             if step.exclusive:
                 record.setdefault("annotations", {})["_exclusive"] = "true"
+            if step.redo is not None:
+                record.setdefault("annotations", {})["redo"] = {
+                    "max": step.redo.max,
+                    "range": [
+                        step_uuid_list[i] for i in redo_range(steps, step_index)
+                    ],
+                }
             if metadata:
                 record.setdefault("annotations", {}).update(metadata)
             if idempotency_key:
