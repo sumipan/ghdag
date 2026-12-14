@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import cast
 
 from ghdag.config import env
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import CliUsageError
 
 
@@ -30,14 +29,14 @@ def cmd_status(args) -> None:
         or "jobs/exec.jsonl"
     ).resolve()
     queue_dir = exec_jsonl.parent
-    queue_state_dir = resolve_state_dir(queue_dir)
+    queue_state_dir = queue_dir
     done_dir = Path(args.done_dir).resolve() if args.done_dir else queue_state_dir / "done"
     running_dir = (
         Path(args.running_dir).resolve()
         if args.running_dir
         else queue_state_dir / "running"
     )
-    state_dir = Path(args.state_dir or resolve_state_dir(".") / ".pipeline-state").resolve()
+    state_dir = Path(args.state_dir or ".pipeline-state").resolve()
     audit_path = Path(args.audit_path).resolve() if args.audit_path else None
 
     if args.running and not args.issue_number:
@@ -152,7 +151,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         "--state-dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: $GHDAG_STATE_DIR/.pipeline-state or .pipeline-state)",
+        help="Pipeline state directory (default: .pipeline-state)",
     )
     status_parser.add_argument(
         "--done-dir",

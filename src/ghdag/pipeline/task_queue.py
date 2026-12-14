@@ -13,8 +13,6 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ghdag.config.env import engine_isolation_enabled
-from ghdag.config.env import state_dir as resolve_state_dir
 from ghdag.core.exceptions import ConfigError
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, file_ts
@@ -58,7 +56,7 @@ class TaskQueue:
         self._order_builders: dict[str, OrderBuilder] = dict(order_builders or {})
         self._timezone = timezone
         self._quota_gate = QuotaGate(
-            resolve_state_dir(self._exec_jsonl_path.parent) / "quota-gate.json",
+            self._exec_jsonl_path.parent / "quota-gate.json",
             audit_path=self._exec_jsonl_path.parent / "audit.jsonl",
         )
 
@@ -87,7 +85,7 @@ class TaskQueue:
         """Create TaskQueue with standard paths under the repository root."""
         root = Path(repo_root)
         return cls(
-            state_dir=resolve_state_dir(root) / ".pipeline-state",
+            state_dir=root / ".pipeline-state",
             exec_jsonl_path=root / "jobs" / "exec.jsonl",
             queue_dir=queue_dir,
             order_builder=order_builder,
@@ -432,7 +430,6 @@ class TaskQueue:
                 order_path=f"{self._queue_dir}/{order_filename}",
                 model=model,
                 permission=perm,
-                isolation=engine_isolation_enabled(),
             ),
             "depends": depends,
             "result_path": f"{self._queue_dir}/{result_filename}",

@@ -103,11 +103,6 @@ def _write_entry(
     return path
 
 
-@pytest.fixture(autouse=True)
-def _no_env_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GHDAG_ETAG_CACHE", raising=False)
-
-
 def test_get_writes_etag_entry_under_project_cache_dir(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

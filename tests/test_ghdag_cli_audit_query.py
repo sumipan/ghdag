@@ -107,7 +107,6 @@ class TestAuditQueryProjectConfig:
         from ghdag.cli import main
 
         monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(tmp_path)
         audit = tmp_path / "logs" / "audit.jsonl"
         _write_events(audit, [

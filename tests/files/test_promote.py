@@ -82,7 +82,11 @@ class TestMdPromoteErrors:
         write_file(repo_root / "notes" / "summary.md", "# Summary\n")
         audit_dir = repo_root / "audit_dir"
         audit_dir.mkdir()
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(audit_dir))
+        (repo_root / ".ghdag").mkdir()
+        (repo_root / ".ghdag" / "config.yml").write_text(
+            "audit_path: audit_dir\n", encoding="utf-8"
+        )
+        monkeypatch.chdir(repo_root)
 
         result = md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
 
@@ -140,7 +144,8 @@ class TestDagHooksIntegration:
         )
         engine._launcher._running["t1"] = rt
 
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(repo_root / "audit.jsonl"))
+        monkeypatch.chdir(repo_root)
+        _write_ghdag_audit_config(repo_root)
         with patch("ghdag.dag.completion_apply.state_mark_done"):
             engine._launcher.check_completions()
 
@@ -148,29 +153,11 @@ class TestDagHooksIntegration:
 
 
 class TestMdPromoteAuditPath:
-    def test_env_set_writes_to_env_path(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Issue #8242: GHDAG_AUDIT_PATH directs md_promote audit records."""
-        from ghdag.files.promote import md_promote
-
-        audit_file = repo_root / "logs" / "audit.jsonl"
-        audit_file.parent.mkdir(parents=True)
-        monkeypatch.setenv("GHDAG_AUDIT_PATH", str(audit_file))
-
-        write_file(repo_root / "result" / "r1.md", "content\n")
-        write_file(repo_root / "notes" / "summary.md", "# Summary\n")
-
-        md_promote("result/r1.md", "notes/summary.md", repo_root=repo_root)
-
-        record = json.loads(audit_file.read_text(encoding="utf-8").strip())
-        assert record["event_type"] == "md_promote"
-        assert record["target_path"] == "notes/summary.md"
-        assert not (repo_root / "notes" / "audit.jsonl").exists()
-
     def test_env_unset_writes_next_to_target(self, repo_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Issue #8242: without GHDAG_AUDIT_PATH, audit stays beside the promote target."""
+        """Issue #8242: without audit_path in .ghdag/, audit stays beside the promote target."""
         from ghdag.files.promote import md_promote
 
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
+        monkeypatch.chdir(repo_root)
 
         write_file(repo_root / "result" / "r1.md", "content\n")
         write_file(repo_root / "notes" / "summary.md", "# Summary\n")
@@ -188,7 +175,6 @@ class TestMdPromoteAuditPath:
         from ghdag.files.promote import md_promote
 
         monkeypatch.chdir(repo_root)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(repo_root)
 
         write_file(repo_root / "result" / "r1.md", "content\n")
@@ -208,7 +194,6 @@ class TestMdPromoteAuditPath:
         from ghdag.files.promote import md_promote
 
         monkeypatch.chdir(repo_root)
-        monkeypatch.delenv("GHDAG_AUDIT_PATH", raising=False)
         _write_ghdag_audit_config(repo_root, extra_key=True)
         write_file(repo_root / "result" / "r1.md", "content\n")
         target = repo_root / "notes" / "summary.md"

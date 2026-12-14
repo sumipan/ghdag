@@ -11,11 +11,10 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def _default_language_pack(monkeypatch):
+def _default_language_pack():
     """Run every test with the bundled EN pack unless a test overrides it."""
     from ghdag.config.language import get_language_pack
 
-    monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
     get_language_pack.cache_clear()
     yield
     get_language_pack.cache_clear()
@@ -321,7 +320,11 @@ class TestServer:
         from ghdag.core.exceptions import GhdagError
         from ghdag.ui import server as server_mod
 
-        monkeypatch.setenv("GHDAG_LANGUAGE_PACK", str(tmp_path / "missing.yaml"))
+        (tmp_path / ".ghdag").mkdir()
+        (tmp_path / ".ghdag" / "config.yml").write_text(
+            "language: missing.yaml\n", encoding="utf-8"
+        )
+        monkeypatch.chdir(tmp_path)
         with patch.object(server_mod, "HTTPServer") as mock_http:
             with pytest.raises(GhdagError):
                 server_mod.run_server(tmp_path, port=0)
@@ -329,22 +332,21 @@ class TestServer:
 
 
 class TestStateDir:
-    """Issue Refs #6089: ghdag ui respects GHDAG_STATE_DIR."""
+    """Issue Refs #6089, #9968: ghdag ui keeps state next to jobs/exec.jsonl."""
 
     UUID = "aaaa-bbbb-cccc-0002"
 
     def _make_state_repo(self, tmp_path: Path) -> Path:
         import json as _json
 
-        state = tmp_path / "s"
         jobs = tmp_path / "jobs"
         jobs.mkdir(parents=True)
         (jobs / "exec.jsonl").write_text(
             _json.dumps({"uuid": self.UUID, "command": "echo run", "depends": []}) + "\n",
             encoding="utf-8",
         )
-        (state / "running").mkdir(parents=True)
-        (state / "running" / f"{self.UUID}.json").write_text("{}", encoding="utf-8")
+        (jobs / "running").mkdir(parents=True)
+        (jobs / "running" / f"{self.UUID}.json").write_text("{}", encoding="utf-8")
         return tmp_path
 
     def _start(self, repo: Path):
@@ -365,12 +367,8 @@ class TestStateDir:
         return server, port
 
 
-    def test_stop_writes_cancel_in_state_dir(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setenv("GHDAG_STATE_DIR", str(tmp_path / "s"))
+    def test_stop_writes_cancel_in_state_dir(self, tmp_path: Path) -> None:
         repo = self._make_state_repo(tmp_path)
-        state = tmp_path / "s"
         server, port = self._start(repo)
         try:
             import urllib.request
@@ -386,5 +384,4 @@ class TestStateDir:
         finally:
             server.shutdown()
         assert body["ok"] is True
-        assert (state / "cancel" / self.UUID).is_file()
-        assert not (tmp_path / "jobs" / "cancel").exists()
+        assert (tmp_path / "jobs" / "cancel" / self.UUID).is_file()

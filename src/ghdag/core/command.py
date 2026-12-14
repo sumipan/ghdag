@@ -157,7 +157,7 @@ def _build_claude_flags(
     if permission.disallowed_tools:
         flags += ["--disallowed-tools", ",".join(permission.disallowed_tools)]
     # --disable-slash-commands is added by build_llm_cmd / render_exec_command
-    # only when isolation=True (GHDAG_ENGINE_ISOLATION).
+    # only when the caller passes isolation=True.
     if dangerously_skip_permissions:
         flags += ["--dangerously-skip-permissions"]
     return flags

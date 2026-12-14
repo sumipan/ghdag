@@ -39,7 +39,7 @@
     "redact": {
       "type": "string",
       "minLength": 1,
-      "description": "Path to redact patterns YAML (overrides .ghdag/redact.yml default)."
+      "description": "Path to redact patterns file, one pattern per line (overrides .ghdag/redact.txt default)."
     },
     "vcs": {
       "type": "string",

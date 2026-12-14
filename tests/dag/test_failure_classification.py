@@ -40,9 +40,8 @@ def _load_fixture(name: str) -> bytes:
 
 
 @pytest.fixture(autouse=True)
-def _isolate_language_pack(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def _isolate_language_pack() -> Iterator[None]:
     """Run every test with the EN pack unless a test sets its own pack."""
-    monkeypatch.delenv("GHDAG_LANGUAGE_PACK", raising=False)
     get_language_pack.cache_clear()
     yield
     get_language_pack.cache_clear()
@@ -56,9 +55,12 @@ def extra_suffix_pack(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         "ui": {k: f"U-{k}" for k in UI_KEYS},
         "question_suffixes": {"extra": [_EXTRA_SUFFIX]},
     }
-    path = tmp_path / "pack.yaml"
-    path.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
-    monkeypatch.setenv("GHDAG_LANGUAGE_PACK", str(path))
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "language.yml").write_text(
+        yaml.safe_dump(data, allow_unicode=True), encoding="utf-8"
+    )
+    monkeypatch.chdir(tmp_path)
     get_language_pack.cache_clear()
 
 
@@ -274,7 +276,10 @@ def test_classify_failure_pack_load_failure_still_detects_ascii_question(
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    monkeypatch.setenv("GHDAG_LANGUAGE_PACK", str(tmp_path / "missing.yaml"))
+    project_dir = tmp_path / ".ghdag"
+    project_dir.mkdir()
+    (project_dir / "config.yml").write_text("language: missing.yaml\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
     stdout = _load_fixture("claude_json_interactive_prompt.json")
     with caplog.at_level(logging.WARNING):
         result = ClaudeJsonAdapter().classify_failure(1, stdout, b"")

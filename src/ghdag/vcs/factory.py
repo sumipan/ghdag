@@ -1,8 +1,7 @@
-"""ghdag.vcs.factory — ``ENABLE_GIT`` gate and ``GHDAG_VCS_CONFIG`` sink lookup."""
+"""ghdag.vcs.factory — git sink lookup from ``vcs`` in ``.ghdag/``."""
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +13,8 @@ from ghdag.vcs.sink import GitSink, NullSink
 
 __all__ = ["get_sink", "git_enabled"]
 
-logger = logging.getLogger(__name__)
-
-
 def git_enabled() -> bool:
-    """Return whether ``ENABLE_GIT`` allows sinks to write to git."""
+    """Return whether sinks write to git (``vcs`` is configured in ``.ghdag/``)."""
     return resolve_settings().git_sink
 
 
@@ -27,7 +23,7 @@ def _load_config(path: str) -> dict[str, Any]:
         data = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
         raise ConfigError(
-            f"GHDAG_VCS_CONFIG must be a mapping: {path}",
+            f"vcs config must be a mapping: {path}",
             code="VCS_CONFIG_INVALID",
             hint="use a YAML mapping with sinks and optional audit_path",
         )
@@ -37,19 +33,15 @@ def _load_config(path: str) -> dict[str, Any]:
 def get_sink(name: str) -> GitSink | NullSink:
     """Return the sink named ``name``.
 
-    ``NullSink`` when ``ENABLE_GIT`` is off or ``GHDAG_VCS_CONFIG`` is unset;
-    ``ValueError`` when the config has no ``sinks.<name>`` entry.
+    ``NullSink`` when ``.ghdag/`` has no ``vcs`` config;
+    ``ConfigError`` when the config has no ``sinks.<name>`` entry.
     """
     settings = resolve_settings()
     env_audit = settings.audit_path
-    if not settings.git_sink:
-        return NullSink(name, reason="ENABLE_GIT unset", audit_path=Path(env_audit) if env_audit else None)
-
     config_path = settings.vcs_config
     if config_path is None:
-        logger.warning("ENABLE_GIT is set but GHDAG_VCS_CONFIG is unset; sink %r is disabled", name)
         return NullSink(
-            name, reason="GHDAG_VCS_CONFIG unset", audit_path=Path(env_audit) if env_audit else None
+            name, reason="no vcs in .ghdag/", audit_path=Path(env_audit) if env_audit else None
         )
 
     data = _load_config(config_path)
@@ -58,7 +50,7 @@ def get_sink(name: str) -> GitSink | NullSink:
         raise ConfigError(
             f"sink {name!r} is not defined in {config_path}",
             code="VCS_CONFIG_INVALID",
-            hint="add the sink name under sinks in GHDAG_VCS_CONFIG",
+            hint="add the sink name under sinks in .ghdag/vcs.yml",
         )
     audit = data.get("audit_path") or env_audit
     try:
@@ -67,5 +59,5 @@ def get_sink(name: str) -> GitSink | NullSink:
         raise ConfigError(
             f"invalid config for sink {name!r} in {config_path}: {exc}",
             code="VCS_CONFIG_INVALID",
-            hint="check sink keys (push, paths, remote) in GHDAG_VCS_CONFIG",
+            hint="check sink keys (push, paths, remote) in .ghdag/vcs.yml",
         ) from exc

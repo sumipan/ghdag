@@ -460,7 +460,7 @@ def run_server(
     poll_interval: float = 3.0,
     max_visible: int = 30,
 ) -> None:
-    # Load the language pack once so a bad GHDAG_LANGUAGE_PACK fails at startup
+    # Load the language pack once so a bad language pack in .ghdag/ fails at startup
     # (GhdagError) instead of on the first request.
     _Handler.language_pack = get_language_pack()
     _Handler.repo_root = repo_root
