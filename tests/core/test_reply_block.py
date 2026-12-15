@@ -225,6 +225,52 @@ class TestReplyBlockProblems:
             )
         assert "status: failed" in (exc.value.hint or "")
 
+    def test_wait_slot_accepts_engines_and_optional_reason(self) -> None:
+        """Refs #10036."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "status: wait_slot\n"
+            "engines: [codex]\n"
+            "reason: engine_limit\n"
+            "```\n"
+        )
+        assert block == ReplyBlock(
+            status="wait_slot",
+            reason="engine_limit",
+            engines=("codex",),
+        )
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            "after: 2026-01-01T00:00:00+00:00\n",
+            "code: IMPL\n",
+            "children:\n  - id: x\n    command: true\n",
+        ],
+    )
+    def test_wait_slot_rejects_disallowed_fields(self, extra: str) -> None:
+        """Refs #10036."""
+        with pytest.raises(ReplyBlockError):
+            parse_reply_block(
+                "```ghdag\n"
+                "status: wait_slot\n"
+                "engines: [codex]\n"
+                f"{extra}"
+                "```\n"
+            )
+
+    def test_wait_quota_optional_reason_is_accepted(self) -> None:
+        """Refs #10036."""
+        block = parse_reply_block(
+            "```ghdag\n"
+            "status: wait_quota\n"
+            "engines: [claude]\n"
+            "reason: engine_limit\n"
+            "```\n"
+        )
+        assert block is not None
+        assert block.reason == "engine_limit"
+
     def test_problems_must_be_a_list(self) -> None:
         with pytest.raises(ReplyBlockError):
             parse_reply_block(

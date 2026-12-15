@@ -5,7 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass
-from ghdag.core.vocabulary import DONE_EMPTY_RESULT, PIPELINE_REPLY_BLOCK_FAILED
+from ghdag.core.vocabulary import (
+    DONE_EMPTY_RESULT,
+    PIPELINE_REPLY_BLOCK_FAILED,
+    PIPELINE_WAIT_SLOT,
+)
 from ghdag.dag.completion import FanoutState, HookKind, decide_completion
 from ghdag.dag.completion_facts import ExitContext, observe_exit, read_completion_facts
 from ghdag.dag.models import Task
@@ -234,3 +238,29 @@ def test_read_completion_facts_overwrites_whitespace_only_existing_result(
     read_completion_facts(exit_ctx)
     body = result_path.read_text(encoding="utf-8")
     assert body.startswith("Implementation complete.")
+
+
+def test_read_completion_facts_wait_slot_reply(tmp_path: Path) -> None:
+    """Refs #10036."""
+    result_path = tmp_path / "slot.md"
+    result_path.write_text(
+        "```ghdag\nstatus: wait_slot\n"
+        "engines: [codex]\n"
+        "reason: engine_limit\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    task = Task(
+        uuid="slot-u",
+        command="true",
+        engine="shell",
+        result_path=str(result_path),
+    )
+    exit_ctx = _exit_ctx(stdout_data=b"", task=task, engine="shell", model=None)
+    facts, effective = read_completion_facts(exit_ctx)
+    assert effective == str(result_path)
+    assert facts.pipeline_status == PIPELINE_WAIT_SLOT
+    assert facts.wait_slot is not None
+    assert facts.wait_slot.engines == ("codex",)
+    assert facts.wait_slot.reason == "engine_limit"
+    assert facts.wait_slot.invalid_reason is None

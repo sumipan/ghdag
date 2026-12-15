@@ -21,6 +21,7 @@ from ghdag.core.vocabulary import (
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
+    PIPELINE_WAIT_SLOT,
 )
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
@@ -33,6 +34,7 @@ from ghdag.dag.completion import (
     HookDecision,
     HookKind,
     WaitQuotaFact,
+    WaitSlotFact,
     decide_completion,
 )
 from ghdag.dag.completion_apply import (
@@ -291,6 +293,117 @@ def test_apply_completion_failure_matrix(
         assert len(hooks.rejected_events) == 1
     elif expect_hook == HookKind.EMPTY_RESULT:
         assert len(hooks.empty_results) == 1
+
+
+def test_apply_completion_wait_slot_keeps_quota_status_and_records_waiting(
+    tmp_path: Path,
+) -> None:
+    """Refs #10036 AC1."""
+    services = _make_services(tmp_path)
+    services.quota_gate.report(
+        engine="codex",
+        status="available",
+        observed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    result = tmp_path / "jobs" / "slot-result.md"
+    result.write_text("slot\n", encoding="utf-8")
+    task = Task(uuid="ws", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task)
+    facts = _base_facts(
+        pipeline_status=PIPELINE_WAIT_SLOT,
+        wait_slot=WaitSlotFact(engines=("codex",), reason="engine_limit"),
+    )
+    decision = decide_completion(facts, max_retry=2, task_timeout=60.0)
+    apply_completion(
+        services,
+        "ws",
+        exit_ctx,
+        facts,
+        decision,
+        effective_result_path=str(result),
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+    assert not (tmp_path / "jobs" / "done" / "ws").exists()
+    assert not result.exists()
+    snap = services.quota_gate.snapshot()
+    codex = snap.engines.get("codex")
+    assert codex is None or codex.status != "paused"
+    waiting_path = tmp_path / "jobs" / "quota-waiting" / "ws.json"
+    assert waiting_path.exists()
+    payload = json.loads(waiting_path.read_text(encoding="utf-8"))
+    assert payload["wait_kind"] == "slot"
+    audit_lines = (tmp_path / "jobs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    records = [json.loads(line) for line in audit_lines if line.strip()]
+    waiting_events = [r for r in records if r.get("event_type") == "task_waiting"]
+    assert len(waiting_events) == 1
+    assert waiting_events[0]["wait_kind"] == "slot"
+    assert waiting_events[0]["reason"] == "engine_limit"
+
+
+def test_waiting_reply_reason_is_written_to_audit(tmp_path: Path) -> None:
+    """Refs #10036 AC4."""
+    services = _make_services(tmp_path)
+    exit_slot = _exit_ctx(tmp_path, Task(uuid="slot", command="true"))
+    apply_completion(
+        services,
+        "slot",
+        exit_slot,
+        _base_facts(
+            pipeline_status=PIPELINE_WAIT_SLOT,
+            wait_slot=WaitSlotFact(engines=("codex",), reason="engine_limit"),
+        ),
+        decide_completion(
+            _base_facts(
+                pipeline_status=PIPELINE_WAIT_SLOT,
+                wait_slot=WaitSlotFact(engines=("codex",), reason="engine_limit"),
+            ),
+            max_retry=2,
+            task_timeout=60.0,
+        ),
+        effective_result_path=None,
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+    exit_wq = _exit_ctx(tmp_path, Task(uuid="wq", command="true"))
+    apply_completion(
+        services,
+        "wq",
+        exit_wq,
+        _base_facts(
+            pipeline_status=PIPELINE_WAIT_QUOTA,
+            wait_quota=WaitQuotaFact(engines=("claude",), reason="engine_limit"),
+        ),
+        decide_completion(
+            _base_facts(
+                pipeline_status=PIPELINE_WAIT_QUOTA,
+                wait_quota=WaitQuotaFact(engines=("claude",), reason="engine_limit"),
+            ),
+            max_retry=2,
+            task_timeout=60.0,
+        ),
+        effective_result_path=None,
+        token_count=None,
+        cost_usd=None,
+        cache_read_tokens=None,
+        cache_creation_tokens=None,
+    )
+    records = [
+        json.loads(line)
+        for line in (tmp_path / "jobs" / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    by_uuid = {
+        r["uuid"]: r
+        for r in records
+        if r.get("event_type") == "task_waiting"
+    }
+    assert by_uuid["slot"]["reason"] == "engine_limit"
+    assert by_uuid["wq"]["reason"] == "engine_limit"
 
 
 def test_apply_completion_wait_quota_records_pause_without_done(tmp_path: Path) -> None:

@@ -52,6 +52,7 @@ class LaunchPlan:
     busy_counts: dict[str, dict[str, int]]
     node: str | None = None
     node_group: str | None = None
+    quota_reserved_engine: str | None = None
 
 
 class LaunchGate(Protocol):
@@ -108,8 +109,8 @@ def build_launch_gates(
     return [
         EngineQuarantineGate(quarantine, audit_path=audit_path),
         StdinInputGate(),
-        waiting,
         NodeGate(nodes, node_groups, node_state),
+        waiting,
         RouteAdmissionGate(
             quarantine=quarantine,
             quota_gate_holder=quota_gate_holder,
@@ -172,11 +173,17 @@ class StdinInputGate:
         )
 
 
+@dataclass(frozen=True)
+class _QuotaWaitState:
+    engines: tuple[str, ...]
+    wait_kind: Literal["quota", "slot"] = "quota"
+
+
 @dataclass
 class QuotaWaitingGate:
     _state_dir: Path
     _quota_gate_holder: list[QuotaGate]
-    _waiting_engines: dict[str, tuple[str, ...]]
+    _waiting_engines: dict[str, _QuotaWaitState]
 
     def __init__(self, state_dir: Path, quota_gate_holder: list[QuotaGate]) -> None:
         self._state_dir = state_dir
@@ -187,24 +194,37 @@ class QuotaWaitingGate:
     def _quota_gate(self) -> QuotaGate:
         return self._quota_gate_holder[0]
 
-    def enter(self, uuid: str, engines: tuple[str, ...]) -> None:
-        self._waiting_engines[uuid] = engines
-        self._write_waiting_file(uuid, engines)
+    def enter(
+        self,
+        uuid: str,
+        engines: tuple[str, ...],
+        *,
+        wait_kind: Literal["quota", "slot"] = "quota",
+    ) -> None:
+        state = _QuotaWaitState(engines=engines, wait_kind=wait_kind)
+        self._waiting_engines[uuid] = state
+        self._write_waiting_file(uuid, state)
 
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
-        waiting = self._waiting_engines.get(uuid)
-        if not waiting:
+        waiting_state = self._waiting_engines.get(uuid)
+        if not waiting_state:
             return GateVerdict("pass")
+        waiting = waiting_state.engines
         defer_reason: str | None = None
         for eng in waiting:
-            decision = self._quota_gate.admit(
-                task_uuid=uuid,
-                engine=eng,
-                phase="launch",
-            )
+            if waiting_state.wait_kind == "slot":
+                decision = self._quota_gate.begin_run(task_uuid=uuid, engine=eng)
+            else:
+                decision = self._quota_gate.admit(
+                    task_uuid=uuid,
+                    engine=eng,
+                    phase="launch",
+                )
             if decision.allowed:
                 self._waiting_engines.pop(uuid, None)
                 self._remove_waiting_file(uuid)
+                if waiting_state.wait_kind == "slot":
+                    plan.quota_reserved_engine = eng
                 return GateVerdict("pass")
             defer_reason = decision.reason
         reason = "Task [%s] launch deferred by quota gate: engine=%s reason=%s" % (
@@ -246,17 +266,27 @@ class QuotaWaitingGate:
             ):
                 logger.warning("Corrupt quota-waiting file %s — ignoring", path)
                 continue
-            self._waiting_engines[uuid] = tuple(engines)
+            wait_kind_raw = payload.get("wait_kind", "quota")
+            if wait_kind_raw not in ("quota", "slot"):
+                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                continue
+            wait_kind: Literal["quota", "slot"] = wait_kind_raw
+            self._waiting_engines[uuid] = _QuotaWaitState(
+                engines=tuple(engines),
+                wait_kind=wait_kind,
+            )
             restored.append(uuid)
         return restored
 
     def _waiting_path(self, uuid: str) -> Path:
         return self._state_dir / "quota-waiting" / f"{uuid}.json"
 
-    def _write_waiting_file(self, uuid: str, engines: tuple[str, ...]) -> None:
+    def _write_waiting_file(self, uuid: str, state: _QuotaWaitState) -> None:
         path = self._waiting_path(uuid)
         path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"engines": list(engines)}
+        payload: dict[str, object] = {"engines": list(state.engines)}
+        if state.wait_kind != "quota":
+            payload["wait_kind"] = state.wait_kind
         fd, tmp = tempfile.mkstemp(
             dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
         )
@@ -497,6 +527,9 @@ class RouteAdmissionGate:
         self._last_prelaunch_probe = {}
 
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        if plan.quota_reserved_engine is not None:
+            plan.engine = plan.quota_reserved_engine
+            return GateVerdict("pass")
         decision, resolved_engine = self._begin_run(uuid, task, plan.engine)
         if decision.allowed:
             if resolved_engine is not None:

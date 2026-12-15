@@ -98,7 +98,19 @@ class TestReplyBlockVocabulary:
         assert PIPELINE_REPLY_BLOCK_FAILED == "REPLY_BLOCK_FAILED"
 
     def test_reply_status_values(self) -> None:
-        assert REPLY_STATUS_VALUES == ("ok", "rejected", "wait_quota", "failed")
+        assert REPLY_STATUS_VALUES == (
+            "ok",
+            "rejected",
+            "wait_quota",
+            "wait_slot",
+            "failed",
+        )
+
+    def test_pipeline_wait_slot_statuses(self) -> None:
+        from ghdag.core.vocabulary import PIPELINE_WAIT_SLOT, PIPELINE_WAIT_SLOT_INVALID
+
+        assert PIPELINE_WAIT_SLOT == "WAIT_SLOT"
+        assert PIPELINE_WAIT_SLOT_INVALID == "WAIT_SLOT_INVALID"
 
 
 class TestFanoutVocabulary:
