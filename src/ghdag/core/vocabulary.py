@@ -31,11 +31,13 @@ DONE_ORPHANED_ON_RESTART = "ORPHANED_ON_RESTART"
 # Reply block (fenced YAML with REPLY_BLOCK_INFO in result bodies)
 REPLY_BLOCK_INFO = "ghdag"
 PIPELINE_REPLY_BLOCK_FAILED = "REPLY_BLOCK_FAILED"
-REPLY_STATUS_VALUES = ("ok", "rejected", "wait_quota", "failed")
+REPLY_STATUS_VALUES = ("ok", "rejected", "wait_quota", "wait_slot", "failed")
 
 # Pipeline status values (result file `PIPELINE_STATUS:` line)
 PIPELINE_WAIT_QUOTA = "WAIT_QUOTA"
 PIPELINE_WAIT_QUOTA_INVALID = "WAIT_QUOTA_INVALID"
+PIPELINE_WAIT_SLOT = "WAIT_SLOT"
+PIPELINE_WAIT_SLOT_INVALID = "WAIT_SLOT_INVALID"
 
 # --- queue file naming ---
 QUEUE_FILE_RE = re.compile(

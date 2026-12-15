@@ -21,6 +21,8 @@ from ghdag.core.vocabulary import (
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
     PIPELINE_WAIT_QUOTA_INVALID,
+    PIPELINE_WAIT_SLOT,
+    PIPELINE_WAIT_SLOT_INVALID,
 )
 
 
@@ -71,6 +73,14 @@ class EngineErrorFact:
 class WaitQuotaFact:
     engines: tuple[str, ...] | None = None
     after: datetime | None = None
+    reason: str | None = None
+    invalid_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class WaitSlotFact:
+    engines: tuple[str, ...] | None = None
+    reason: str | None = None
     invalid_reason: str | None = None
 
 
@@ -111,6 +121,7 @@ class CompletionFacts:
     rejected: bool = False
     pipeline_status: str | None = None
     wait_quota: WaitQuotaFact | None = None
+    wait_slot: WaitSlotFact | None = None
     reply_block_error: ContractErrorFact | None = None
     result_empty: bool = False
     fanout: FanoutFact | None = None
@@ -126,6 +137,7 @@ class CompletionDecision:
     circuit: CircuitAction = CircuitAction.NONE
     quota_pause: QuotaPauseFact | None = None
     wait_quota: WaitQuotaFact | None = None
+    wait_slot: WaitSlotFact | None = None
     result_action: ResultActionKind = ResultActionKind.KEEP
     engine_error_summary: str | None = None
     quarantine: bool = False
@@ -194,6 +206,26 @@ def _rejected_decision(can_redo: bool) -> CompletionDecision:
         ),
         circuit=CircuitAction.NONE,
         redo=can_redo,
+    )
+
+
+def _wait_slot_decision(fact: WaitSlotFact) -> CompletionDecision:
+    if fact.invalid_reason is not None:
+        pipeline_failed = f"{DONE_PIPELINE_FAILED_PREFIX}{PIPELINE_WAIT_SLOT_INVALID}"
+        return CompletionDecision(
+            done=pipeline_failed,
+            metrics_status="failure",
+            failure_class=FailureClass.PIPELINE_FAILED,
+            hook=HookDecision(
+                kind=HookKind.FAILURE,
+                returncode=0,
+                message=fact.invalid_reason,
+            ),
+            circuit=CircuitAction.RECORD_FAILURE,
+        )
+    return CompletionDecision(
+        wait_slot=fact,
+        result_action=ResultActionKind.UNLINK,
     )
 
 
@@ -387,6 +419,8 @@ def decide_completion(
         status = facts.pipeline_status
         if status == PIPELINE_WAIT_QUOTA and facts.wait_quota is not None:
             return _wait_quota_decision(facts.wait_quota)
+        if status == PIPELINE_WAIT_SLOT and facts.wait_slot is not None:
+            return _wait_slot_decision(facts.wait_slot)
         if status == PIPELINE_REPLY_BLOCK_FAILED:
             return _reply_block_decision(facts.reply_block_error)
         if status and status.endswith("_FAILED"):

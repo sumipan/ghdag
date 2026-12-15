@@ -25,6 +25,8 @@ from ghdag.core.vocabulary import (
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
     PIPELINE_WAIT_QUOTA_INVALID,
+    PIPELINE_WAIT_SLOT,
+    PIPELINE_WAIT_SLOT_INVALID,
 )
 from ghdag.dag.completion import (
     CircuitAction,
@@ -36,6 +38,7 @@ from ghdag.dag.completion import (
     HookKind,
     ResultActionKind,
     WaitQuotaFact,
+    WaitSlotFact,
     decide_completion,
 )
 from ghdag.dag.task_launcher import TaskLauncher
@@ -116,6 +119,33 @@ def test_rejected_at_redo_limit_is_final() -> None:
     assert decision.done == DONE_REJECTED_FINAL
     assert decision.redo is False
     assert decision.hook is not None and decision.hook.is_final is True
+
+
+@pytest.mark.parametrize(
+    ("wait_slot", "expected_done", "circuit"),
+    [
+        (WaitSlotFact(engines=("codex",), reason="engine_limit"), None, CircuitAction.NONE),
+        (
+            WaitSlotFact(invalid_reason="bad engines"),
+            f"{DONE_PIPELINE_FAILED_PREFIX}{PIPELINE_WAIT_SLOT_INVALID}",
+            CircuitAction.RECORD_FAILURE,
+        ),
+    ],
+)
+def test_wait_slot(wait_slot, expected_done, circuit) -> None:
+    """Refs #10036."""
+    decision = decide_completion(
+        _base_facts(
+            pipeline_status=PIPELINE_WAIT_SLOT,
+            wait_slot=wait_slot,
+        ),
+        max_retry=2,
+        task_timeout=60.0,
+    )
+    assert decision.done == expected_done
+    assert decision.circuit == circuit
+    if expected_done is None:
+        assert decision.result_action == ResultActionKind.UNLINK
 
 
 @pytest.mark.parametrize(
