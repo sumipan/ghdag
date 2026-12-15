@@ -325,8 +325,11 @@ def _apply_completion_state(
         decision.wait_quota is not None
         and decision.wait_quota.invalid_reason is None
     )
+    wait_slot_active = (
+        decision.wait_slot is not None and decision.wait_slot.invalid_reason is None
+    )
     if decision.result_action == ResultActionKind.UNLINK and decision.done is None:
-        if not wait_quota_active:
+        if not wait_quota_active and not wait_slot_active:
             _unlink_task_result(exit_ctx.task)
 
     if (
@@ -341,13 +344,14 @@ def _apply_completion_state(
             ttl = services.config.quota_pause_ttl_seconds
             if ttl is not None:
                 resume_at = finished_observed + timedelta(seconds=ttl)
+        wait_reason = decision.wait_quota.reason or "pipeline WAIT_QUOTA"
         for eng_name in decision.wait_quota.engines:
             services.quota_gate.report(
                 engine=eng_name,
                 status="paused",
                 observed_at=launch_observed,
                 resume_at=resume_at,
-                reason="pipeline WAIT_QUOTA",
+                reason=wait_reason,
                 set_by=f"task:{uuid}",
             )
         append_audit_record(
@@ -362,7 +366,8 @@ def _apply_completion_state(
                     if decision.wait_quota.after is not None
                     else None
                 ),
-                "reason": "pipeline WAIT_QUOTA",
+                "wait_kind": "quota",
+                "reason": wait_reason,
                 "observed_at": finished_observed.isoformat(),
                 "correlation_id": uuid,
             },
@@ -374,6 +379,41 @@ def _apply_completion_state(
             except OSError:
                 logger.warning(
                     "Failed to remove WAIT_QUOTA result for [%s]",
+                    uuid,
+                    exc_info=True,
+                )
+
+    if (
+        decision.wait_slot is not None
+        and decision.wait_slot.invalid_reason is None
+        and decision.wait_slot.engines
+    ):
+        finished_observed = datetime.fromtimestamp(exit_ctx.finished_at, tz=timezone.utc)
+        slot_reason = decision.wait_slot.reason or "pipeline WAIT_SLOT"
+        append_audit_record(
+            _queue_audit_path(services.config),
+            {
+                "schema_version": 1,
+                "event_type": "task_waiting",
+                "uuid": uuid,
+                "engines": list(decision.wait_slot.engines),
+                "wait_kind": "slot",
+                "reason": slot_reason,
+                "observed_at": finished_observed.isoformat(),
+                "correlation_id": uuid,
+            },
+        )
+        services.quota_waiting.enter(
+            uuid,
+            tuple(decision.wait_slot.engines),
+            wait_kind="slot",
+        )
+        if effective_result_path:
+            try:
+                Path(effective_result_path).unlink()
+            except OSError:
+                logger.warning(
+                    "Failed to remove WAIT_SLOT result for [%s]",
                     uuid,
                     exc_info=True,
                 )
