@@ -21,6 +21,7 @@ from ghdag.dag.launch_gates import (
     LaunchPlan,
     NodeGate,
     QuotaWaitingGate,
+    RouteAdmissionGate,
     StdinInputGate,
     apply_resume,
     build_launch_gates,
@@ -683,6 +684,30 @@ def test_wait_slot_reserves_only_one_task_per_available_slot(tmp_path: Path) -> 
     assert v2.outcome == "wait"
     assert v3.outcome == "wait"
     assert plans["s1"].quota_reserved_engine == "codex"
+
+
+def test_wait_slot_reservation_keeps_shell_launch_engine(tmp_path: Path) -> None:
+    """A shell task reserves its LLM slot without becoming an LLM task."""
+    holder = [QuotaGate(tmp_path / "quota.json", limits={"codex": 1})]
+    waiting = QuotaWaitingGate(tmp_path, holder)
+    uuid = "shell-slot"
+    waiting.enter(uuid, ("codex",), wait_kind="slot")
+    task = Task(uuid=uuid, command="run-llm-step", engine="shell")
+    plan = LaunchPlan(cwd=str(tmp_path), engine="shell", busy_counts={})
+
+    assert waiting.check(uuid, task, plan).outcome == "pass"
+    assert plan.quota_reserved_engine == "codex"
+
+    admission = RouteAdmissionGate(
+        quarantine=EngineQuarantine(),
+        quota_gate_holder=holder,
+        quota_probe_fn=lambda *args, **kwargs: None,
+        monotonic_fn=lambda: 0.0,
+        audit_path=tmp_path / "audit.jsonl",
+        timezone=None,
+    )
+    assert admission.check(uuid, task, plan).outcome == "pass"
+    assert plan.engine == "shell"
 
 
 def test_wait_slot_waits_while_all_candidate_engines_are_paused(

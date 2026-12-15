@@ -528,7 +528,6 @@ class RouteAdmissionGate:
 
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
         if plan.quota_reserved_engine is not None:
-            plan.engine = plan.quota_reserved_engine
             return GateVerdict("pass")
         decision, resolved_engine = self._begin_run(uuid, task, plan.engine)
         if decision.allowed:
