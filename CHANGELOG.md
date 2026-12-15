@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.164.1 - 2026-12-16
+
+### Added
+
+- dag: add wait_slot reply without pausing quota engines
+
+### Fixed
+
+- address CP2 review findings (#10036)
+
 ## 0.164.0 - 2026-12-14
 
 ### Added
