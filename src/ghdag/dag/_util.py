@@ -10,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from ghdag.core.reply_block import (
     ReplyBlock,
@@ -21,6 +22,7 @@ from ghdag.core.reply_block import (
 from ghdag.core.vocabulary import (
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
+    PIPELINE_WAIT_SLOT,
 )
 
 # Matches: tee [-a] "quoted path" or tee [-a] unquoted-path (any extension)
@@ -35,6 +37,19 @@ class WaitQuotaSignal:
 
 @dataclass(frozen=True)
 class WaitQuotaParseError:
+    reason: str
+
+
+@dataclass(frozen=True)
+class WaitReplySignal:
+    kind: Literal["quota", "slot"]
+    engines: tuple[str, ...]
+    after: datetime | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class WaitReplyParseError:
     reason: str
 
 
@@ -55,6 +70,8 @@ def _pipeline_status_from_block(block: ReplyBlock) -> str | None:
         return None
     if block.status == "wait_quota":
         return PIPELINE_WAIT_QUOTA
+    if block.status == "wait_slot":
+        return PIPELINE_WAIT_SLOT
     code = block.code or "REPLY"
     if code.endswith("_FAILED"):
         return code
@@ -75,25 +92,73 @@ def check_pipeline_status(result_path: str) -> str | None:
     return None
 
 
+def _wait_reply_from_block(
+    block: ReplyBlock,
+    *,
+    known_engines: frozenset[str],
+) -> WaitReplySignal | WaitReplyParseError:
+    if block.status not in ("wait_quota", "wait_slot"):
+        return WaitReplyParseError("reply block status is not a wait reply")
+    unknown = [name for name in block.engines if name not in known_engines]
+    if unknown:
+        return WaitReplyParseError(f"unknown engine(s): {', '.join(unknown)}")
+    after = None
+    if block.status == "wait_quota" and block.after is not None:
+        try:
+            after = datetime.fromisoformat(block.after.replace("Z", "+00:00"))
+        except ValueError:
+            return WaitReplyParseError(f"invalid after datetime: {block.after}")
+        if after.tzinfo is None or after.tzinfo.utcoffset(after) is None:
+            return WaitReplyParseError("after must be timezone-aware")
+    kind: Literal["quota", "slot"] = (
+        "quota" if block.status == "wait_quota" else "slot"
+    )
+    reason = block.reason.strip() if block.reason else None
+    return WaitReplySignal(
+        kind=kind,
+        engines=block.engines,
+        after=after,
+        reason=reason,
+    )
+
+
 def _wait_quota_from_block(
     block: ReplyBlock,
     *,
     known_engines: frozenset[str],
 ) -> WaitQuotaSignal | WaitQuotaParseError:
-    if block.status != "wait_quota":
+    parsed = _wait_reply_from_block(block, known_engines=known_engines)
+    if isinstance(parsed, WaitReplyParseError):
+        return WaitQuotaParseError(parsed.reason)
+    if parsed.kind != "quota":
         return WaitQuotaParseError("reply block status is not wait_quota")
-    unknown = [name for name in block.engines if name not in known_engines]
-    if unknown:
-        return WaitQuotaParseError(f"unknown engine(s): {', '.join(unknown)}")
-    after = None
-    if block.after is not None:
-        try:
-            after = datetime.fromisoformat(block.after.replace("Z", "+00:00"))
-        except ValueError:
-            return WaitQuotaParseError(f"invalid after datetime: {block.after}")
-        if after.tzinfo is None or after.tzinfo.utcoffset(after) is None:
-            return WaitQuotaParseError("after must be timezone-aware")
-    return WaitQuotaSignal(after=after, engines=block.engines)
+    return WaitQuotaSignal(after=parsed.after, engines=parsed.engines)
+
+
+def parse_wait_reply_signal(
+    content: str,
+    *,
+    known_engines: frozenset[str],
+) -> WaitReplySignal | WaitReplyParseError:
+    """Parse wait_quota or wait_slot from a result file body."""
+    parsed = _parse_reply(content)
+    if isinstance(parsed, ReplyBlock):
+        return _wait_reply_from_block(parsed, known_engines=known_engines)
+    if isinstance(parsed, ReplyBlockError):
+        return WaitReplyParseError(parsed.message)
+    return WaitReplyParseError("missing reply block status: wait_quota or wait_slot")
+
+
+def parse_wait_reply_result_path(
+    result_path: str,
+    *,
+    known_engines: frozenset[str],
+) -> WaitReplySignal | WaitReplyParseError:
+    try:
+        content = Path(result_path).read_text(encoding="utf-8", errors="replace")
+    except (OSError, FileNotFoundError) as exc:
+        return WaitReplyParseError(f"cannot read result: {exc}")
+    return parse_wait_reply_signal(content, known_engines=known_engines)
 
 
 def parse_wait_quota_signal(

@@ -9,12 +9,12 @@
   "properties": {
     "status": {
       "type": "string",
-      "enum": ["ok", "rejected", "wait_quota", "failed"],
+      "enum": ["ok", "rejected", "wait_quota", "wait_slot", "failed"],
       "description": "Outcome of the engine turn."
     },
     "reason": {
       "type": "string",
-      "description": "Human reason when status is rejected."
+      "description": "Human reason when status is rejected, or optional wait reason for wait_quota / wait_slot."
     },
     "code": {
       "type": "string",
@@ -24,7 +24,7 @@
     "engines": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Engines to pause when status is wait_quota."
+      "description": "Engines to pause (wait_quota) or wait for a slot (wait_slot)."
     },
     "after": {
       "type": "string",
@@ -112,6 +112,11 @@
       "status": "wait_quota",
       "engines": ["claude"],
       "after": "2026-01-01T00:00:00+00:00"
+    },
+    {
+      "status": "wait_slot",
+      "engines": ["codex"],
+      "reason": "engine_limit"
     },
     {
       "status": "failed",

@@ -247,14 +247,34 @@ def _parse_reply_body(body: str) -> ReplyBlock:
                 "status wait_quota requires non-empty engines",
                 hint="add engines: [claude] (or other known engine names)",
             )
-        if reason is not None:
-            raise ReplyBlockError("status wait_quota must not include reason", hint="remove reason")
+        if reason is not None and not reason.strip():
+            raise ReplyBlockError(
+                "status wait_quota reason must be non-empty when present",
+                hint="remove reason or add a short explanation",
+            )
         if code is not None:
             raise ReplyBlockError("status wait_quota must not include code", hint="remove code")
         if children:
             raise ReplyBlockError("status wait_quota must not include children", hint="remove children")
         if after is not None:
             _validate_after_tz(after)
+    elif status == "wait_slot":
+        if not engines:
+            raise ReplyBlockError(
+                "status wait_slot requires non-empty engines",
+                hint="add engines: [codex] (or other known engine names)",
+            )
+        if reason is not None and not reason.strip():
+            raise ReplyBlockError(
+                "status wait_slot reason must be non-empty when present",
+                hint="remove reason or add a short explanation",
+            )
+        if code is not None:
+            raise ReplyBlockError("status wait_slot must not include code", hint="remove code")
+        if children:
+            raise ReplyBlockError("status wait_slot must not include children", hint="remove children")
+        if after is not None:
+            raise ReplyBlockError("status wait_slot must not include after", hint="remove after")
     else:  # failed
         if not code or not _CODE_RE.match(code):
             raise ReplyBlockError(

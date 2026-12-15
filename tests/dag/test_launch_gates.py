@@ -21,6 +21,7 @@ from ghdag.dag.launch_gates import (
     LaunchPlan,
     NodeGate,
     QuotaWaitingGate,
+    RouteAdmissionGate,
     StdinInputGate,
     apply_resume,
     build_launch_gates,
@@ -52,8 +53,8 @@ def test_build_launch_gates_order(tmp_path: Path) -> None:
     assert [type(g).__name__ for g in gates] == [
         "EngineQuarantineGate",
         "StdinInputGate",
-        "QuotaWaitingGate",
         "NodeGate",
+        "QuotaWaitingGate",
         "RouteAdmissionGate",
     ]
 
@@ -168,7 +169,8 @@ def test_quota_waiting_gate_restore_drops_done_and_unknown(tmp_path: Path) -> No
     assert (tmp_path / "quota-waiting" / f"{keep_uuid}.json").exists()
     assert not (tmp_path / "quota-waiting" / f"{done_uuid}.json").exists()
     assert not (tmp_path / "quota-waiting" / f"{orphan_uuid}.json").exists()
-    assert gate._waiting_engines == {keep_uuid: ("claude",)}
+    assert gate._waiting_engines[keep_uuid].engines == ("claude",)
+    assert gate._waiting_engines[keep_uuid].wait_kind == "quota"
 
 
 def test_node_gate_waits_fails_or_picks_node(tmp_path: Path) -> None:
@@ -658,3 +660,97 @@ def test_node_gate_waits_when_supporting_node_is_only_excluded(
     verdict = gate.check("t", task, plan)
     assert verdict.outcome == "wait"
     assert plan.node is None
+
+
+def test_wait_slot_reserves_only_one_task_per_available_slot(tmp_path: Path) -> None:
+    """Refs #10036 AC3."""
+    holder = [QuotaGate(tmp_path / "quota.json", limits={"codex": 1})]
+    gate = QuotaWaitingGate(tmp_path, holder)
+    for uid in ("s1", "s2", "s3"):
+        gate.enter(uid, ("codex",), wait_kind="slot")
+
+    plans = {
+        uid: LaunchPlan(cwd=str(tmp_path), engine="codex", busy_counts={})
+        for uid in ("s1", "s2", "s3")
+    }
+    tasks = {
+        uid: Task(uuid=uid, command="codex exec", engine="codex")
+        for uid in ("s1", "s2", "s3")
+    }
+    v1 = gate.check("s1", tasks["s1"], plans["s1"])
+    v2 = gate.check("s2", tasks["s2"], plans["s2"])
+    v3 = gate.check("s3", tasks["s3"], plans["s3"])
+    assert v1.outcome == "pass"
+    assert v2.outcome == "wait"
+    assert v3.outcome == "wait"
+    assert plans["s1"].quota_reserved_engine == "codex"
+
+
+def test_wait_slot_reservation_keeps_shell_launch_engine(tmp_path: Path) -> None:
+    """A shell task reserves its LLM slot without becoming an LLM task."""
+    holder = [QuotaGate(tmp_path / "quota.json", limits={"codex": 1})]
+    waiting = QuotaWaitingGate(tmp_path, holder)
+    uuid = "shell-slot"
+    waiting.enter(uuid, ("codex",), wait_kind="slot")
+    task = Task(uuid=uuid, command="run-llm-step", engine="shell")
+    plan = LaunchPlan(cwd=str(tmp_path), engine="shell", busy_counts={})
+
+    assert waiting.check(uuid, task, plan).outcome == "pass"
+    assert plan.quota_reserved_engine == "codex"
+
+    admission = RouteAdmissionGate(
+        quarantine=EngineQuarantine(),
+        quota_gate_holder=holder,
+        quota_probe_fn=lambda *args, **kwargs: None,
+        monotonic_fn=lambda: 0.0,
+        audit_path=tmp_path / "audit.jsonl",
+        timezone=None,
+    )
+    assert admission.check(uuid, task, plan).outcome == "pass"
+    assert plan.engine == "shell"
+
+
+def test_wait_slot_waits_while_all_candidate_engines_are_paused(
+    tmp_path: Path,
+) -> None:
+    """Refs #10036 AC5."""
+    holder = [QuotaGate(tmp_path / "quota.json", limits={"codex": 1})]
+    gate = QuotaWaitingGate(tmp_path, holder)
+    uuid = "slot-wait"
+    gate.enter(uuid, ("claude", "codex"), wait_kind="slot")
+    observed = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    for eng in ("claude", "codex"):
+        gate._quota_gate.report(
+            engine=eng,
+            status="paused",
+            observed_at=observed,
+            resume_at=observed,
+        )
+    task = Task(uuid=uuid, command="claude -p hi", engine="claude")
+    plan = LaunchPlan(cwd=str(tmp_path), engine="claude", busy_counts={})
+    paused_verdict = gate.check(uuid, task, plan)
+    assert paused_verdict.outcome == "wait"
+    assert (tmp_path / "quota-waiting" / f"{uuid}.json").exists()
+
+    gate._quota_gate.clear(engine="codex", observed_at=observed)
+    plan_after = LaunchPlan(cwd=str(tmp_path), engine="claude", busy_counts={})
+    assert gate.check(uuid, task, plan_after).outcome == "pass"
+    assert plan_after.quota_reserved_engine == "codex"
+
+
+def test_quota_waiting_gate_restore_legacy_wait_kind_defaults_quota(
+    tmp_path: Path,
+) -> None:
+    """Refs #10036 — files without wait_kind behave as quota waits."""
+    holder = [QuotaGate(tmp_path / "quota.json")]
+    gate = QuotaWaitingGate(tmp_path, holder)
+    uuid = "legacy"
+    waiting_dir = tmp_path / "quota-waiting"
+    waiting_dir.mkdir(parents=True)
+    (waiting_dir / f"{uuid}.json").write_text(
+        json.dumps({"engines": ["claude"]}),
+        encoding="utf-8",
+    )
+    tasks = {uuid: Task(uuid=uuid, command="echo", engine="claude")}
+    assert gate.restore(tasks, set()) == [uuid]
+    assert gate._waiting_engines[uuid].wait_kind == "quota"

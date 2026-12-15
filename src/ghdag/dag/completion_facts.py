@@ -11,13 +11,17 @@ from pathlib import Path
 from ghdag.core.models.metrics import FailureClass
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
-from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED, PIPELINE_WAIT_QUOTA
+from ghdag.core.vocabulary import (
+    PIPELINE_REPLY_BLOCK_FAILED,
+    PIPELINE_WAIT_QUOTA,
+    PIPELINE_WAIT_SLOT,
+)
 from ghdag.dag._util import (
-    WaitQuotaParseError,
+    WaitReplyParseError,
     _extract_tee_target,
     check_pipeline_status,
     default_check_rejected,
-    parse_wait_quota_result_path,
+    parse_wait_reply_result_path,
 )
 from ghdag.dag.completion import (
     CompletionFacts,
@@ -26,6 +30,7 @@ from ghdag.dag.completion import (
     FanoutFact,
     FanoutState,
     WaitQuotaFact,
+    WaitSlotFact,
 )
 from ghdag.dag.fanout import FanoutError, parse_fanout_spec
 from ghdag.dag.launch_gates import _effective_cwd
@@ -134,6 +139,7 @@ def read_completion_facts(
     rejected = False
     pipeline_status: str | None = None
     wait_quota: WaitQuotaFact | None = None
+    wait_slot: WaitSlotFact | None = None
     reply_block_error: ContractErrorFact | None = None
     result_empty = False
     fanout: FanoutFact | None = None
@@ -170,16 +176,38 @@ def read_completion_facts(
             pipeline_status = check_pipeline_status(effective_result_path)
             if pipeline_status == PIPELINE_WAIT_QUOTA:
                 known = frozenset(list_engines())
-                parsed = parse_wait_quota_result_path(
+                parsed = parse_wait_reply_result_path(
                     effective_result_path,
                     known_engines=known,
                 )
-                if isinstance(parsed, WaitQuotaParseError):
+                if isinstance(parsed, WaitReplyParseError):
                     wait_quota = WaitQuotaFact(invalid_reason=parsed.reason)
+                elif parsed.kind != "quota":
+                    wait_quota = WaitQuotaFact(
+                        invalid_reason="reply block status is not wait_quota",
+                    )
                 else:
                     wait_quota = WaitQuotaFact(
                         engines=tuple(parsed.engines),
                         after=parsed.after,
+                        reason=parsed.reason,
+                    )
+            elif pipeline_status == PIPELINE_WAIT_SLOT:
+                known = frozenset(list_engines())
+                parsed_slot = parse_wait_reply_result_path(
+                    effective_result_path,
+                    known_engines=known,
+                )
+                if isinstance(parsed_slot, WaitReplyParseError):
+                    wait_slot = WaitSlotFact(invalid_reason=parsed_slot.reason)
+                elif parsed_slot.kind != "slot":
+                    wait_slot = WaitSlotFact(
+                        invalid_reason="reply block status is not wait_slot",
+                    )
+                else:
+                    wait_slot = WaitSlotFact(
+                        engines=tuple(parsed_slot.engines),
+                        reason=parsed_slot.reason,
                     )
             elif pipeline_status == PIPELINE_REPLY_BLOCK_FAILED:
                 block_err = reply_block_error_from_result(effective_result_path)
@@ -241,6 +269,7 @@ def read_completion_facts(
         rejected=rejected,
         pipeline_status=pipeline_status,
         wait_quota=wait_quota,
+        wait_slot=wait_slot,
         reply_block_error=reply_block_error,
         result_empty=result_empty,
         fanout=fanout,

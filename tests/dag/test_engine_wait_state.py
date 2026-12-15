@@ -250,3 +250,58 @@ class TestPersistedQuotaWaiting:
         assert not quota_path.exists()
 
 
+def _record_wait_slot_codex(engine: DagEngine, tmp_path: Path) -> Task:
+    result_file = tmp_path / "wait_slot.md"
+    result_file.write_text(
+        "```ghdag\nstatus: wait_slot\nengines: [codex]\n```\n",
+        encoding="utf-8",
+    )
+    task = Task(
+        uuid="task-ws",
+        command="true",
+        engine="shell",
+        result_path=str(result_file),
+    )
+    proc = MagicMock()
+    proc.poll.return_value = 0
+    proc.returncode = 0
+    engine._launcher._running[task.uuid] = _RunningProcess(
+        uuid=task.uuid,
+        task=task,
+        proc=proc,
+        started_at=RUNNING_WALL_START,
+        started_at_mono=RUNNING_MONO_START,
+        stderr_buf=io.BytesIO(b""),
+        stdout_buf=io.BytesIO(b""),
+    )
+    engine._quota_gate.finish_run(task_uuid=task.uuid)
+    engine._launcher.check_completions()
+    return task
+
+
+def test_wait_slot_is_not_relaunched_while_engine_limit_is_full(
+    tmp_path: Path,
+) -> None:
+    """Refs #10036 AC2."""
+    engine, _, _ = _make_engine(tmp_path)
+    engine._quota_gate = engine._quota_gate.__class__(
+        engine._quota_gate._state_path,
+        audit_path=engine._quota_gate._audit_path,
+        limits={"codex": 1},
+    )
+    engine._launcher._quota_gate_holder[0] = engine._quota_gate
+    engine._launcher._quota_waiting._quota_gate_holder[0] = engine._quota_gate
+    holder_uuid = "holder"
+    engine._quota_gate.begin_run(task_uuid=holder_uuid, engine="codex")
+    task = _record_wait_slot_codex(engine, tmp_path)
+    proc = MagicMock()
+    proc.poll.return_value = None
+    proc.stdout = io.BytesIO(b"")
+    proc.stderr = io.BytesIO(b"")
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
+        for _ in range(3):
+            assert engine._launcher.launch(task.uuid, task) is False
+        assert task.uuid not in engine._launcher._running
+    assert (tmp_path / "jobs" / "quota-waiting" / f"{task.uuid}.json").exists()
+
+
