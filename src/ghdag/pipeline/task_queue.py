@@ -36,6 +36,23 @@ def _expand_step_annotation(
     return tmpl.substitute(context).strip() or None
 
 
+def _validate_step_cwd(steps: list[StepConfig], queue_dir: str) -> None:
+    for step in steps:
+        if not step.cwd:
+            continue
+        if not os.path.isabs(step.cwd):
+            raise ConfigError(
+                f"Step cwd must be an absolute path, got {step.cwd!r}",
+                code="STEP_CWD_INVALID",
+            )
+        if not os.path.isabs(queue_dir):
+            raise ConfigError(
+                "queue_dir must be an absolute path when a step sets cwd "
+                f"(got queue_dir={queue_dir!r})",
+                code="STEP_CWD_INVALID",
+            )
+
+
 class TaskQueue:
     """Handles order/result files, exec.jsonl enqueue, and pipeline bookkeeping."""
 
@@ -240,6 +257,7 @@ class TaskQueue:
         order_builder: OrderBuilder | None = None,
     ) -> list[str]:
         validate_depends(steps)
+        _validate_step_cwd(steps, self._queue_dir)
 
         ts = file_ts(self._timezone)
         if order_builder is None:
@@ -370,6 +388,8 @@ class TaskQueue:
                 record.setdefault("annotations", {}).update(metadata)
             if idempotency_key:
                 record["idempotency_key"] = idempotency_key
+            if step.cwd:
+                record["cwd"] = step.cwd
             records.append(record)
 
         self.enqueue_records(records, audit_context=audit_context)

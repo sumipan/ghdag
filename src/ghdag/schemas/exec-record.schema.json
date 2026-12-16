@@ -121,6 +121,11 @@
     "idempotency_key": {
       "type": "string",
       "description": "Dispatch deduplication key when set by the intake tower."
+    },
+    "cwd": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Absolute working directory for the runner when set via the Python API."
     }
   },
   "examples": [

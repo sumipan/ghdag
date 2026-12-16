@@ -281,10 +281,16 @@ def test_exec_record_keys_subset_of_schema(tmp_path: Path) -> None:
             depends=["llm"],
             redo=RedoConfig(from_step="prep", max=1),
         ),
+        StepConfig(
+            template="echo",
+            engine="shell",
+            id="with_cwd",
+            cwd=str(tmp_path.resolve()),
+        ),
     ]
     lines = api.enqueue(steps, {}, audit_context=AuditContext(source="test"))
     records = [json.loads(line) for line in lines]
-    assert len(records) == 3
+    assert len(records) == 4
     for record in records:
         assert set(record) <= schema_keys
         assert set(record.get("annotations", {})) <= annotation_keys
