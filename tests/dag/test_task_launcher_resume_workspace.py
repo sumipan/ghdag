@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import io
+import os
 import sys
 import types
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -14,7 +16,7 @@ from ghdag.core.command import render_exec_command
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.launch_gates import apply_resume
-from ghdag.dag.models import DagConfig, Task
+from ghdag.dag.models import DagConfig, Task, _RunningProcess
 from ghdag.dag.task_launcher import TaskLauncher
 from ghdag.llm.registry import register_engine
 
@@ -242,3 +244,106 @@ def test_claude_ignores_cwd(tmp_path: Path) -> None:
 
     assert task.annotations["resumed_session_id"] == "sess-parent"
     assert task.command.count("--resume 'sess-parent'") == 1
+
+
+def test_session_record_uses_task_cwd(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refs #10077 AC5."""
+    config_ws = tmp_path / "config"
+    task_ws = tmp_path / "task"
+    config_ws.mkdir()
+    task_ws.mkdir()
+    session_id = "sess-recorded-001"
+
+    def extract_session_id(
+        self, stdout: bytes, stderr: bytes
+    ) -> str | None:
+        return session_id
+
+    import ghdag._test_sample_resume_ws_adapter as adapter_mod
+
+    monkeypatch.setattr(
+        adapter_mod.SampleAdapter,
+        "extract_session_id",
+        extract_session_id,
+    )
+
+    launcher = _make_launcher(tmp_path, cwd=config_ws)
+    uuid = "parent-record"
+    task = Task(
+        uuid=uuid,
+        command=_resume_ws_command(),
+        engine=_RESUME_ENGINE,
+        cwd=str(task_ws),
+    )
+    proc = MagicMock()
+    proc.poll.return_value = 0
+    proc.returncode = 0
+    launcher._running[uuid] = _RunningProcess(
+        uuid=uuid,
+        task=task,
+        proc=proc,
+        started_at=1_700_000_000.0,
+        started_at_mono=10_000.0,
+        stderr_buf=io.BytesIO(b""),
+        stdout_buf=io.BytesIO(b"ok"),
+    )
+    launcher.check_completions()
+
+    recorded = launcher._session_store.lookup(uuid)
+    assert recorded is not None
+    assert recorded.cwd == os.path.realpath(str(task_ws))
+
+
+@pytest.mark.parametrize(
+    ("child_cwd", "should_resume"),
+    [
+        ("match", True),
+        ("other", False),
+    ],
+    ids=["same_task_cwd", "different_task_cwd"],
+)
+def test_launch_resume_matches_task_cwd(
+    tmp_path: Path,
+    child_cwd: str,
+    should_resume: bool,
+) -> None:
+    """Refs #10077 AC6."""
+    config_ws = tmp_path / "config"
+    match_ws = tmp_path / "match"
+    other_ws = tmp_path / "other"
+    config_ws.mkdir()
+    match_ws.mkdir()
+    other_ws.mkdir()
+    for ws in (match_ws, other_ws):
+        (ws / "order.md").write_text("ok", encoding="utf-8")
+    launcher = _make_launcher(tmp_path, cwd=config_ws)
+    launcher._session_store.record(
+        "parent-uuid",
+        _RESUME_ENGINE,
+        "sess-parent",
+        cwd=os.path.realpath(str(match_ws)),
+    )
+    chosen = match_ws if child_cwd == "match" else other_ws
+    task = Task(
+        uuid="child-uuid",
+        command=_resume_ws_command(),
+        engine=_RESUME_ENGINE,
+        cwd=str(chosen),
+        annotations={"resume_from_uuid": "parent-uuid"},
+    )
+    original_command = task.command
+    proc = MagicMock()
+    proc.pid = 1
+    proc.stderr = None
+    with patch("ghdag.dag._process_host.subprocess.Popen", return_value=proc):
+        launcher.launch("child-uuid", task)
+
+    if should_resume:
+        assert task.annotations.get("resumed_session_id") == "sess-parent"
+        assert task.command.count("--resume 'sess-parent'") == 1
+    else:
+        assert task.command == original_command
+        assert "resumed_session_id" not in task.annotations

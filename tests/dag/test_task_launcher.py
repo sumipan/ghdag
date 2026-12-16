@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -23,7 +24,7 @@ from ghdag.io.done import read_done_content
 from ghdag.quota import AdmissionDecision, QuotaGate
 
 
-def _make_launcher(tmp_path: Path):
+def _make_launcher(tmp_path: Path, *, cwd: Path | None = None):
     from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 
     done = tmp_path / "jobs" / "done"
@@ -31,6 +32,7 @@ def _make_launcher(tmp_path: Path):
     config = DagConfig(
         exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
         exec_done_dir=done,
+        cwd=str(cwd) if cwd is not None else None,
     )
     hooks = MagicMock()
     return TaskLauncher(
@@ -208,6 +210,48 @@ def test_gate_verdict_failure_message_drives_failure_reporting(
     args = launcher._hooks.on_task_failure.call_args[0]
     assert args[2] == -1
     assert args[3] == "synthetic launch failure"
+
+
+def _wait_launcher_idle(launcher: TaskLauncher, uuid: str) -> None:
+    rt = launcher._running.get(uuid)
+    if rt is not None:
+        rt.proc.wait()
+    launcher.check_completions()
+    assert uuid not in launcher._running, f"task {uuid} did not finish"
+
+
+@pytest.mark.parametrize(
+    ("task_cwd", "expected"),
+    [
+        ("task_dir", "task_dir"),
+        (None, "config_dir"),
+    ],
+    ids=["task_cwd_overrides", "config_cwd_default"],
+)
+def test_task_cwd_overrides_config_cwd(
+    tmp_path: Path,
+    task_cwd: str | None,
+    expected: str,
+) -> None:
+    """Refs #10077 AC2."""
+    config_dir = tmp_path / "config_dir"
+    task_dir = tmp_path / "task_dir"
+    config_dir.mkdir()
+    task_dir.mkdir()
+    launcher = _make_launcher(tmp_path, cwd=config_dir)
+    result = tmp_path / "pwd-out.txt"
+    kwargs: dict[str, object] = {
+        "uuid": "pwd-task",
+        "command": f"pwd > {result}",
+    }
+    if task_cwd is not None:
+        kwargs["cwd"] = str(task_dir)
+    task = Task(**kwargs)
+    assert launcher.launch("pwd-task", task) is True
+    _wait_launcher_idle(launcher, "pwd-task")
+    want = os.path.realpath(str(task_dir if expected == "task_dir" else config_dir))
+    got = os.path.realpath(result.read_text(encoding="utf-8").strip())
+    assert got == want
 
 
 # --- Failure stderr artifacts ---
