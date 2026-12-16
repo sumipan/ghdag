@@ -68,6 +68,7 @@ class StepConfig:
     node_label: str | None = None  # remote node label (before template expansion)
     node_group: str | None = None  # node group name (before template expansion)
     exclusive: bool = False  # Python API / MCP only — marks the exec record _exclusive
+    cwd: str | None = None  # Python API only — working directory for the runner (exec.jsonl top-level cwd)
     redo: RedoConfig | None = None  # check step: redo range declaration (YAML redo:)
 
 
