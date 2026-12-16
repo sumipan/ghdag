@@ -562,6 +562,11 @@ class TaskLauncher:
             task.annotations.pop("_command_without_resume", None)
             task.annotations.pop("resumed_session_id", None)
 
+    def _task_cwd(self, task: Task) -> str | None:
+        if task.cwd:
+            return task.cwd
+        return str(self._config.cwd) if self._config.cwd else None
+
     def launch(
         self,
         uuid: str,
@@ -570,7 +575,7 @@ class TaskLauncher:
     ) -> bool:
         """Start a subprocess for the given task and register it in _running."""
         self.node_launch.refresh()
-        cwd = str(self._config.cwd) if self._config.cwd else None
+        cwd = self._task_cwd(task)
         launch_engine = task.engine
         if launch_engine is None:
             launch_engine, _ = parse_engine_model(task.command)
@@ -1048,9 +1053,9 @@ class TaskLauncher:
         """Inspect running processes and process any that have finished."""
         self._orphans.reap()
 
-        cwd = str(self._config.cwd) if self._config.cwd else None
         for uuid in list(self._running):
             rt = self._running[uuid]
+            cwd = self._task_cwd(rt.task)
             now = time.monotonic()
             if not self._poll_running(uuid, rt, now):
                 continue

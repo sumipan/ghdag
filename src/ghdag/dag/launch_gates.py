@@ -107,6 +107,7 @@ def build_launch_gates(
     timezone: str | None,
 ) -> list[LaunchGate]:
     return [
+        TaskCwdGate(),
         EngineQuarantineGate(quarantine, audit_path=audit_path),
         StdinInputGate(),
         NodeGate(nodes, node_groups, node_state),
@@ -120,6 +121,33 @@ def build_launch_gates(
             timezone=timezone,
         ),
     ]
+
+
+@dataclass
+class TaskCwdGate:
+    def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
+        if not task.cwd:
+            return GateVerdict("pass")
+        node_label = task.annotations.get("node_label")
+        if isinstance(node_label, str) and node_label:
+            return GateVerdict(
+                "fail",
+                done_code=DONE_UNKNOWN_FAILURE,
+                failure_message=(
+                    "TASK_CWD_NODE_UNSUPPORTED: task cwd is not supported for "
+                    "node-routed tasks (node_label=%s, cwd=%s)"
+                    % (node_label, task.cwd)
+                ),
+            )
+        if not os.path.isdir(task.cwd):
+            return GateVerdict(
+                "fail",
+                done_code=DONE_UNKNOWN_FAILURE,
+                failure_message=(
+                    "TASK_CWD_MISSING: task cwd is not a directory: %s" % task.cwd
+                ),
+            )
+        return GateVerdict("pass")
 
 
 @dataclass

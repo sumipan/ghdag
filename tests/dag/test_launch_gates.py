@@ -23,6 +23,7 @@ from ghdag.dag.launch_gates import (
     QuotaWaitingGate,
     RouteAdmissionGate,
     StdinInputGate,
+    TaskCwdGate,
     apply_resume,
     build_launch_gates,
     route_head_engine,
@@ -51,12 +52,47 @@ def test_build_launch_gates_order(tmp_path: Path) -> None:
         timezone="UTC",
     )
     assert [type(g).__name__ for g in gates] == [
+        "TaskCwdGate",
         "EngineQuarantineGate",
         "StdinInputGate",
         "NodeGate",
         "QuotaWaitingGate",
         "RouteAdmissionGate",
     ]
+
+
+def test_task_cwd_gate_fails_when_cwd_missing(tmp_path: Path) -> None:
+    """Refs #10077 AC3."""
+    gate = TaskCwdGate()
+    missing = tmp_path / "no-such-workdir"
+    task = Task(uuid="u1", command="echo ok", cwd=str(missing))
+    verdict = gate.check("u1", task, LaunchPlan(cwd=None, engine=None, busy_counts={}))
+    assert verdict.outcome == "fail"
+    assert verdict.done_code == DONE_UNKNOWN_FAILURE
+    assert verdict.failure_message is not None
+    assert "TASK_CWD_MISSING" in verdict.failure_message
+    assert str(missing) in verdict.failure_message
+
+    task_ok = Task(uuid="u2", command="echo ok")
+    assert gate.check("u2", task_ok, LaunchPlan(cwd=None, engine=None, busy_counts={})).outcome == "pass"
+
+
+def test_task_cwd_gate_fails_for_node_routed_task(tmp_path: Path) -> None:
+    """Refs #10077 AC4."""
+    gate = TaskCwdGate()
+    workdir = tmp_path / "ws"
+    workdir.mkdir()
+    task = Task(
+        uuid="u1",
+        command="echo ok",
+        cwd=str(workdir),
+        annotations={"node_label": "gpu"},
+    )
+    verdict = gate.check("u1", task, LaunchPlan(cwd=None, engine=None, busy_counts={}))
+    assert verdict.outcome == "fail"
+    assert verdict.done_code == DONE_UNKNOWN_FAILURE
+    assert verdict.failure_message is not None
+    assert "TASK_CWD_NODE_UNSUPPORTED" in verdict.failure_message
 
 
 def test_engine_quarantine_gate_waits_while_head_engine_quarantined(
