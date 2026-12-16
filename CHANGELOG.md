@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.164.2 - 2026-12-16
+
+### Added
+
+- dag: read per-task cwd from exec.jsonl for launch and resume
+- pipeline: add StepConfig.cwd for Python API enqueue (#10097)
+
 ## 0.164.1 - 2026-12-16
 
 ### Added
