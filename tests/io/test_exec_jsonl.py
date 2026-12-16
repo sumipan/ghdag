@@ -47,6 +47,20 @@ def test_parse_with_skipped_reports_lineno_and_code():
     ]
 
 
+def test_parse_reads_cwd():
+    """Refs #10077 AC1."""
+    from ghdag.io.exec_jsonl import parse_with_skipped
+
+    with_cwd, _ = parse_with_skipped(
+        '{"uuid": "u1", "command": "echo ok", "cwd": "/notes"}\n'
+    )
+    without, _ = parse_with_skipped(
+        '{"uuid": "u2", "command": "echo ok", "depends": []}\n'
+    )
+    assert with_cwd[0].cwd == "/notes"
+    assert without[0].cwd is None
+
+
 def test_parse_skips_non_object_json_line():
     """Refs #9152 AC2."""
     from ghdag.io.exec_jsonl import parse, parse_with_skipped

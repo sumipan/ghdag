@@ -246,6 +246,7 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
                 engine=data.get("engine"),
                 model=data.get("model"),
                 result_finalize=data.get("result_finalize"),
+                cwd=data.get("cwd") or None,
             )
         )
 
