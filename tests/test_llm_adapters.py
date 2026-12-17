@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ghdag.core.models.metrics import TokenUsage
-from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters import extract_final_text, get_output_adapter
 from ghdag.llm.adapters.claude_json import ClaudeJsonAdapter
 from ghdag.llm.adapters.cursor_stream import CursorStreamAdapter
 
@@ -22,6 +22,15 @@ class TestGetOutputAdapter:
     def test_cursor_returns_cursor_stream_adapter(self):
         adapter = get_output_adapter("cursor")
         assert isinstance(adapter, CursorStreamAdapter)
+
+
+def test_final_text_capability_defaults_to_none():
+    """Refs #10278 — adapters without final-text capability return None."""
+    for engine in ("claude", "codex"):
+        adapter = get_output_adapter(engine)
+        assert extract_final_text(adapter, b"stdout", b"") is None
+    unknown = get_output_adapter("__no_such_engine__")
+    assert extract_final_text(unknown, b"stdout", b"") is None
 
 
 # ---------------------------------------------------------------------------

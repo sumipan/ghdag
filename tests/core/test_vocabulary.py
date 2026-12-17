@@ -79,10 +79,23 @@ class TestQueueFileRe:
         assert m.group(3) == "order"
         assert m.group(4) == "12345678-1234-1234-1234-123456789abc"
 
-    def test_matches_result_and_stderr(self) -> None:
-        for kind in ("result", "stderr"):
+    def test_matches_result_stderr_and_final(self) -> None:
+        for kind in ("result", "final", "stderr"):
             name = f"20260831120000-gemini-{kind}-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.md"
             assert QUEUE_FILE_RE.match(name) is not None
+
+    def test_canonical_final_path_for_result(self) -> None:
+        from pathlib import Path
+
+        from ghdag.core.vocabulary import canonical_final_path_for_result
+
+        result = Path(
+            "jobs/20260831120000-cursor-result-12345678-1234-1234-1234-123456789abc.md"
+        )
+        final_path = canonical_final_path_for_result(result)
+        assert final_path == Path(
+            "jobs/20260831120000-cursor-final-12345678-1234-1234-1234-123456789abc.md"
+        )
 
     def test_rejects_invalid_names(self) -> None:
         assert QUEUE_FILE_RE.match("not-a-queue-file.md") is None

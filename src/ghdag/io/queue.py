@@ -18,6 +18,7 @@ class QueueTask:
     engine: str
     order_path: Path | None
     result_path: Path | None
+    final_path: Path | None
     stderr_path: Path | None
     is_done: bool
 
@@ -59,6 +60,14 @@ class QueueTaskStore:
             return None
         return entry.get("result")
 
+    def get_final_path(self, uuid: str) -> Path | None:
+        """Return the Path of the canonical final artifact for the UUID, if present."""
+        by_uuid = self._scan()
+        entry = by_uuid.get(uuid.lower())
+        if entry is None:
+            return None
+        return entry.get("final")
+
     def list_tasks(self) -> list[QueueTask]:
         """Scan all files in queue_dir and return a QueueTask per UUID."""
         by_uuid = self._scan()
@@ -72,6 +81,7 @@ class QueueTaskStore:
                     engine=entry["engine"],
                     order_path=entry.get("order"),
                     result_path=entry.get("result"),
+                    final_path=entry.get("final"),
                     stderr_path=entry.get("stderr"),
                     is_done=uuid in done,
                 )
