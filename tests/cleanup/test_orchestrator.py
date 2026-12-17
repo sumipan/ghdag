@@ -20,6 +20,142 @@ from ghdag_cleanup_conftest_helpers import (
 )
 
 from ghdag.cleanup.orchestrator import cleanup_queue
+from ghdag.core.vocabulary import DONE_DEP_FAILED
+
+UUID_M1 = "11111111-1111-1111-1111-111111111111"
+UUID_RELEASE = "22222222-2222-2222-2222-222222222222"
+
+
+def _failed_dag_exec_records(m1_uuid: str = UUID_M1, release_uuid: str = UUID_RELEASE) -> list[dict]:
+    return [
+        {
+            "uuid": m1_uuid,
+            "annotations": {"node_group": "issue-10112-example"},
+        },
+        {
+            "uuid": release_uuid,
+            "depends": [m1_uuid],
+        },
+    ]
+
+
+def _write_failed_group_jobs(
+    queue_dir,
+    done_dir,
+    exec_jsonl,
+    *,
+    days_ago: float,
+    m1_uuid: str = UUID_M1,
+    release_uuid: str = UUID_RELEASE,
+):
+    """m1 (exit 1) + release (DEP_FAILED), all queue files backdated."""
+    order_m1, result_m1 = _make_queue_files(queue_dir, m1_uuid)
+    order_rel, result_rel = _make_queue_files(queue_dir, release_uuid)
+    for path in (order_m1, result_m1, order_rel, result_rel):
+        assert path is not None
+        _set_mtime(path, days_ago=days_ago)
+    done_dir.mkdir(parents=True, exist_ok=True)
+    (done_dir / m1_uuid).write_text("1", encoding="utf-8")
+    (done_dir / release_uuid).write_text(DONE_DEP_FAILED, encoding="utf-8")
+    _write_exec_records(exec_jsonl, _failed_dag_exec_records(m1_uuid, release_uuid))
+    return order_m1, result_m1, order_rel, result_rel
+
+
+class TestStoppedGroupKept:
+    def test_failed_group_kept_at_2_days(self, tmp_path):
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        order_m1, result_m1, order_rel, result_rel = _write_failed_group_jobs(
+            queue_dir, done_dir, exec_jsonl, days_ago=2
+        )
+
+        cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+        )
+
+        text = exec_jsonl.read_text()
+        assert UUID_M1 in text
+        assert UUID_RELEASE in text
+        for path in (order_m1, result_m1, order_rel, result_rel):
+            assert path.exists()
+
+    def test_failed_group_cleaned_at_8_days(self, tmp_path):
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        _write_failed_group_jobs(queue_dir, done_dir, exec_jsonl, days_ago=8)
+
+        cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+        )
+
+        assert UUID_M1 not in exec_jsonl.read_text()
+        assert UUID_RELEASE not in exec_jsonl.read_text()
+        archived = list(archive_dir.rglob("*.md"))
+        assert len(archived) == 4
+
+    def test_succeeded_group_cleaned_at_2_days(self, tmp_path):
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        order_m1, result_m1 = _make_queue_files(queue_dir, UUID_M1)
+        order_rel, result_rel = _make_queue_files(queue_dir, UUID_RELEASE)
+        for path in (order_m1, result_m1, order_rel, result_rel):
+            assert path is not None
+            _set_mtime(path, days_ago=2)
+        _make_done_flag(done_dir, UUID_M1)
+        _make_done_flag(done_dir, UUID_RELEASE)
+        _write_exec_records(
+            exec_jsonl,
+            [
+                {"uuid": UUID_M1, "annotations": {"node_group": "g"}},
+                {"uuid": UUID_RELEASE, "depends": [UUID_M1]},
+            ],
+        )
+
+        cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+        )
+
+        assert UUID_M1 not in exec_jsonl.read_text()
+        assert UUID_RELEASE not in exec_jsonl.read_text()
+
+    def test_unlinked_success_row_cleaned_beside_failed_group(self, tmp_path):
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        _write_failed_group_jobs(queue_dir, done_dir, exec_jsonl, days_ago=2)
+        order_c, result_c = _make_queue_files(queue_dir, UUID_C)
+        assert order_c is not None and result_c is not None
+        _set_mtime(order_c, days_ago=2)
+        _set_mtime(result_c, days_ago=2)
+        _make_done_flag(done_dir, UUID_C)
+        records = _failed_dag_exec_records() + [{"uuid": UUID_C}]
+        _write_exec_records(exec_jsonl, records)
+
+        cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+        )
+
+        text = exec_jsonl.read_text()
+        assert UUID_M1 in text
+        assert UUID_RELEASE in text
+        assert UUID_C not in text
+        assert not order_c.exists()
+        assert not result_c.exists()
 
 
 class TestDryRun:
