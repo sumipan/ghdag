@@ -179,7 +179,9 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
         try:
             data = json.loads(line)
         except json.JSONDecodeError:
-            message = f"Skipping invalid JSON line: {line}"
+            message = (
+                f"Skipping invalid JSON line (repair exec.jsonl): {line}"
+            )
             logger.warning(message)
             skipped.append(
                 SkippedLine(
@@ -192,7 +194,9 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             continue
 
         if not isinstance(data, dict):
-            message = f"Skipping line that is not a JSON object: {line}"
+            message = (
+                f"Skipping line that is not a JSON object (repair exec.jsonl): {line}"
+            )
             logger.warning(message)
             skipped.append(
                 SkippedLine(
@@ -205,7 +209,9 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             continue
 
         if "uuid" not in data:
-            message = f"Skipping line missing 'uuid': {line}"
+            message = (
+                f"Skipping line missing 'uuid' (repair exec.jsonl): {line}"
+            )
             logger.warning(message)
             skipped.append(
                 SkippedLine(
@@ -217,7 +223,9 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             )
             continue
         if "command" not in data:
-            message = f"Skipping line missing 'command': {line}"
+            message = (
+                f"Skipping line missing 'command' (repair exec.jsonl): {line}"
+            )
             logger.warning(message)
             skipped.append(
                 SkippedLine(

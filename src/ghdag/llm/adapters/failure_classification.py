@@ -39,7 +39,10 @@ def looks_like_question(text: str) -> bool:
     try:
         extra = get_language_pack().question_suffixes
     except GhdagError as exc:
-        logger.warning("language pack unavailable, using ASCII '?' only: %s", exc)
+        logger.warning(
+            "language pack unavailable, using ASCII '?' only; install the pack or fix locale: %s",
+            exc,
+        )
         extra = ()
     return last_line.endswith(_BUILTIN_QUESTION_SUFFIXES + extra)
 

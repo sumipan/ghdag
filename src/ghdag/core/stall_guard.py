@@ -199,7 +199,10 @@ class StallTracker:
         try:
             ps_text = self._ps()
         except Exception as exc:  # a failing ps must never break the caller
-            logger.warning("[stall-guard] ps failed: %s", exc)
+            logger.warning(
+                "[stall-guard] ps failed: %s; install or fix ps for stall detection",
+                exc,
+            )
             return []
 
         all_procs = parse_ps_output(ps_text)

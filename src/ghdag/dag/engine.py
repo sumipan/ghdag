@@ -349,7 +349,10 @@ class DagEngine:
             )
         except Exception:
             logger.warning(
-                "Promote failed for %s → %s", result_path, promote_target, exc_info=True
+                "Promote failed for %s → %s; fix target path or permissions",
+                result_path,
+                promote_target,
+                exc_info=True,
             )
 
     def _exec_mtime(self) -> float | None:

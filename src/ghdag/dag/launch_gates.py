@@ -165,7 +165,7 @@ class EngineQuarantineGate:
                 uuid,
                 head_engine,
             )
-            return GateVerdict("wait", reason=reason, log_level=logging.WARNING)
+            return GateVerdict("wait", reason=reason, log_level=logging.INFO)
         if had_entry:
             write_quarantine_audit(
                 self.audit_path,
@@ -197,7 +197,7 @@ class StdinInputGate:
             "fail",
             reason=reason,
             done_code=DONE_SKIPPED_MISSING_INPUT,
-            log_level=logging.WARNING,
+            log_level=logging.ERROR,
         )
 
 
@@ -283,20 +283,32 @@ class QuotaWaitingGate:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt quota-waiting file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             if not isinstance(payload, dict):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt quota-waiting file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             engines = payload.get("engines")
             if not isinstance(engines, list) or not all(
                 isinstance(e, str) for e in engines
             ):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt quota-waiting file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             wait_kind_raw = payload.get("wait_kind", "quota")
             if wait_kind_raw not in ("quota", "slot"):
-                logger.warning("Corrupt quota-waiting file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt quota-waiting file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             wait_kind: Literal["quota", "slot"] = wait_kind_raw
             self._waiting_engines[uuid] = _QuotaWaitState(
@@ -587,14 +599,14 @@ class RouteAdmissionGate:
                 timeout=_PRELAUNCH_PROBE_TIMEOUT_SEC,
             )
         except GhdagError as exc:
-            logger.warning(
+            logger.debug(
                 "prelaunch quota probe for %s failed: %s",
                 engine,
                 exc,
             )
             return
         if result.returncode != 0 or not result.windows:
-            logger.warning(
+            logger.debug(
                 "prelaunch quota probe for %s returned no windows (rc=%s)",
                 engine,
                 result.returncode,

@@ -258,24 +258,39 @@ class FanOutManager:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
-                logger.warning("Corrupt fanout-pending file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt fanout-pending file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             if not isinstance(payload, dict):
-                logger.warning("Corrupt fanout-pending file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt fanout-pending file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             children = payload.get("children")
             metrics_data = payload.get("metrics")
             if not isinstance(children, list) or not all(
                 isinstance(c, str) for c in children
             ):
-                logger.warning("Corrupt fanout-pending file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt fanout-pending file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             if not isinstance(metrics_data, dict):
-                logger.warning("Corrupt fanout-pending file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt fanout-pending file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             metrics = self._metrics_from_dict(metrics_data)
             if metrics is None:
-                logger.warning("Corrupt fanout-pending file %s — ignoring", path)
+                logger.warning(
+                    "Corrupt fanout-pending file %s — ignoring; remove or repair the file",
+                    path,
+                )
                 continue
             self._pending[parent_uuid] = set(children)
             self._tasks[parent_uuid] = tasks[parent_uuid]

@@ -154,7 +154,7 @@ class WorkflowDispatcher:
                     or exc.reset_at > self._rate_limited_until
                 ):
                     self._rate_limited_until = exc.reset_at
-                logger.warning(
+                logger.info(
                     "rate limited: skip poll until %s",
                     _epoch_to_iso(self._rate_limited_until),
                 )
@@ -464,7 +464,7 @@ class WorkflowDispatcher:
                             or exc.reset_at > self._rate_limited_until
                         ):
                             self._rate_limited_until = exc.reset_at
-                        logger.warning(
+                        logger.info(
                             "rate limited: skip poll until %s",
                             _epoch_to_iso(self._rate_limited_until),
                         )
@@ -506,7 +506,7 @@ class WorkflowDispatcher:
             result = collect_workflows(self._workflows_dir)
         except Exception as exc:
             logger.warning(
-                "workflow reload failed (%s: %s) — keeping previous definition",
+                "workflow reload failed (%s: %s) — fix workflow files and retry",
                 type(exc).__name__,
                 exc,
             )

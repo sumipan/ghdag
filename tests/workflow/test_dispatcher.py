@@ -151,7 +151,7 @@ def test_dispatch_rate_limit_sets_skip_and_stops_remaining_matches(tmp_path, cap
 
     dispatcher.dispatch = dispatch_rate_limited  # type: ignore[method-assign]
 
-    with caplog.at_level(logging.WARNING, logger="ghdag.workflow.dispatcher"):
+    with caplog.at_level(logging.INFO, logger="ghdag.workflow.dispatcher"):
         dispatcher.run(max_iterations=1)
 
     assert len(dispatch_attempts) == 1
