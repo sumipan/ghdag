@@ -18,7 +18,7 @@ class QueueArchiver:
         dest_dir = self._month_dir(ts, orphan=orphan)
         label = "orphan" if orphan else "done"
         moved: list[tuple[Path, Path]] = []
-        for kind in ("order", "result", "stderr"):
+        for kind in ("order", "result", "final", "stderr"):
             p: Path | None = entry.get(kind)
             if p and p.exists():
                 dest = dest_dir / p.name

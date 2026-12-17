@@ -96,3 +96,31 @@ class TestStderrKind:
         from ghdag.core.vocabulary import QUEUE_FILE_RE
         fname = f"{TS}-gemini-stderr-{UUID_C}.md"
         assert QUEUE_FILE_RE.match(fname) is not None
+
+
+class TestFinalArtifactArchive:
+    def test_archiver_moves_final_with_order_and_result(self, tmp_path):
+        """Refs #10278 — final artifacts archive beside result and order."""
+        from ghdag.cleanup.archiver import QueueArchiver
+
+        archive_dir = tmp_path / "archive"
+        queue_dir = tmp_path / "jobs"
+        queue_dir.mkdir()
+        order = queue_dir / f"{TS}-claude-order-{UUID_A}.md"
+        result = queue_dir / f"{TS}-claude-result-{UUID_A}.md"
+        final = queue_dir / f"{TS}-claude-final-{UUID_A}.md"
+        order.write_text("o", encoding="utf-8")
+        result.write_text("r", encoding="utf-8")
+        final.write_text("f", encoding="utf-8")
+        entry = {
+            "ts": TS,
+            "order": order,
+            "result": result,
+            "final": final,
+        }
+        QueueArchiver(archive_dir).archive_files(entry, orphan=False)
+        month_dir = archive_dir / f"{TS[:4]}-{TS[4:6]}"
+        assert (month_dir / order.name).is_file()
+        assert (month_dir / result.name).is_file()
+        assert (month_dir / final.name).is_file()
+        assert not final.exists()

@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass
+from ghdag.core.ports.output import EngineOutputAdapter
 from ghdag.core.reply_block import ReplyBlockError, parse_reply_block
 from ghdag.core.result_text import empty_result_is_failure, is_empty_result_text
 from ghdag.core.vocabulary import (
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
     PIPELINE_WAIT_SLOT,
+    canonical_final_path_for_result,
 )
 from ghdag.dag._util import (
     WaitReplyParseError,
@@ -35,13 +38,50 @@ from ghdag.dag.completion import (
 from ghdag.dag.fanout import FanoutError, parse_fanout_spec
 from ghdag.dag.launch_gates import _effective_cwd
 from ghdag.dag.models import Task
-from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters import extract_final_text, get_output_adapter
 from ghdag.llm.adapters.failure_classification import last_nonempty_line
 from ghdag.llm.engines import list_engines
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_write_bytes(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as tmp_file:
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+
+def _remove_canonical_final_artifact(result_path: Path) -> None:
+    final_path = canonical_final_path_for_result(result_path)
+    if final_path is not None and final_path.exists():
+        final_path.unlink()
+
+
+def _sync_canonical_final_artifact(
+    result_path: Path,
+    adapter: EngineOutputAdapter,
+    stdout: bytes,
+    stderr: bytes,
+) -> None:
+    final_path = canonical_final_path_for_result(result_path)
+    if final_path is None:
+        return
+    final_bytes = extract_final_text(adapter, stdout, stderr)
+    if final_bytes is not None:
+        _atomic_write_bytes(final_path, final_bytes)
+    elif final_path.exists():
+        final_path.unlink()
 
 
 @dataclass
@@ -165,7 +205,15 @@ def read_completion_facts(
                 existing = rp.read_text(encoding="utf-8", errors="replace")
                 preserve_existing = not is_empty_result_text(existing)
             if policy == "stdout_only" or not preserve_existing:
-                rp.write_bytes(transformed)
+                _atomic_write_bytes(rp, transformed)
+                _sync_canonical_final_artifact(
+                    rp,
+                    adapter,
+                    exit_ctx.stdout_data,
+                    exit_ctx.stderr_bytes,
+                )
+            else:
+                _remove_canonical_final_artifact(rp)
             effective_result_path = task.result_path
         else:
             effective_result_path = _extract_tee_target(task.command)

@@ -19,6 +19,10 @@ def _result_name(ts: str, engine: str, uuid: str) -> str:
     return f"{ts}-{engine}-result-{uuid}.md"
 
 
+def _final_name(ts: str, engine: str, uuid: str) -> str:
+    return f"{ts}-{engine}-final-{uuid}.md"
+
+
 @pytest.fixture
 def job_dirs(tmp_path: Path) -> tuple[Path, Path]:
     jobs_dir = tmp_path / "jobs"
@@ -57,6 +61,57 @@ class TestReadResultSuccess:
         assert result.reply.status == "ok"
         assert result.output_tail == ""
         assert result.stderr_path is None
+        assert result.final_body == "body"
+
+
+class TestReadResultFinalBody:
+    def test_success_uses_final_artifact_when_present(
+        self, job_dirs: tuple[Path, Path]
+    ) -> None:
+        """Refs #10278 — success with canonical final artifact."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "0")
+        _write_result(
+            jobs_dir,
+            "intro\n\nclosing\n\n```ghdag\nstatus: ok\n```\n",
+        )
+        (jobs_dir / _final_name(TS, ENGINE, UUID)).write_text(
+            "closing\n\n```ghdag\nstatus: ok\n```\n",
+            encoding="utf-8",
+        )
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.body == "intro\n\nclosing"
+        assert result.final_body == "closing"
+        assert result.reply is not None
+        assert result.reply.status == "ok"
+
+    def test_success_falls_back_to_body_without_final_artifact(
+        self, job_dirs: tuple[Path, Path]
+    ) -> None:
+        """Refs #10278 — missing final artifact."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "0")
+        _write_result(jobs_dir, "only-body")
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.final_body == result.body == "only-body"
+
+    def test_non_success_ignores_final_artifact(
+        self, job_dirs: tuple[Path, Path]
+    ) -> None:
+        """Refs #10278 — failure outcome must not read final artifact."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "1")
+        _write_result(jobs_dir, "fail-body")
+        (jobs_dir / _final_name(TS, ENGINE, UUID)).write_text(
+            "final-only",
+            encoding="utf-8",
+        )
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.outcome == "failed_exit"
+        assert result.final_body == "fail-body"
 
 
 class TestReadResultPending:
