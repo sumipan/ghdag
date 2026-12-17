@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +47,21 @@ from ghdag.quota import QuotaGate
 logger = logging.getLogger(__name__)
 
 
+def _atomic_write_bytes(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as tmp_file:
+            tmp_file.write(content)
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            tmp_path.unlink()
+
+
 def _remove_canonical_final_artifact(result_path: Path) -> None:
     final_path = canonical_final_path_for_result(result_path)
     if final_path is not None and final_path.exists():
@@ -63,7 +79,7 @@ def _sync_canonical_final_artifact(
         return
     final_bytes = extract_final_text(adapter, stdout, stderr)
     if final_bytes is not None:
-        final_path.write_bytes(final_bytes)
+        _atomic_write_bytes(final_path, final_bytes)
     elif final_path.exists():
         final_path.unlink()
 
@@ -189,7 +205,7 @@ def read_completion_facts(
                 existing = rp.read_text(encoding="utf-8", errors="replace")
                 preserve_existing = not is_empty_result_text(existing)
             if policy == "stdout_only" or not preserve_existing:
-                rp.write_bytes(transformed)
+                _atomic_write_bytes(rp, transformed)
                 _sync_canonical_final_artifact(
                     rp,
                     adapter,
