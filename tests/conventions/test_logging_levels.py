@@ -27,22 +27,12 @@ def _logging_config_violations(path: Path, tree: ast.AST) -> list[str]:
         if not isinstance(node, ast.Call):
             continue
         func = node.func
-        if isinstance(func, ast.Attribute):
-            if func.attr in {"addHandler", "setLevel"}:
-                violations.append(
-                    f"LG7 rule 1: {rel}:{node.lineno}: logger.{func.attr} outside CLI entrypoint"
-                )
-            continue
-        if isinstance(func, ast.Name) and func.id == "basicConfig":
+        if isinstance(func, ast.Attribute) and func.attr in {"addHandler", "setLevel"}:
             violations.append(
-                f"LG7 rule 1: {rel}:{node.lineno}: logging.basicConfig outside CLI entrypoint"
+                f"LG7 rule 1: {rel}:{node.lineno}: logger.{func.attr} outside CLI entrypoint"
             )
-            continue
-        if (
-            isinstance(func, ast.Attribute)
-            and func.attr == "basicConfig"
-            and isinstance(func.value, ast.Name)
-            and func.value.id == "logging"
+        elif (isinstance(func, ast.Attribute) and func.attr == "basicConfig") or (
+            isinstance(func, ast.Name) and func.id == "basicConfig"
         ):
             violations.append(
                 f"LG7 rule 1: {rel}:{node.lineno}: logging.basicConfig outside CLI entrypoint"
@@ -103,3 +93,33 @@ def test_logger_names_are_module_or_ghdag_namespace() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         violations.extend(_get_logger_violations(path, tree))
     assert violations == []
+
+
+def test_logging_configuration_checker_reports_rule_path_and_line() -> None:
+    """Refs #10206 AC5 — the checker rejects configuration outside the CLI entrypoint."""
+    path = _SRC_GHDAG / "dag" / "example.py"
+    source = "import logging\nlogging.basicConfig()\nlogger.addHandler(h)\nlogger.setLevel(10)\n"
+    violations = _logging_config_violations(path, ast.parse(source))
+    rel = str(Path("dag") / "example.py")
+    assert len(violations) == 3
+    assert all(v.startswith("LG7") for v in violations)
+    assert [f"{rel}:2", f"{rel}:3", f"{rel}:4"] == [v.split(": ")[1] for v in violations]
+    cli_path = _SRC_GHDAG / _CLI_MAIN_REL
+    assert _logging_config_violations(cli_path, ast.parse(source)) == []
+
+
+def test_get_logger_checker_reports_rule_path_and_line() -> None:
+    """Refs #10206 AC6 — the checker rejects logger names outside the allowed set."""
+    path = _SRC_GHDAG / "dag" / "example.py"
+    source = (
+        "import logging\n"
+        "a = logging.getLogger(__name__)\n"
+        "b = logging.getLogger('ghdag.dag')\n"
+        "c = logging.getLogger('other')\n"
+        "d = logging.getLogger(name)\n"
+    )
+    violations = _get_logger_violations(path, ast.parse(source))
+    rel = str(Path("dag") / "example.py")
+    assert len(violations) == 2
+    assert all(v.startswith("LG7") for v in violations)
+    assert [f"{rel}:4", f"{rel}:5"] == [v.split(": ")[1] for v in violations]
