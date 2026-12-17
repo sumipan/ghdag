@@ -17,6 +17,9 @@ from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
 
 _FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+_CURSOR_MULTI_TURN = (_FIXTURES / "cursor_stream_final_message.jsonl").read_bytes()
+_CURSOR_UUID = "12345678-1234-1234-1234-123456789abc"
+_CURSOR_TS = "20260831120000"
 
 
 def _claude_success_bytes() -> bytes:
@@ -264,3 +267,63 @@ def test_read_completion_facts_wait_slot_reply(tmp_path: Path) -> None:
     assert facts.wait_slot.engines == ("codex",)
     assert facts.wait_slot.reason == "engine_limit"
     assert facts.wait_slot.invalid_reason is None
+
+
+def _cursor_result_path(tmp_path: Path) -> Path:
+    return tmp_path / f"{_CURSOR_TS}-cursor-result-{_CURSOR_UUID}.md"
+
+
+def _cursor_final_path(tmp_path: Path) -> Path:
+    return tmp_path / f"{_CURSOR_TS}-cursor-final-{_CURSOR_UUID}.md"
+
+
+def test_cursor_completion_writes_canonical_final_artifact(tmp_path: Path) -> None:
+    """Refs #10278 — stdout-driven result also writes canonical final artifact."""
+    result_path = _cursor_result_path(tmp_path)
+    task = Task(
+        uuid="cursor-final",
+        command="agent -p",
+        engine="cursor",
+        model="auto",
+        result_path=str(result_path),
+    )
+    exit_ctx = _exit_ctx(
+        stdout_data=_CURSOR_MULTI_TURN,
+        task=task,
+        engine="cursor",
+        model="auto",
+    )
+    read_completion_facts(exit_ctx)
+    final_path = _cursor_final_path(tmp_path)
+    assert final_path.is_file()
+    full_body = result_path.read_text(encoding="utf-8")
+    assert "morning assistant flow" in full_body
+    assert "Evening update" in full_body
+    final_only = final_path.read_text(encoding="utf-8")
+    assert "Evening update" in final_only
+    assert "morning assistant flow" not in final_only
+
+
+def test_preserve_nonempty_removes_stale_final_artifact(tmp_path: Path) -> None:
+    """Refs #10278 — keeping an existing result drops a stale final sidecar."""
+    result_path = _cursor_result_path(tmp_path)
+    result_path.write_text("preserved body\n", encoding="utf-8")
+    final_path = _cursor_final_path(tmp_path)
+    final_path.write_text("stale final\n", encoding="utf-8")
+    task = Task(
+        uuid="preserve-final",
+        command="agent -p",
+        engine="cursor",
+        model="auto",
+        result_path=str(result_path),
+        result_finalize="preserve_nonempty",
+    )
+    exit_ctx = _exit_ctx(
+        stdout_data=_CURSOR_MULTI_TURN,
+        task=task,
+        engine="cursor",
+        model="auto",
+    )
+    read_completion_facts(exit_ctx)
+    assert result_path.read_text(encoding="utf-8") == "preserved body\n"
+    assert not final_path.exists()

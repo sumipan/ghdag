@@ -7,6 +7,7 @@ markers used across the workflow→pipeline and dag towers.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 # --- done markers (jobs/done/<uuid> contents) ---
 DONE_SUCCESS = "0"
@@ -41,8 +42,17 @@ PIPELINE_WAIT_SLOT_INVALID = "WAIT_SLOT_INVALID"
 
 # --- queue file naming ---
 QUEUE_FILE_RE = re.compile(
-    r"^(\d{14})-([\w-]+)-(order|result|stderr)-([a-fA-F0-9\-]{36})\.md$"
+    r"^(\d{14})-([\w-]+)-(order|result|final|stderr)-([a-fA-F0-9\-]{36})\.md$"
 )
+
+
+def canonical_final_path_for_result(result_path: Path) -> Path | None:
+    """Return the queue final artifact path sharing timestamp, engine, and UUID with *result_path*."""
+    match = QUEUE_FILE_RE.match(result_path.name)
+    if match is None or match.group(3) != "result":
+        return None
+    ts, engine, _, uuid = match.groups()
+    return result_path.with_name(f"{ts}-{engine}-final-{uuid}.md")
 
 # --- fan-out conventions ---
 FANOUT_SEPARATOR = "--fo--"

@@ -7,7 +7,7 @@ and TokenUsage from an engine-specific stdout format.
 from __future__ import annotations
 
 import importlib
-from typing import cast
+from typing import Protocol, cast, runtime_checkable
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import ConfigError
@@ -43,6 +43,22 @@ class _PassthroughAdapter:
 
 
 _DEFAULT_ADAPTER = _PassthroughAdapter()
+
+
+@runtime_checkable
+class _FinalTextCapability(Protocol):
+    def extract_final_text(self, stdout: bytes, stderr: bytes) -> bytes | None: ...
+
+
+def extract_final_text(
+    adapter: EngineOutputAdapter,
+    stdout: bytes,
+    stderr: bytes,
+) -> bytes | None:
+    """Return the last assistant utterance when the adapter supports it, else ``None``."""
+    if isinstance(adapter, _FinalTextCapability):
+        return adapter.extract_final_text(stdout, stderr)
+    return None
 
 
 def _load_output_adapter(ref: str) -> EngineOutputAdapter:
