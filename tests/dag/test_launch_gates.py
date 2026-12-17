@@ -117,7 +117,7 @@ def test_engine_quarantine_gate_waits_while_head_engine_quarantined(
 
     verdict = gate.check("u1", task, plan)
     assert verdict.outcome == "wait"
-    assert verdict.log_level == logging.WARNING
+    assert verdict.log_level == logging.INFO
     assert verdict.reason is not None
 
     quarantine._quarantined["claude"] = 0.0
@@ -142,7 +142,7 @@ def test_stdin_input_gate_fails_with_missing_input_done_code(tmp_path: Path) -> 
     verdict = gate.check("u2", task, plan)
     assert verdict.outcome == "fail"
     assert verdict.done_code == DONE_SKIPPED_MISSING_INPUT
-    assert verdict.log_level == logging.WARNING
+    assert verdict.log_level == logging.ERROR
     assert verdict.failure_message is None
 
     order = tmp_path / "order.md"
