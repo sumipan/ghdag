@@ -699,7 +699,7 @@ class TaskLauncher:
         self._cancelled.add(uuid)
         if rt.term_sent_at is not None:
             return
-        logger.warning("Task [%s] cancel requested, sending SIGTERM", uuid)
+        logger.info("Task [%s] cancel requested, sending SIGTERM", uuid)
         self._process_host_for(rt).terminate_tree(rt.proc)
         rt.term_sent_at = time.monotonic()
 

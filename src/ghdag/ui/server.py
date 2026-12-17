@@ -476,7 +476,7 @@ def run_server(
             import sys
             exc = sys.exc_info()[1]
             if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
-                logger.debug("Connection closed by client %s", client_address)
+                logger.debug("UI client disconnected: %s", client_address)
                 return
             super().handle_error(request, client_address)
 

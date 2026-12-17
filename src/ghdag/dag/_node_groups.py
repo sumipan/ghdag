@@ -152,10 +152,16 @@ class NodeGroups:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            logger.warning("Corrupt node-groups file %s — starting empty", self._path)
+            logger.warning(
+            "Corrupt node-groups file %s — starting empty; remove or repair the file",
+            self._path,
+        )
             return
         if not isinstance(raw, dict):
-            logger.warning("Corrupt node-groups file %s — starting empty", self._path)
+            logger.warning(
+            "Corrupt node-groups file %s — starting empty; remove or repair the file",
+            self._path,
+        )
             return
         groups = raw.get("groups")
         if not isinstance(groups, dict):

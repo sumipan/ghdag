@@ -59,6 +59,7 @@ def test_notify_continues_after_observer_raises(
     assert len(recorded) == 1
     warning_messages = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert any("broken_mod:on_call" in message for message in warning_messages)
+    assert any("observer_modules" in message for message in warning_messages)
 
 
 def test_load_resolves_callable_from_cwd_module(
