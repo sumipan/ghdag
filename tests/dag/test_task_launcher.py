@@ -148,6 +148,8 @@ def test_quota_deferred_log_is_emitted_once_for_same_reason(
 
     assert sum(r.levelno == logging.WARNING for r in caplog.records) == 0
     assert _log_message_count(caplog.records, "launch deferred by quota gate") == 1
+    deferred = [r for r in caplog.records if "launch deferred by quota gate" in r.message]
+    assert [r.levelno for r in deferred] == [logging.INFO]
 
 
 

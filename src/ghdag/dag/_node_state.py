@@ -223,15 +223,15 @@ def _load_drain(path: Path) -> dict[str, dict[str, str | None]]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         logger.warning(
-        "Corrupt node-drain file %s — treating as empty; remove or repair the file",
-        path,
-    )
+            "Corrupt node-drain file %s — treating as empty; remove or repair the file",
+            path,
+        )
         return {}
     if not isinstance(raw, dict):
         logger.warning(
-        "Corrupt node-drain file %s — treating as empty; remove or repair the file",
-        path,
-    )
+            "Corrupt node-drain file %s — treating as empty; remove or repair the file",
+            path,
+        )
         return {}
     nodes = raw.get("nodes")
     if not isinstance(nodes, dict):
@@ -258,15 +258,15 @@ def _load_unreachable(path: Path) -> dict[str, dict[str, object]]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         logger.warning(
-        "Corrupt node-unreachable file %s — treating as empty; remove or repair the file",
-        path,
-    )
+            "Corrupt node-unreachable file %s — treating as empty; remove or repair the file",
+            path,
+        )
         return {}
     if not isinstance(raw, dict):
         logger.warning(
-        "Corrupt node-unreachable file %s — treating as empty; remove or repair the file",
-        path,
-    )
+            "Corrupt node-unreachable file %s — treating as empty; remove or repair the file",
+            path,
+        )
         return {}
     nodes = raw.get("nodes")
     if not isinstance(nodes, dict):
