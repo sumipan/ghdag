@@ -620,7 +620,7 @@ class SshProcessHost:
             )
         except (subprocess.TimeoutExpired, OSError):
             logger.warning(
-                "release_inputs failed for task %s on node %s",
+                "release_inputs failed for task %s on node %s; check SSH connectivity",
                 uuid,
                 self._node.name,
                 exc_info=True,
@@ -646,7 +646,7 @@ class SshProcessHost:
             )
         except (subprocess.TimeoutExpired, OSError):
             logger.warning(
-                "signal_remote failed for task %s on node %s",
+                "signal_remote failed for task %s on node %s; check SSH connectivity",
                 uuid,
                 self._node.name,
                 exc_info=True,

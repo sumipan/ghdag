@@ -78,7 +78,7 @@ class NodeLaunch:
                     self._node_hosts[spec.name] = SshProcessHost(spec)
         except GhdagError as exc:
             logger.warning(
-                "nodes file reload failed (%s): %s — keeping previous definition",
+                "nodes file reload failed (%s): %s — fix the nodes file and retry",
                 self._nodes_file.path,
                 exc.message,
             )

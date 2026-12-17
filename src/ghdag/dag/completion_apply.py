@@ -138,7 +138,11 @@ def _persist_failure_stderr(
             raise
         return dest_path.relative_to(queue_dir).as_posix()
     except OSError as exc:
-        logger.warning("Failed to persist stderr artifact for [%s]: %s", uuid, exc)
+        logger.warning(
+            "Failed to persist stderr artifact for [%s]: %s; check queue directory permissions",
+            uuid,
+            exc,
+        )
         return None
 
 

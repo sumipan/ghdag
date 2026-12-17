@@ -141,12 +141,15 @@ def test_quota_deferred_log_is_emitted_once_for_same_reason(
     )
 
     with patch.object(launcher._quota_gate, "begin_run", return_value=denied), caplog.at_level(
-        logging.INFO, logger="ghdag.dag.task_launcher"
+        logging.DEBUG, logger="ghdag.dag.task_launcher"
     ):
         assert launcher.launch("quota-uuid", task) is False
         assert launcher.launch("quota-uuid", task) is False
 
+    assert sum(r.levelno == logging.WARNING for r in caplog.records) == 0
     assert _log_message_count(caplog.records, "launch deferred by quota gate") == 1
+    deferred = [r for r in caplog.records if "launch deferred by quota gate" in r.message]
+    assert [r.levelno for r in deferred] == [logging.INFO]
 
 
 

@@ -72,7 +72,7 @@ def warn_if_unverified(spec: EngineSpec | None) -> None:
     _WARNED_ENGINES.add(spec.name)
     logger.warning(
         "engine %r is defined but not verified by the maintainers; "
-        "its CLI integration may be out of date",
+        "verify engine_modules and CLI integration before production use",
         spec.name,
     )
 

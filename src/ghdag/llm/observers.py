@@ -108,7 +108,7 @@ def notify_call_observers(
             observer(event)
         except Exception as exc:
             logger.warning(
-                "call observer %s failed: %s",
+                "call observer %s failed: %s; fix or remove the observer in observer_modules",
                 label or observer,
                 exc,
             )
