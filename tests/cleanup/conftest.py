@@ -67,7 +67,7 @@ def _make_exec_jsonl(exec_jsonl: Path, entries: list[str]) -> None:
 
 def _make_done_flag(done_dir: Path, uuid: str) -> None:
     done_dir.mkdir(parents=True, exist_ok=True)
-    (done_dir / uuid).touch()
+    (done_dir / uuid).write_text("0", encoding="utf-8")
 
 
 def _setup_dirs(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
