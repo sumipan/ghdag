@@ -21,6 +21,10 @@ def _result_name(ts: str, engine: str, uuid: str) -> str:
     return f"{ts}-{engine}-result-{uuid}.md"
 
 
+def _final_name(ts: str, engine: str, uuid: str) -> str:
+    return f"{ts}-{engine}-final-{uuid}.md"
+
+
 @pytest.fixture
 def dirs(tmp_path: Path) -> tuple[Path, Path]:
     queue_dir = tmp_path / "jobs"
@@ -58,3 +62,16 @@ class TestQueueTaskStore:
         (queue_dir / "audit.jsonl").write_text("", encoding="utf-8")
         (queue_dir / "README.md").write_text("", encoding="utf-8")
         assert QueueTaskStore(queue_dir, done_dir).list_tasks() == []
+
+    def test_get_final_path_returns_canonical_artifact(
+        self, dirs: tuple[Path, Path]
+    ) -> None:
+        queue_dir, done_dir = dirs
+        (queue_dir / _result_name(TS, ENGINE, UUID1)).write_text("r", encoding="utf-8")
+        final = queue_dir / _final_name(TS, ENGINE, UUID1)
+        final.write_text("last turn", encoding="utf-8")
+        store = QueueTaskStore(queue_dir, done_dir)
+        assert store.get_final_path(UUID1) == final.resolve()
+        tasks = store.list_tasks()
+        assert len(tasks) == 1
+        assert tasks[0].final_path == final.resolve()

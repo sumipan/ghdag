@@ -109,3 +109,28 @@ class TestCursorStreamExtractError:
         assert err is not None
         assert err.kind == EngineErrorKind.UNKNOWN
         assert err.retryable is False
+
+
+_THREE_TURN_STREAM = b"\n".join(
+    [
+        b'{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"one"}]},"model_call_id":"a"}',
+        b'{"type":"tool_call","subtype":"completed"}',
+        b'{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"two"}]},"model_call_id":"b"}',
+        b'{"type":"tool_call","subtype":"completed"}',
+        b'{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"three"}]},"model_call_id":"c"}',
+        b'{"type":"result","subtype":"success","result":"ignored"}',
+    ]
+)
+
+
+class TestCursorStreamFinalText:
+    def test_extract_result_and_final_text_from_three_turns(self):
+        """Refs #10278 — full body joins turns; final text is last turn only."""
+        adapter = CursorStreamAdapter()
+        assert adapter.extract_result_text(_THREE_TURN_STREAM, b"") == b"one\n\ntwo\n\nthree"
+        assert adapter.extract_final_text(_THREE_TURN_STREAM, b"") == b"three"
+
+    def test_extract_final_text_is_none_for_one_turn(self):
+        """Refs #10278 — single assistant turn has no separate final utterance."""
+        adapter = CursorStreamAdapter()
+        assert adapter.extract_final_text(_STREAM_SUCCESS, b"") is None

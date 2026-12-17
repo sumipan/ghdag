@@ -161,7 +161,12 @@ def cleanup_queue(
 
         if is_done:
             if entry is not None:
-                ref_path = entry.get("order") or entry.get("result") or entry.get("stderr")
+                ref_path = (
+                    entry.get("order")
+                    or entry.get("result")
+                    or entry.get("final")
+                    or entry.get("stderr")
+                )
                 assert ref_path is not None
                 mtime = file_timestamp(ref_path)
                 done_cutoff_ts = orphan_ts if uuid in stopped_group_uuids else cutoff_ts
@@ -179,7 +184,12 @@ def cleanup_queue(
                 prune_uuids.add(uuid)
         else:
             if entry is not None:
-                ref_path = entry.get("order") or entry.get("result") or entry.get("stderr")
+                ref_path = (
+                    entry.get("order")
+                    or entry.get("result")
+                    or entry.get("final")
+                    or entry.get("stderr")
+                )
                 assert ref_path is not None
                 mtime = file_timestamp(ref_path)
                 if mtime <= orphan_ts:
@@ -195,7 +205,11 @@ def cleanup_queue(
                         prune_uuids.add(uuid)
                         archived_orphan += 1
                     else:
-                        files = [k for k in ("order", "result", "stderr") if entry.get(k)]
+                        files = [
+                            k
+                            for k in ("order", "result", "final", "stderr")
+                            if entry.get(k)
+                        ]
                         age_days = int((now.timestamp() - mtime) / 86400)
                         print(
                             f"[cleanup] ORPHAN detected: uuid={uuid}, files={files}, "

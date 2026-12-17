@@ -25,19 +25,8 @@ _EMPTY_AVAILABLE_MODELS_STDERR_RE = re.compile(
 _STDERR_AUTH_CODES = frozenset({"unauthenticated", "permission_denied"})
 
 
-def reconstruct_assistant_turns(stdout: bytes) -> str | None:
-    """Reconstruct each assistant turn body from stream-json JSONL, separated by blank lines.
-
-    Turn boundaries are ``type == "tool_call"``, which finalize the preceding turn;
-    consecutive tool_calls without assistant text in between produce no empty turn.
-    The last turn is finalized at ``type == "result"`` or end of input.
-
-    Within a turn, if complete full texts exist (see ``_is_complete_assistant_event``), the
-    last one is used; otherwise deltas are concatenated in order. Completeness is decided by
-    event structure only, never by comparing text with the delta concatenation (a repeated
-    leading delta such as ``"l"`` / ``"l"`` must not be mistaken for a complete text).
-    Returns ``None`` if no turn body is non-empty.
-    """
+def _collect_assistant_turns(stdout: bytes) -> tuple[str, ...] | None:
+    """Scan stream-json once and return non-empty assistant turn bodies in order."""
     if not stdout:
         return None
     try:
@@ -97,6 +86,25 @@ def reconstruct_assistant_turns(stdout: bytes) -> str | None:
 
     if not turns:
         return None
+    return tuple(turns)
+
+
+def reconstruct_assistant_turns(stdout: bytes) -> str | None:
+    """Reconstruct each assistant turn body from stream-json JSONL, separated by blank lines.
+
+    Turn boundaries are ``type == "tool_call"``, which finalize the preceding turn;
+    consecutive tool_calls without assistant text in between produce no empty turn.
+    The last turn is finalized at ``type == "result"`` or end of input.
+
+    Within a turn, if complete full texts exist (see ``_is_complete_assistant_event``), the
+    last one is used; otherwise deltas are concatenated in order. Completeness is decided by
+    event structure only, never by comparing text with the delta concatenation (a repeated
+    leading delta such as ``"l"`` / ``"l"`` must not be mistaken for a complete text).
+    Returns ``None`` if no turn body is non-empty.
+    """
+    turns = _collect_assistant_turns(stdout)
+    if turns is None:
+        return None
     return "\n\n".join(turns)
 
 
@@ -139,6 +147,12 @@ class CursorStreamAdapter:
     result of the final ``{"type":"result"}`` line, then single JSON, then raw stdout.
     The legacy ``--output-format json`` single object is also accepted.
     """
+
+    def extract_final_text(self, stdout: bytes, stderr: bytes) -> bytes | None:
+        turns = _collect_assistant_turns(stdout)
+        if turns is None or len(turns) < 2:
+            return None
+        return turns[-1].encode("utf-8")
 
     def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
         if not stdout:

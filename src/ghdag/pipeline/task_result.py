@@ -34,6 +34,7 @@ class TaskResult:
     outcome: str
     done: str
     body: str
+    final_body: str
     reply: ReplyBlock | None
     output_tail: str
     stderr_path: str | None
@@ -82,8 +83,10 @@ def _assemble_task_result(
     outcome: str,
     done: str,
 ) -> TaskResult:
-    raw_result = _read_result_text(jobs_dir, exec_done_dir, uuid)
+    store = QueueTaskStore(jobs_dir, exec_done_dir)
+    raw_result = _read_result_text_from_store(store, uuid)
     body, reply = _body_and_reply(raw_result)
+    final_body = _resolve_final_body(store, uuid, outcome, body)
     stderr_path = _newest_stderr_log_path(exec_done_dir, uuid)
     output_tail = _output_tail(outcome, body, stderr_path)
     if outcome == "success":
@@ -91,6 +94,7 @@ def _assemble_task_result(
             outcome=outcome,
             done=done,
             body=body,
+            final_body=final_body,
             reply=reply,
             output_tail="",
             stderr_path=None,
@@ -99,6 +103,7 @@ def _assemble_task_result(
         outcome=outcome,
         done=done,
         body=body,
+        final_body=final_body,
         reply=reply,
         output_tail=output_tail,
         stderr_path=str(stderr_path) if stderr_path is not None else None,
@@ -106,10 +111,30 @@ def _assemble_task_result(
 
 
 def _read_result_text(jobs_dir: Path, exec_done_dir: Path, uuid: str) -> str:
-    path = QueueTaskStore(jobs_dir, exec_done_dir).get_result_path(uuid)
+    return _read_result_text_from_store(QueueTaskStore(jobs_dir, exec_done_dir), uuid)
+
+
+def _read_result_text_from_store(store: QueueTaskStore, uuid: str) -> str:
+    path = store.get_result_path(uuid)
     if path is None:
         return ""
     return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _resolve_final_body(
+    store: QueueTaskStore,
+    uuid: str,
+    outcome: str,
+    body: str,
+) -> str:
+    if outcome != "success":
+        return body
+    final_path = store.get_final_path(uuid)
+    if final_path is None or not final_path.is_file():
+        return body
+    raw_final = final_path.read_text(encoding="utf-8", errors="replace")
+    final_only, _ = _body_and_reply(raw_final)
+    return final_only
 
 
 def _body_and_reply(raw: str) -> tuple[str, ReplyBlock | None]:
