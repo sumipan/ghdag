@@ -481,7 +481,7 @@ tbody tr:hover { background: var(--surface); }
         const now = new Date().toLocaleTimeString();
         meta.textContent = 'Updated ' + now + ' — ' + rowCount + ' tasks';
       } catch (err) {
-        console.error('Parse error:', err);
+        console.error('Failed to parse SSE task row JSON:', err);
       }
     };
     es.onerror = function() {

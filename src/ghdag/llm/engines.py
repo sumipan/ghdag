@@ -798,7 +798,11 @@ def _record_quota_usage(
             observed_at=datetime.now(timezone.utc),
         )
     except (OSError, ValueError) as exc:
-        logger.warning("quota usage observe failed for %s: %s", engine, exc)
+        logger.warning(
+            "quota usage observe failed for %s: %s; repair quota-gate state or permissions",
+            engine,
+            exc,
+        )
     return windows
 
 

@@ -145,5 +145,5 @@ def fallback_decision(uuid: str, decision: CompletionDecision) -> CompletionDeci
     if resolved.failure_class == FailureClass.FANOUT_PARSE_FAILED:
         rep = decision.repair
         if rep is not None:
-            logger.warning("FanOut error for [%s]: %s", uuid, rep.message)
+            logger.error("FanOut error for [%s]: %s", uuid, rep.message)
     return resolved

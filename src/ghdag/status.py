@@ -514,7 +514,7 @@ def running_tasks(running_dir: str | Path) -> list[RunningTask]:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            logger.debug("skip unreadable running marker: %s", path)
+            logger.debug("skip unreadable running marker (repair or remove): %s", path)
             continue
         if not isinstance(data, dict):
             continue

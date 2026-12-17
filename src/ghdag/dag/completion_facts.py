@@ -80,7 +80,7 @@ def observe_exit(
             )
         except (OSError, ValueError) as exc:
             logger.warning(
-                "quota usage observe failed for %s: %s",
+                "quota usage observe failed for %s: %s; repair quota-gate state or permissions",
                 exit_ctx.engine,
                 exc,
             )

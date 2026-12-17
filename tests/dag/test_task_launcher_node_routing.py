@@ -15,6 +15,7 @@ import pytest
 
 from ghdag.core.vocabulary import DONE_UNKNOWN_FAILURE
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
+from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.task_launcher import TaskLauncher
 from ghdag.io.done import is_done, read_done_content
@@ -517,6 +518,7 @@ def test_no_push_without_inputs(
 def test_push_failure_fails_task_without_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Refs sumipan/ghdag#9179 — failed push skips task launch and reports failure."""
     ssh_log = _install_fake_ssh(tmp_path, monkeypatch, fail_push=True)
@@ -534,8 +536,10 @@ def test_push_failure_fails_task_without_launch(
         result_path=str(result_path),
         annotations={"node_label": "linux"},
     )
+    launcher._hooks = MagicMock(wraps=DefaultHooks())
     hooks = launcher._hooks
-    assert launcher.launch("b", task_b, deps=[dep_task]) is False
+    with caplog.at_level(logging.ERROR, logger="ghdag.dag.hooks"):
+        assert launcher.launch("b", task_b, deps=[dep_task]) is False
     assert _ssh_call_count(ssh_log) == 1
     assert read_done_content(tmp_path / "jobs" / "done", "b") == DONE_UNKNOWN_FAILURE
     body = result_path.read_text(encoding="utf-8")
@@ -543,6 +547,9 @@ def test_push_failure_fails_task_without_launch(
     assert "a-result.md" in body
     assert "build-1" in body
     hooks.on_task_failure.assert_called_once()
+    error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(error_records) == 1
+    assert "failed" in error_records[0].message.lower()
 
 
 def test_nodes_file_change_applies_new_label_limit_without_restart(

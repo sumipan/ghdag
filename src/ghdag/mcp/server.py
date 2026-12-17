@@ -111,7 +111,7 @@ class McpServer:
                     else self._error(msg_id, -32600, "Invalid Request")
                 )
             except Exception as exc:
-                logger.exception("MCP serve loop error")
+                logger.exception("MCP serve loop error; check request payload and server logs")
                 response = self._error(msg_id, -32603, str(exc))
 
             if response is not None:

@@ -262,10 +262,12 @@ def report_load_failures(
     for failure in failures:
         rel = failure.path.relative_to(base)
         err = failure.error
+        hint = err.hint or "fix the workflow file"
         logger.warning(
-            "workflow load failed (%s): %s",
+            "workflow load failed (%s): %s (%s)",
             rel,
             err.message,
+            hint,
         )
         write_workflow_load_failed_audit(
             audit_path,
@@ -626,8 +628,9 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
             if shutil.which(cmd) is None:
                 logger.warning(
                     "handler '%s' context_hook command '%s' not found "
-                    "(not in PATH or not executable)",
-                    handler_name, cmd,
+                    "(install the command or fix PATH)",
+                    handler_name,
+                    cmd,
                 )
         step_ids_so_far: set[str] = set()
         for i, step in enumerate(handler.steps):
