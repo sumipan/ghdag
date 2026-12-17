@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,7 @@ from ghdag.cleanup.orphan_detector import OrphanDetector
 from ghdag.cleanup.pruner import ExecJsonlPruner
 from ghdag.core.vocabulary import DONE_ORPHAN_ARCHIVED, QUEUE_FILE_RE
 from ghdag.io import redo_state
+from ghdag.io.done import load_succeeded_from_dir
 
 _TS14_RE = re.compile(r"^\d{14}$")
 _HEX8_RE = re.compile(r"^[0-9a-fA-F]{8}$")
@@ -35,6 +37,55 @@ def is_sweepable_extra(name: str) -> str | None:
     return None
 
 
+def _stopped_group_uuids(exec_lines: list[str], failed_uuids: set[str]) -> set[str]:
+    """Return UUIDs in connected components (via ``depends``) that include a non-success done marker."""
+    adjacency: dict[str, set[str]] = {}
+    for line in exec_lines:
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        uuid_raw = rec.get("uuid")
+        if not isinstance(uuid_raw, str) or not uuid_raw:
+            continue
+        uuid = uuid_raw.lower()
+        adjacency.setdefault(uuid, set())
+        depends = rec.get("depends")
+        if not isinstance(depends, list):
+            continue
+        for dep_raw in depends:
+            if not isinstance(dep_raw, str) or not dep_raw:
+                continue
+            dep = dep_raw.lower()
+            adjacency.setdefault(dep, set())
+            adjacency[uuid].add(dep)
+            adjacency[dep].add(uuid)
+
+    failed = {u.lower() for u in failed_uuids}
+    stopped: set[str] = set()
+    seen: set[str] = set()
+    for start in adjacency:
+        if start in seen:
+            continue
+        stack = [start]
+        component: list[str] = []
+        has_failed = False
+        while stack:
+            node = stack.pop()
+            if node in seen:
+                continue
+            seen.add(node)
+            component.append(node)
+            if node in failed:
+                has_failed = True
+            for neighbor in adjacency.get(node, ()):
+                if neighbor not in seen:
+                    stack.append(neighbor)
+        if has_failed:
+            stopped.update(component)
+    return stopped
+
+
 def cleanup_queue(
     queue_dir: Path,
     archive_dir: Path,
@@ -54,6 +105,8 @@ def cleanup_queue(
     Steps in the redo range of a check step without a done marker
     (``redo_state.protected_uuids``) are left alone by all three phases.
     Redo state files of check steps no longer in exec.jsonl are removed.
+    Stopped DAG groups (any non-success done marker in a ``depends`` component)
+    are kept until ``orphan_days`` in Phase 1 Case A.
     """
     if not queue_dir.is_dir():
         print(f"error: jobs/ does not exist: {queue_dir}", file=sys.stderr)
@@ -84,6 +137,9 @@ def cleanup_queue(
 
     exec_lines, all_exec_uuids = pruner.load()
     protected = redo_state.protected_uuids(exec_lines, done_uuids)
+    succeeded = {u.lower() for u in load_succeeded_from_dir(done_dir)}
+    failed_done = done_uuids - succeeded
+    stopped_group_uuids = _stopped_group_uuids(exec_lines, failed_done)
 
     archived_done = 0
     archived_orphan = 0
@@ -108,7 +164,8 @@ def cleanup_queue(
                 ref_path = entry.get("order") or entry.get("result") or entry.get("stderr")
                 assert ref_path is not None
                 mtime = file_timestamp(ref_path)
-                if mtime <= cutoff_ts:
+                done_cutoff_ts = orphan_ts if uuid in stopped_group_uuids else cutoff_ts
+                if mtime <= done_cutoff_ts:
                     # Case A: old → archive + prune
                     all_moved.extend(archiver.archive_files(entry, orphan=False))
                     deferred_done_deletes.add(uuid)
