@@ -5,15 +5,28 @@ from __future__ import annotations
 from ghdag.core.models.metrics import TokenUsage
 
 
+def _usage_int(usage: dict, key: str) -> int | None:
+    value = usage.get(key)
+    return value if isinstance(value, int) else None
+
+
+def _top_level_int(data: dict, key: str) -> int | None:
+    value = data.get(key)
+    return value if isinstance(value, int) else None
+
+
 def parse_token_usage_json(stdout_json: dict) -> TokenUsage:
     """Build TokenUsage from a claude --output-format json response."""
     usage = stdout_json.get("usage") or {}
-    input_tokens = usage.get("input_tokens") or 0
-    output_tokens = usage.get("output_tokens") or 0
-    total = input_tokens + output_tokens
+    input_tokens = _usage_int(usage, "input_tokens")
+    output_tokens = _usage_int(usage, "output_tokens")
+    total = (input_tokens or 0) + (output_tokens or 0)
     return TokenUsage(
         token_count=total if total > 0 else None,
         cost_usd=stdout_json.get("total_cost_usd"),
-        cache_read_tokens=stdout_json.get("cache_read_input_tokens"),
-        cache_creation_tokens=stdout_json.get("cache_creation_input_tokens"),
+        cache_read_tokens=usage.get("cache_read_input_tokens"),
+        cache_creation_tokens=usage.get("cache_creation_input_tokens"),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        num_turns=_top_level_int(stdout_json, "num_turns"),
     )

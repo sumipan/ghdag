@@ -45,6 +45,10 @@ class MetricsRecorder:
             "cost_usd": metrics.cost_usd,
             "cache_read_tokens": metrics.cache_read_tokens,
             "cache_creation_tokens": metrics.cache_creation_tokens,
+            "input_tokens": metrics.input_tokens,
+            "output_tokens": metrics.output_tokens,
+            "num_turns": metrics.num_turns,
+            "session_id": metrics.session_id,
         }
         if metrics.correlation_id is not None:
             record["correlation_id"] = metrics.correlation_id

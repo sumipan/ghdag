@@ -73,6 +73,37 @@ def test_record_omits_none_correlation_id(tmp_path):
     assert "correlation_id" not in data
 
 
+def test_record_writes_usage_breakdown(tmp_path):
+    """Refs #10305 AC4 — JSONL carries usage breakdown and nulls for absent fields."""
+    output = tmp_path / "metrics.jsonl"
+    recorder = MetricsRecorder(output)
+    recorder.record(
+        make_metrics(
+            uuid="u-full",
+            input_tokens=2,
+            output_tokens=3643,
+            num_turns=7,
+            session_id="sess-1",
+            cache_read_tokens=458116,
+            cache_creation_tokens=65129,
+        )
+    )
+    full = json.loads(output.read_text().splitlines()[0])
+    assert full["input_tokens"] == 2
+    assert full["output_tokens"] == 3643
+    assert full["num_turns"] == 7
+    assert full["session_id"] == "sess-1"
+    assert full["cache_read_tokens"] == 458116
+    assert full["cache_creation_tokens"] == 65129
+
+    recorder.record(make_metrics(uuid="u-empty"))
+    empty = json.loads(output.read_text().splitlines()[1])
+    assert empty["input_tokens"] is None
+    assert empty["output_tokens"] is None
+    assert empty["num_turns"] is None
+    assert empty["session_id"] is None
+
+
 def test_record_expands_additional_tags(tmp_path):
     """When additional_tags is set, expand key-value pairs onto the JSONL record."""
     output = tmp_path / "metrics.jsonl"
