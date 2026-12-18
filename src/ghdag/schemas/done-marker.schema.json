@@ -23,7 +23,8 @@
         "SKIPPED_MISSING_INPUT",
         "UNKNOWN_FAILURE",
         "ORPHAN_ARCHIVED",
-        "ORPHANED_ON_RESTART"
+        "ORPHANED_ON_RESTART",
+        "RESUME_FAILED"
       ],
       "description": "Known terminal token on the first line."
     },
@@ -31,6 +32,11 @@
       "type": "string",
       "pattern": "^PIPELINE_FAILED:",
       "description": "Pipeline failure with detail after the prefix."
+    },
+    {
+      "type": "string",
+      "pattern": "^RESUME_UNAVAILABLE:(missing_session|engine_mismatch|cwd_mismatch|unsupported_engine)$",
+      "description": "Resume could not be established; reason after the prefix."
     },
     {
       "type": "string",
@@ -63,6 +69,8 @@
     "0",
     "ENGINE_ERROR",
     "PIPELINE_FAILED: step impl",
+    "RESUME_FAILED",
+    "RESUME_UNAVAILABLE:missing_session",
     "42",
     {
       "status": "ok",
