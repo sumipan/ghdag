@@ -210,13 +210,13 @@ def main(argv: list[str] | None = None) -> None:
 
     metrics_path = Path(args.state_dir) / "metrics.jsonl"
     if not metrics_path.is_file():
-        exc = GhdagError(
+        err = GhdagError(
             f"metrics file not found: {metrics_path}",
             code="METRICS_NOT_FOUND",
             hint="run ghdag run (or ensure state_dir contains metrics.jsonl)",
         )
-        _print_error(exc, output_json=bool(args.output_json))
-        raise SystemExit(exc.exit_code) from None
+        _print_error(err, output_json=bool(args.output_json))
+        raise SystemExit(err.exit_code) from None
 
     try:
         since = _parse_optional_date(args.since, "--since")
