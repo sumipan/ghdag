@@ -117,9 +117,7 @@ def test_non_task_rows_skipped_and_missing_correlation_is_null(
     assert null_row["count"] == 1
 
 
-def test_group_by_day_uses_recorded_date(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_group_by_day_uses_recorded_date(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Refs #10311 AC5."""
     state_dir = tmp_path / "state"
     state_dir.mkdir()
