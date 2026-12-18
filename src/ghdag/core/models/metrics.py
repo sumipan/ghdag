@@ -40,6 +40,9 @@ class TokenUsage:
     cost_usd: float | None = None
     cache_read_tokens: int | None = None
     cache_creation_tokens: int | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    num_turns: int | None = None
 
 
 @dataclass(frozen=True)
@@ -68,3 +71,7 @@ class TaskMetrics:
     cache_creation_tokens: int | None = None
     additional_tags: dict[str, str] | None = None
     stderr_path: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    num_turns: int | None = None
+    session_id: str | None = None

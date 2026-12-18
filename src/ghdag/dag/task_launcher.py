@@ -19,7 +19,7 @@ from pathlib import Path
 from ghdag.config.env import set_pending_env_denied_count
 from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
-from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.core.stall_guard import (
     STALL_GUARD_INTERVAL_SEC,
     STALL_GUARD_STALL_SEC,
@@ -898,10 +898,7 @@ class TaskLauncher:
         *,
         effective_result_path: str | None,
         cwd: str | None,
-        token_count,
-        cost_usd,
-        cache_read_tokens,
-        cache_creation_tokens,
+        usage: TokenUsage | None,
     ) -> bool:
         if self._relaunch_running_task(
             uuid, exit_ctx.task, relaunch.engine, relaunch.command, cwd
@@ -918,10 +915,7 @@ class TaskLauncher:
             facts,
             relaunch.fallback,
             effective_result_path=effective_result_path,
-            token_count=token_count,
-            cost_usd=cost_usd,
-            cache_read_tokens=cache_read_tokens,
-            cache_creation_tokens=cache_creation_tokens,
+            usage=usage,
         )
         if nested is not None:
             return self._follow_repair_relaunch(
@@ -931,10 +925,7 @@ class TaskLauncher:
                 nested,
                 effective_result_path=effective_result_path,
                 cwd=cwd,
-                token_count=token_count,
-                cost_usd=cost_usd,
-                cache_read_tokens=cache_read_tokens,
-                cache_creation_tokens=cache_creation_tokens,
+                usage=usage,
             )
         return False
 
@@ -947,10 +938,7 @@ class TaskLauncher:
         *,
         effective_result_path: str | None,
         cwd: str | None,
-        token_count,
-        cost_usd,
-        cache_read_tokens,
-        cache_creation_tokens,
+        usage: TokenUsage | None,
     ) -> bool:
         relaunch = apply_completion(
             self._completion_services(),
@@ -959,10 +947,7 @@ class TaskLauncher:
             facts,
             decision,
             effective_result_path=effective_result_path,
-            token_count=token_count,
-            cost_usd=cost_usd,
-            cache_read_tokens=cache_read_tokens,
-            cache_creation_tokens=cache_creation_tokens,
+            usage=usage,
         )
         if relaunch is not None:
             return self._follow_repair_relaunch(
@@ -972,10 +957,7 @@ class TaskLauncher:
                 relaunch,
                 effective_result_path=effective_result_path,
                 cwd=cwd,
-                token_count=token_count,
-                cost_usd=cost_usd,
-                cache_read_tokens=cache_read_tokens,
-                cache_creation_tokens=cache_creation_tokens,
+                usage=usage,
             )
         return False
 
@@ -1028,12 +1010,7 @@ class TaskLauncher:
             task_timeout=self._config.task_timeout,
             can_redo=facts.rejected and self.redo.can_redo(uuid, exit_ctx.task),
         )
-        (
-            token_count,
-            cost_usd,
-            cache_read_tokens,
-            cache_creation_tokens,
-        ) = extract_completion_usage(exit_ctx)
+        usage = extract_completion_usage(exit_ctx)
 
         repair_relaunched = self._apply_completion_outcome(
             uuid,
@@ -1042,10 +1019,7 @@ class TaskLauncher:
             decision,
             effective_result_path=effective_result_path,
             cwd=cwd,
-            token_count=token_count,
-            cost_usd=cost_usd,
-            cache_read_tokens=cache_read_tokens,
-            cache_creation_tokens=cache_creation_tokens,
+            usage=usage,
         )
         return repair_relaunched
 
@@ -1075,22 +1049,27 @@ class TaskLauncher:
                     "Unexpected error handling completion for task [%s]: %s", uuid, exc
                 )
                 state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
-                token_count, cost_usd, cr, cc = extract_completion_usage(exit_ctx)
+                usage = extract_completion_usage(exit_ctx)
                 metrics = TaskMetrics(
                     uuid=uuid,
                     engine=engine,
                     model=model,
                     wall_time_sec=round(exit_ctx.finished_at - exit_ctx.started_at, 3),
-                    token_count=token_count,
+                    token_count=usage.token_count if usage else None,
                     status="failure",
                     started_at=exit_ctx.started_at,
                     finished_at=exit_ctx.finished_at,
                     correlation_id=task.idempotency_key,
                     failure_class=FailureClass.UNKNOWN_FAILURE,
                     request_id=_task_request_id(task),
-                    cost_usd=cost_usd,
-                    cache_read_tokens=cr,
-                    cache_creation_tokens=cc,
+                    cost_usd=usage.cost_usd if usage else None,
+                    cache_read_tokens=usage.cache_read_tokens if usage else None,
+                    cache_creation_tokens=(
+                        usage.cache_creation_tokens if usage else None
+                    ),
+                    input_tokens=usage.input_tokens if usage else None,
+                    output_tokens=usage.output_tokens if usage else None,
+                    num_turns=usage.num_turns if usage else None,
                 )
                 call_task_failure(
                     self._completion_services(),
