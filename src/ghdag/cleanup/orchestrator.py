@@ -37,8 +37,8 @@ def is_sweepable_extra(name: str) -> str | None:
     return None
 
 
-def _stopped_group_uuids(exec_lines: list[str], failed_uuids: set[str]) -> set[str]:
-    """Return UUIDs in connected components (via ``depends``) that include a non-success done marker."""
+def _stopped_group_uuids(exec_lines: list[str], open_uuids: set[str]) -> set[str]:
+    """Return UUIDs in ``depends`` components that include an open step (failed done or no done marker)."""
     adjacency: dict[str, set[str]] = {}
     for line in exec_lines:
         try:
@@ -61,7 +61,7 @@ def _stopped_group_uuids(exec_lines: list[str], failed_uuids: set[str]) -> set[s
             adjacency[uuid].add(dep)
             adjacency[dep].add(uuid)
 
-    failed = {u.lower() for u in failed_uuids}
+    open_set = {u.lower() for u in open_uuids}
     stopped: set[str] = set()
     seen: set[str] = set()
     for start in adjacency:
@@ -69,19 +69,19 @@ def _stopped_group_uuids(exec_lines: list[str], failed_uuids: set[str]) -> set[s
             continue
         stack = [start]
         component: list[str] = []
-        has_failed = False
+        has_open = False
         while stack:
             node = stack.pop()
             if node in seen:
                 continue
             seen.add(node)
             component.append(node)
-            if node in failed:
-                has_failed = True
+            if node in open_set:
+                has_open = True
             for neighbor in adjacency.get(node, ()):
                 if neighbor not in seen:
                     stack.append(neighbor)
-        if has_failed:
+        if has_open:
             stopped.update(component)
     return stopped
 
@@ -105,8 +105,8 @@ def cleanup_queue(
     Steps in the redo range of a check step without a done marker
     (``redo_state.protected_uuids``) are left alone by all three phases.
     Redo state files of check steps no longer in exec.jsonl are removed.
-    Stopped DAG groups (any non-success done marker in a ``depends`` component)
-    are kept until ``orphan_days`` in Phase 1 Case A.
+    Stopped DAG groups (any failed done marker or exec row without a done marker
+    in a ``depends`` component) are kept until ``orphan_days`` in Phase 1 Case A.
     """
     if not queue_dir.is_dir():
         print(f"error: jobs/ does not exist: {queue_dir}", file=sys.stderr)
@@ -139,7 +139,8 @@ def cleanup_queue(
     protected = redo_state.protected_uuids(exec_lines, done_uuids)
     succeeded = {u.lower() for u in load_succeeded_from_dir(done_dir)}
     failed_done = done_uuids - succeeded
-    stopped_group_uuids = _stopped_group_uuids(exec_lines, failed_done)
+    unfinished = all_exec_uuids - done_uuids
+    stopped_group_uuids = _stopped_group_uuids(exec_lines, failed_done | unfinished)
 
     archived_done = 0
     archived_orphan = 0

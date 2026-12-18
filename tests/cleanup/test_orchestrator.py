@@ -24,6 +24,7 @@ from ghdag.core.vocabulary import DONE_DEP_FAILED
 
 UUID_M1 = "11111111-1111-1111-1111-111111111111"
 UUID_RELEASE = "22222222-2222-2222-2222-222222222222"
+UUID_P1 = "33333333-3333-3333-3333-333333333333"
 
 
 def _failed_dag_exec_records(m1_uuid: str = UUID_M1, release_uuid: str = UUID_RELEASE) -> list[dict]:
@@ -59,6 +60,32 @@ def _write_failed_group_jobs(
     (done_dir / release_uuid).write_text(DONE_DEP_FAILED, encoding="utf-8")
     _write_exec_records(exec_jsonl, _failed_dag_exec_records(m1_uuid, release_uuid))
     return order_m1, result_m1, order_rel, result_rel
+
+
+def _write_unfinished_group_jobs(
+    queue_dir,
+    done_dir,
+    exec_jsonl,
+    *,
+    days_ago: float,
+    m1_uuid: str = UUID_M1,
+    p1_uuid: str = UUID_P1,
+):
+    """M1 succeeded (done marker) + P1 depends on M1 with order only (no done marker)."""
+    order_m1, result_m1 = _make_queue_files(queue_dir, m1_uuid)
+    order_p1, _ = _make_queue_files(queue_dir, p1_uuid, make_result=False)
+    for path in (order_m1, result_m1, order_p1):
+        assert path is not None
+        _set_mtime(path, days_ago=days_ago)
+    _make_done_flag(done_dir, m1_uuid)
+    _write_exec_records(
+        exec_jsonl,
+        [
+            {"uuid": m1_uuid, "annotations": {"node_group": "issue-10289"}},
+            {"uuid": p1_uuid, "depends": [m1_uuid]},
+        ],
+    )
+    return order_m1, result_m1, order_p1
 
 
 class TestStoppedGroupKept:
@@ -129,6 +156,57 @@ class TestStoppedGroupKept:
 
         assert UUID_M1 not in exec_jsonl.read_text()
         assert UUID_RELEASE not in exec_jsonl.read_text()
+
+    def test_unfinished_group_success_row_kept_at_2_days(self, tmp_path):
+        """#10289 AC1: success row in a group with unfinished step survives cutoff_days cleanup."""
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        order_m1, result_m1, order_p1 = _write_unfinished_group_jobs(
+            queue_dir, done_dir, exec_jsonl, days_ago=2
+        )
+
+        res = cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+        )
+
+        uuids = _exec_uuids(exec_jsonl)
+        assert UUID_M1 in uuids
+        assert UUID_P1 in uuids
+        assert order_m1.exists()
+        assert result_m1.exists()
+        assert order_p1.exists()
+        assert (done_dir / UUID_M1).exists()
+        assert res.archived_done == 0
+
+    @pytest.mark.parametrize("auto_repair", [False, True])
+    def test_unfinished_group_cleaned_at_8_days(self, tmp_path, auto_repair):
+        """#10289 AC3: unfinished group past orphan_days — Case A for M1, Case D for P1."""
+        queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
+        _write_unfinished_group_jobs(queue_dir, done_dir, exec_jsonl, days_ago=8)
+
+        res = cleanup_queue(
+            queue_dir=queue_dir,
+            archive_dir=archive_dir,
+            done_dir=done_dir,
+            exec_jsonl=exec_jsonl,
+            cutoff_days=1,
+            orphan_days=7,
+            auto_repair=auto_repair,
+        )
+
+        uuids = _exec_uuids(exec_jsonl)
+        if auto_repair:
+            assert UUID_M1 not in uuids
+            assert UUID_P1 not in uuids
+            assert res.archived_orphan == 1
+        else:
+            assert UUID_M1 not in uuids
+            assert UUID_P1 in uuids
+            assert res.detected_orphan == 1
 
     def test_unlinked_success_row_cleaned_beside_failed_group(self, tmp_path):
         queue_dir, archive_dir, done_dir, exec_jsonl = _setup_dirs(tmp_path)
