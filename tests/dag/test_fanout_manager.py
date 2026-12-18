@@ -282,3 +282,27 @@ class TestFanOutManagerUnit:
             record = json.loads(line)
             assert record["annotations"]["node_label"] == "impl"
             assert record["annotations"]["node_group"] == "issue-g"
+
+
+def test_metrics_dict_round_trip_keeps_usage_breakdown() -> None:
+    """Refs #10305 AC5 — fanout parent metrics preserve usage breakdown fields."""
+    from ghdag.dag.fanout_manager import FanOutManager
+
+    original = TaskMetrics(
+        uuid="parent",
+        engine="claude",
+        model=None,
+        wall_time_sec=1.0,
+        token_count=3645,
+        status="success",
+        started_at=1_700_000_000.0,
+        finished_at=1_700_000_001.0,
+        input_tokens=2,
+        output_tokens=3643,
+        num_turns=7,
+        session_id="sess-1",
+    )
+    restored = FanOutManager._metrics_from_dict(
+        FanOutManager._metrics_to_dict(original)
+    )
+    assert restored == original

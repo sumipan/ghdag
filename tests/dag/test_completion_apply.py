@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from ghdag_dag_conftest_helpers import MemoryHooks
 
-from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_EMPTY_RESULT,
@@ -41,6 +41,7 @@ from ghdag.dag.completion_apply import (
     CompletionApplyServices,
     apply_completion,
     call_task_failure,
+    extract_completion_usage,
 )
 from ghdag.dag.completion_facts import ExitContext
 from ghdag.dag.engine_quarantine import EngineQuarantine
@@ -125,6 +126,95 @@ def _make_services(
     )
 
 
+def _claude_result_stdout_line(**extra: object) -> bytes:
+    payload = {
+        "type": "result",
+        "session_id": "sess-1",
+        "num_turns": 7,
+        "usage": {
+            "cache_read_input_tokens": 458116,
+            "cache_creation_input_tokens": 65129,
+            "input_tokens": 2,
+            "output_tokens": 3643,
+        },
+    }
+    payload.update(extra)
+    return (json.dumps(payload) + "\n").encode("utf-8")
+
+
+def test_apply_completion_records_claude_usage_breakdown(tmp_path: Path) -> None:
+    """Refs #10305 AC2 — success TaskMetrics carries claude usage and session."""
+    captured: list[TaskMetrics] = []
+    hooks = MagicMock(spec=DagHooks)
+    hooks.on_task_success.side_effect = (
+        lambda _uuid, _task, metrics: captured.append(metrics)
+    )
+    services = _make_services(tmp_path, hooks=hooks)
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("ok\n", encoding="utf-8")
+    task = Task(uuid="u-usage", command="claude -p x", engine="claude", result_path=str(result))
+    exit_ctx = replace(
+        _exit_ctx(tmp_path, task, engine="claude"),
+        stdout_data=_claude_result_stdout_line(),
+    )
+    decision = CompletionDecision(
+        done=0,
+        metrics_status="success",
+        hook=HookDecision(kind=HookKind.SUCCESS),
+    )
+    apply_completion(
+        services,
+        "u-usage",
+        exit_ctx,
+        _base_facts(engine="claude"),
+        decision,
+        effective_result_path=str(result),
+        usage=extract_completion_usage(exit_ctx),
+    )
+    assert len(captured) == 1
+    metrics = captured[0]
+    assert metrics.cache_read_tokens == 458116
+    assert metrics.cache_creation_tokens == 65129
+    assert metrics.input_tokens == 2
+    assert metrics.output_tokens == 3643
+    assert metrics.num_turns == 7
+    assert metrics.session_id == "sess-1"
+
+
+def test_apply_completion_without_usage_leaves_new_fields_empty(tmp_path: Path) -> None:
+    """Refs #10305 AC3 — non-LLM tasks record empty usage breakdown."""
+    captured: list[TaskMetrics] = []
+    hooks = MagicMock(spec=DagHooks)
+    hooks.on_task_success.side_effect = (
+        lambda _uuid, _task, metrics: captured.append(metrics)
+    )
+    services = _make_services(tmp_path, hooks=hooks)
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("ok\n", encoding="utf-8")
+    task = Task(uuid="u-shell", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task, engine=None)
+    decision = CompletionDecision(
+        done=0,
+        metrics_status="success",
+        hook=HookDecision(kind=HookKind.SUCCESS),
+    )
+    apply_completion(
+        services,
+        "u-shell",
+        exit_ctx,
+        _base_facts(engine=None),
+        decision,
+        effective_result_path=str(result),
+        usage=extract_completion_usage(exit_ctx),
+    )
+    assert hooks.on_task_success.called
+    metrics = captured[0]
+    assert metrics.input_tokens is None
+    assert metrics.output_tokens is None
+    assert metrics.num_turns is None
+    assert metrics.session_id is None
+
+
 def test_apply_completion_success_preserves_effect_order(tmp_path: Path) -> None:
     """Refs #8985 AC1 — success hook, circuit reset, then promotion."""
     order: list[str] = []
@@ -161,10 +251,7 @@ def test_apply_completion_success_preserves_effect_order(tmp_path: Path) -> None
             _base_facts(),
             decision,
             effective_result_path=str(result),
-            token_count=None,
-            cost_usd=None,
-            cache_read_tokens=None,
-            cache_creation_tokens=None,
+            usage=None,
         )
 
     assert (tmp_path / "jobs" / "done" / "u1").read_text(encoding="utf-8") == "0"
@@ -273,10 +360,7 @@ def test_apply_completion_failure_matrix(
         facts,
         decision,
         effective_result_path=str(result),
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
 
     assert (tmp_path / "jobs" / "done" / "u-fail").read_text(encoding="utf-8") == str(
@@ -321,10 +405,7 @@ def test_apply_completion_wait_slot_keeps_quota_status_and_records_waiting(
         facts,
         decision,
         effective_result_path=str(result),
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
     assert not (tmp_path / "jobs" / "done" / "ws").exists()
     assert not result.exists()
@@ -364,10 +445,7 @@ def test_waiting_reply_reason_is_written_to_audit(tmp_path: Path) -> None:
             task_timeout=60.0,
         ),
         effective_result_path=None,
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
     exit_wq = _exit_ctx(tmp_path, Task(uuid="wq", command="true"))
     apply_completion(
@@ -387,10 +465,7 @@ def test_waiting_reply_reason_is_written_to_audit(tmp_path: Path) -> None:
             task_timeout=60.0,
         ),
         effective_result_path=None,
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
     records = [
         json.loads(line)
@@ -427,10 +502,7 @@ def test_apply_completion_wait_quota_records_pause_without_done(tmp_path: Path) 
         facts,
         decision,
         effective_result_path=str(result),
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
 
     assert not (tmp_path / "jobs" / "done" / "wq").exists()
@@ -476,10 +548,7 @@ def test_apply_completion_wait_quota_respects_prior_manual_override(
         facts,
         decision,
         effective_result_path=None,
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
     assert services.quota_gate.snapshot(now=manual_at).engines["claude"].status == "available"
 
@@ -514,10 +583,7 @@ def test_apply_completion_fanout_failure_returns_repair_relaunch(tmp_path: Path)
         facts,
         decision,
         effective_result_path=str(result),
-        token_count=10,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=TokenUsage(token_count=10),
     )
 
     assert relaunch is not None
@@ -624,10 +690,7 @@ def test_redo_second_attempt_records_task_retry_attempt_two(tmp_path: Path) -> N
         facts,
         decision,
         effective_result_path=None,
-        token_count=None,
-        cost_usd=None,
-        cache_read_tokens=None,
-        cache_creation_tokens=None,
+        usage=None,
     )
 
     audit = Path(services.config.audit_path).read_text(encoding="utf-8").splitlines()
