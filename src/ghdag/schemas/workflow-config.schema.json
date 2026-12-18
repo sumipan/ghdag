@@ -156,6 +156,15 @@
           "type": "string",
           "description": "Parent step id whose LLM session is continued."
         },
+        "resume_from_task": {
+          "type": "string",
+          "minLength": 1,
+          "description": "UUID of a completed task from another dispatch whose session is continued."
+        },
+        "resume_required": {
+          "type": "boolean",
+          "description": "When true, do not launch on a fresh session if resume cannot be resolved."
+        },
         "permission": {
           "type": "string",
           "enum": [
@@ -209,7 +218,31 @@
           },
           "description": "Marks this step as a check step: a rejected reply runs the steps from 'from' up to this step again."
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["resume_from", "resume_from_task"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resume_required": {
+                "const": true,
+                "description": "resume_required is set to true."
+              }
+            },
+            "required": ["resume_required"]
+          },
+          "then": {
+            "anyOf": [
+              { "required": ["resume_from"] },
+              { "required": ["resume_from_task"] }
+            ]
+          }
+        }
+      ]
     },
     "nonterminal_closed": {
       "type": "object",

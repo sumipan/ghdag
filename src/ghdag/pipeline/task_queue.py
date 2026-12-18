@@ -369,10 +369,16 @@ class TaskQueue:
             for key, value in resolved_annotations.items():
                 if value is not None:
                     record.setdefault("annotations", {})[key] = value
-            if step.resume_from:
+            if step.resume_from_task:
+                record.setdefault("annotations", {})["resume_from_uuid"] = (
+                    step.resume_from_task
+                )
+            elif step.resume_from:
                 record.setdefault("annotations", {})["resume_from_uuid"] = step_uuid_map[
                     step.resume_from
                 ]
+            if step.resume_required:
+                record.setdefault("annotations", {})["resume_required"] = "true"
             if step.env_passthrough:
                 record.setdefault("annotations", {})["env_passthrough"] = step.env_passthrough
             if step.exclusive:

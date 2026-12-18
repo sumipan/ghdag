@@ -575,6 +575,39 @@ def _validate(data: dict, filename: str) -> None:
                     code="STEP_RESUME_FROM_INVALID",
                 )
 
+        for i, step in enumerate(steps):
+            if not isinstance(step, dict):
+                continue
+            resume_from = step.get("resume_from")
+            resume_from_task = step.get("resume_from_task")
+            resume_required = step.get("resume_required", False)
+            if not isinstance(resume_required, bool):
+                raise ValidationError(
+                    f"handler '{handler_name}' step[{i}].resume_required must be a boolean: "
+                    f"{filename}",
+                    code="STEP_RESUME_FROM_INVALID",
+                )
+            if resume_from is not None and resume_from_task is not None:
+                raise ValidationError(
+                    f"handler '{handler_name}' step[{i}] cannot set both resume_from and "
+                    f"resume_from_task: {filename}",
+                    code="STEP_RESUME_FROM_INVALID",
+                )
+            if resume_required and resume_from is None and resume_from_task is None:
+                raise ValidationError(
+                    f"handler '{handler_name}' step[{i}].resume_required requires "
+                    f"resume_from or resume_from_task: {filename}",
+                    code="STEP_RESUME_FROM_INVALID",
+                )
+            if resume_from_task is None:
+                continue
+            if not isinstance(resume_from_task, str) or not resume_from_task.strip():
+                raise ValidationError(
+                    f"handler '{handler_name}' step[{i}].resume_from_task must be a "
+                    f"non-empty string: {filename}",
+                    code="STEP_RESUME_FROM_INVALID",
+                )
+
     handler_names = set(data["handlers"].keys())
     for i, t in enumerate(data["triggers"]):
         if t["handler"] not in handler_names:
@@ -735,6 +768,8 @@ def _parse(
                     route=route,
                     depends=s.get("depends", []),
                     resume_from=s.get("resume_from"),
+                    resume_from_task=s.get("resume_from_task"),
+                    resume_required=bool(s.get("resume_required", False)),
                     permission=s.get("permission"),
                     skill_name=s.get("skill_name"),
                     render=s.get("render", "frozen"),

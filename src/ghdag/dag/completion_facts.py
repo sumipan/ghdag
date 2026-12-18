@@ -138,11 +138,16 @@ def observe_exit(
         exit_ctx.stdout_data, exit_ctx.stderr_bytes
     )
     if session_id and isinstance(exit_ctx.engine, str):
+        resumed = (
+            "resumed_session_id" in exit_ctx.task.annotations
+            and exit_ctx.task.annotations.get("_resume_fallback_launched") != "true"
+        )
         session_store.record(
             uuid,
             exit_ctx.engine,
             session_id,
             cwd=_effective_cwd(cwd),
+            resumed=resumed,
         )
 
 
@@ -303,6 +308,8 @@ def read_completion_facts(
             failure_output = full_question
             failure_class_reason = last_nonempty_line(full_question) or None
 
+    resume_failed = exit_ctx.task.annotations.get("_resume_runtime_failed") == "true"
+
     facts = CompletionFacts(
         returncode=exit_ctx.returncode,
         cancelled=exit_ctx.was_cancelled,
@@ -321,5 +328,6 @@ def read_completion_facts(
         reply_block_error=reply_block_error,
         result_empty=result_empty,
         fanout=fanout,
+        resume_failed=resume_failed,
     )
     return facts, effective_result_path

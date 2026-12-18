@@ -18,6 +18,7 @@ class SessionRecord:
     session_id: str
     created_at: datetime
     cwd: str | None = None
+    resumed: bool = False
 
 
 class SessionStore:
@@ -32,11 +33,14 @@ class SessionStore:
         engine: str,
         session_id: str,
         cwd: str | None = None,
+        *,
+        resumed: bool = False,
     ) -> None:
         payload: dict[str, object] = {
             "engine": engine,
             "session_id": session_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
+            "resumed": resumed,
         }
         if cwd is not None:
             payload["cwd"] = os.path.realpath(cwd)
@@ -72,12 +76,15 @@ class SessionStore:
 
         raw_cwd = data.get("cwd")
         record_cwd = raw_cwd if isinstance(raw_cwd, str) else None
+        raw_resumed = data.get("resumed")
+        resumed = raw_resumed if isinstance(raw_resumed, bool) else False
 
         return SessionRecord(
             engine=engine,
             session_id=session_id,
             created_at=created_at,
             cwd=record_cwd,
+            resumed=resumed,
         )
 
     def invalidate(self, key: str) -> bool:

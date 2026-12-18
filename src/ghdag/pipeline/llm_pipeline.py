@@ -128,6 +128,26 @@ def validate_depends(steps: "list[StepConfig]") -> None:
                 code="STEP_RESUME_FROM_INVALID",
             )
 
+    for step in steps:
+        if step.resume_from is not None and step.resume_from_task is not None:
+            raise DependencyError(
+                "resume_from and resume_from_task are mutually exclusive",
+                code="STEP_RESUME_FROM_INVALID",
+            )
+        if step.resume_required and step.resume_from is None and step.resume_from_task is None:
+            raise DependencyError(
+                "resume_required requires resume_from or resume_from_task",
+                code="STEP_RESUME_FROM_INVALID",
+            )
+        resume_from_task = step.resume_from_task
+        if resume_from_task is None:
+            continue
+        if not isinstance(resume_from_task, str) or not resume_from_task.strip():
+            raise DependencyError(
+                f"resume_from_task must be a non-empty task UUID string: {resume_from_task!r}",
+                code="STEP_RESUME_FROM_INVALID",
+            )
+
     _validate_redo_ranges(steps)
 
 

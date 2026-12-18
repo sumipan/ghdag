@@ -34,6 +34,16 @@ _PRELAUNCH_PROBE_TTL_SEC = 300
 _PRELAUNCH_PROBE_TIMEOUT_SEC = 30
 
 Outcome = Literal["pass", "wait", "fail"]
+ResumeStatus = Literal["not_requested", "resumed", "unavailable"]
+ResumeUnavailableReason = Literal[
+    "missing_session", "engine_mismatch", "cwd_mismatch", "unsupported_engine"
+]
+
+
+@dataclass(frozen=True)
+class ResumeResolution:
+    status: ResumeStatus
+    reason: ResumeUnavailableReason | None = None
 
 
 @dataclass(frozen=True)
@@ -762,13 +772,18 @@ def apply_resume(
     *,
     session_store: SessionStore,
     effective_cwd: str | None,
-) -> None:
+) -> ResumeResolution:
     resume_from_uuid = task.annotations.get("resume_from_uuid")
     if not resume_from_uuid:
-        return
+        return ResumeResolution("not_requested")
     resolved = session_store.lookup(resume_from_uuid)
     if not resolved:
-        return
+        logger.warning(
+            "Task [%s] resume unavailable: no session for %s",
+            uuid,
+            resume_from_uuid,
+        )
+        return ResumeResolution("unavailable", "missing_session")
     parent_engine = resolved.engine
     session_id = resolved.session_id
     engine = task.engine or parent_engine
@@ -779,7 +794,7 @@ def apply_resume(
             parent_engine,
             task.engine,
         )
-        return
+        return ResumeResolution("unavailable", "engine_mismatch")
 
     spec = ENGINE_SPECS.get(engine) if engine else None
     cwd_path = _effective_cwd(effective_cwd)
@@ -794,16 +809,17 @@ def apply_resume(
             resolved.cwd,
             cwd_path,
         )
-        return
+        return ResumeResolution("unavailable", "cwd_mismatch")
 
     if not engine:
-        return
+        return ResumeResolution("unavailable", "unsupported_engine")
     spec = ENGINE_SPECS.get(engine)
     if spec is None:
-        return
+        return ResumeResolution("unavailable", "unsupported_engine")
     command = inject_resume(spec, task.command, session_id)
     if command == task.command:
-        return
+        return ResumeResolution("unavailable", "unsupported_engine")
     task.annotations["_command_without_resume"] = task.command
     task.annotations["resumed_session_id"] = session_id
     task.command = command
+    return ResumeResolution("resumed")
