@@ -17,6 +17,7 @@ from ghdag.core.vocabulary import (
     DONE_INTERACTIVE_PROMPT,
     DONE_PIPELINE_FAILED_PREFIX,
     DONE_REJECTED_FINAL,
+    DONE_RESUME_FAILED,
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -125,6 +126,7 @@ class CompletionFacts:
     reply_block_error: ContractErrorFact | None = None
     result_empty: bool = False
     fanout: FanoutFact | None = None
+    resume_failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -445,5 +447,18 @@ def decide_completion(
                 circuit=CircuitAction.NONE,
             )
         return _success_decision(facts.fanout)
+
+    if facts.resume_failed:
+        return CompletionDecision(
+            done=DONE_RESUME_FAILED,
+            metrics_status="failure",
+            failure_class=FailureClass.PROCESS_ERROR,
+            hook=HookDecision(
+                kind=HookKind.FAILURE,
+                returncode=facts.returncode,
+                message=DONE_RESUME_FAILED,
+            ),
+            circuit=CircuitAction.RECORD_FAILURE,
+        )
 
     return _nonzero_decision(facts, max_retry)

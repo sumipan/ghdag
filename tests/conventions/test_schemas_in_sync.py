@@ -47,7 +47,11 @@ _ISSUE_STEP_STATUSES = frozenset(
 def _done_marker_enum_values() -> set[str]:
     values: set[str] = set()
     for name, value in vars(vocab).items():
-        if not name.startswith("DONE_") or name == "DONE_PIPELINE_FAILED_PREFIX":
+        if (
+            not name.startswith("DONE_")
+            or name == "DONE_PIPELINE_FAILED_PREFIX"
+            or name == "DONE_RESUME_UNAVAILABLE_PREFIX"
+        ):
             continue
         if isinstance(value, str):
             values.add(value)

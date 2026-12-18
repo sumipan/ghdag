@@ -21,6 +21,7 @@ from ghdag.core.vocabulary import (
     DONE_INTERACTIVE_PROMPT,
     DONE_PIPELINE_FAILED_PREFIX,
     DONE_REJECTED_FINAL,
+    DONE_RESUME_FAILED,
     DONE_TIMEOUT,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -41,7 +42,6 @@ from ghdag.dag.completion import (
     WaitSlotFact,
     decide_completion,
 )
-from ghdag.dag.task_launcher import TaskLauncher
 
 _ALLOWED_IMPORT_ROOTS = frozenset(
     {
@@ -411,6 +411,25 @@ def test_completion_module_imports() -> None:
             assert _module_import_allowed(node.module)
 
 
+def test_resume_failure_marker_is_specific() -> None:
+    """Refs #10306 AC7 — resume session loss maps to RESUME_FAILED, not generic exit."""
+    decision = decide_completion(
+        _base_facts(returncode=1, resume_failed=True),
+        max_retry=2,
+        task_timeout=60.0,
+    )
+    assert decision.done == DONE_RESUME_FAILED
+
+    normal = decide_completion(
+        _base_facts(returncode=7),
+        max_retry=2,
+        task_timeout=60.0,
+    )
+    assert normal.done == 7
+
+
 def test_check_completions_is_short() -> None:
+    from ghdag.dag.task_launcher import TaskLauncher
+
     source = inspect.getsource(TaskLauncher.check_completions)
     assert len(source.splitlines()) <= 100

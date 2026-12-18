@@ -31,6 +31,8 @@ STEP_KEYS = frozenset(
         "route",
         "depends",
         "resume_from",
+        "resume_from_task",
+        "resume_required",
         "permission",
         "skill_name",
         "render",
@@ -61,6 +63,8 @@ class StepConfig:
     route: list[tuple[str, str | None]] | None = None  # engine/model candidates (YAML route:)
     depends: list[str] = field(default_factory=list)  # list of dependency step IDs
     resume_from: str | None = None  # ID of the parent step whose session is continued
+    resume_from_task: str | None = None  # UUID of a completed task from another dispatch
+    resume_required: bool = False  # fail closed when resume cannot be resolved
     permission: str | Permission | None = None  # preset name, or a Permission value built by the host (Python API only)
     skill_name: str | None = None  # skill name invoked by this step
     render: str = "frozen"  # "frozen" (expanded at enqueue) | "live" (re-expanded at run time via trampoline)

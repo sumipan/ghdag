@@ -26,6 +26,7 @@ from ghdag.core.stall_guard import (
     StallTracker,
 )
 from ghdag.core.vocabulary import (
+    DONE_RESUME_UNAVAILABLE_PREFIX,
     DONE_UNKNOWN_FAILURE,
 )
 from ghdag.io.audit import append_audit_record, now_ts
@@ -610,12 +611,23 @@ class TaskLauncher:
         logger.info("Launching [%s]: %s", uuid, task.command)
 
         command_before_resume = task.command
-        apply_resume(
+        resume_resolution = apply_resume(
             uuid,
             task,
             session_store=self._session_store,
             effective_cwd=cwd,
         )
+        if (
+            task.annotations.get("resume_required") == "true"
+            and resume_resolution.status == "unavailable"
+        ):
+            self._quota_gate.finish_run(task_uuid=uuid)
+            reason = resume_resolution.reason or "missing_session"
+            done_code = f"{DONE_RESUME_UNAVAILABLE_PREFIX}{reason}"
+            state_mark_done(self._config.exec_done_dir, uuid, done_code)
+            self._report_gate_failure(uuid, task, done_code)
+            self._restore_task_after_resume(task, command_before_resume)
+            return False
 
         interrupted_reruns = self._pending_reruns.pop(uuid, None)
         previous_attempt = "interrupted" if interrupted_reruns is not None else None
@@ -851,7 +863,9 @@ class TaskLauncher:
                 and self._is_resume_fallback_target(task, stderr_text)
             ):
                 original_command = task.annotations.get("_command_without_resume")
-                if original_command:
+                if task.annotations.get("resume_required") == "true":
+                    task.annotations["_resume_runtime_failed"] = "true"
+                elif original_command:
                     logger.info(
                         "Retrying [%s] without --resume due to session-related failure",
                         uuid,
