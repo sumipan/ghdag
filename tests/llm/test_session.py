@@ -83,6 +83,28 @@ def test_record_cwd_roundtrip(tmp_path) -> None:
     assert resolved.cwd == os.path.realpath(target)
 
 
+def test_lookup_keeps_23_hour_old_record_without_max_age(tmp_path) -> None:
+    """Refs #10306 AC8 — stale records remain visible without max_age."""
+    store_dir = tmp_path / ".sessions"
+    store_dir.mkdir(parents=True, exist_ok=True)
+    old_created = datetime.now(timezone.utc) - timedelta(hours=23)
+    old_path = store_dir / "old.json"
+    old_path.write_text(
+        json.dumps(
+            {
+                "engine": "claude",
+                "session_id": "sess-old",
+                "created_at": old_created.isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    store = SessionStore(store_dir)
+    resolved = store.lookup("old")
+    assert resolved is not None
+    assert resolved.session_id == "sess-old"
+
+
 def test_legacy_record_without_cwd(tmp_path) -> None:
     """Refs sumipan/ghdag#8339 AC6."""
     store = SessionStore(tmp_path / ".sessions")

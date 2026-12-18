@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -113,6 +114,80 @@ handlers:
     )
     with pytest.raises(ValidationError, match="resume_from"):
         load_workflows(tmp_path)
+
+
+def test_external_resume_fields_load(tmp_path):
+    """Refs #10306 AC1 — YAML loads resume_from_task and resume_required."""
+    wf_dir = tmp_path / "w"
+    wf_dir.mkdir()
+    (wf_dir / "a.md").write_text("a", encoding="utf-8")
+    parent_uuid = "11111111-1111-1111-1111-111111111111"
+    (wf_dir / "workflow.yml").write_text(
+        f"""
+name: test
+triggers:
+  - label: "pipeline:x"
+    handler: h
+handlers:
+  h:
+    steps:
+      - id: a
+        template: a
+        model: claude-sonnet-4-6
+        resume_from_task: {parent_uuid}
+        resume_required: true
+""",
+        encoding="utf-8",
+    )
+    configs = load_workflows(tmp_path)
+    step = configs[0].handlers["h"].steps[0]
+    assert step.resume_from_task == parent_uuid
+    assert step.resume_required is True
+
+
+def test_resume_sources_are_mutually_exclusive(tmp_path):
+    """Refs #10306 AC3 — resume_from and resume_from_task cannot both be set."""
+    wf_dir = tmp_path / "w"
+    wf_dir.mkdir()
+    (wf_dir / "a.md").write_text("a", encoding="utf-8")
+    (wf_dir / "b.md").write_text("b", encoding="utf-8")
+    (wf_dir / "workflow.yml").write_text(
+        """
+name: test
+triggers:
+  - label: "pipeline:x"
+    handler: h
+handlers:
+  h:
+    steps:
+      - id: a
+        template: a
+        model: claude-sonnet-4-6
+      - id: b
+        template: b
+        model: claude-sonnet-4-6
+        depends: [a]
+        resume_from: a
+        resume_from_task: 22222222-2222-2222-2222-222222222222
+""",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValidationError, match="resume_from") as exc_info:
+        load_workflows(tmp_path)
+    assert exc_info.value.code == "STEP_RESUME_FROM_INVALID"
+
+
+def test_existing_same_dispatch_resume_still_works():
+    """Refs #10306 AC9 — same-dispatch resume_from still resolves to step uuid."""
+    api = _make_api()
+    steps = [
+        StepConfig(id="a", template="t", model="m"),
+        StepConfig(id="b", template="t", model="m", depends=["a"], resume_from="a"),
+    ]
+    lines = api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+    records = [json.loads(line) for line in lines]
+    parent_uuid = records[0]["uuid"]
+    assert records[1]["annotations"]["resume_from_uuid"] == parent_uuid
 
 
 def test_render_exec_command_degrades_without_resume_for_unsupported_engines():

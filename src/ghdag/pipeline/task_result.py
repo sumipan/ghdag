@@ -11,6 +11,7 @@ named the way :class:`TaskQueue` names them are found.
 from __future__ import annotations
 
 import fnmatch
+import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,6 +39,7 @@ class TaskResult:
     reply: ReplyBlock | None
     output_tail: str
     stderr_path: str | None
+    resumed: bool = False
 
 
 def wait_result(
@@ -89,6 +91,7 @@ def _assemble_task_result(
     final_body = _resolve_final_body(store, uuid, outcome, body)
     stderr_path = _newest_stderr_log_path(exec_done_dir, uuid)
     output_tail = _output_tail(outcome, body, stderr_path)
+    resumed = _task_resumed(jobs_dir, uuid) if outcome == "success" else False
     if outcome == "success":
         return TaskResult(
             outcome=outcome,
@@ -98,6 +101,7 @@ def _assemble_task_result(
             reply=reply,
             output_tail="",
             stderr_path=None,
+            resumed=resumed,
         )
     return TaskResult(
         outcome=outcome,
@@ -107,7 +111,22 @@ def _assemble_task_result(
         reply=reply,
         output_tail=output_tail,
         stderr_path=str(stderr_path) if stderr_path is not None else None,
+        resumed=resumed,
     )
+
+
+def _task_resumed(jobs_dir: Path, uuid: str) -> bool:
+    path = jobs_dir / ".sessions" / f"{uuid}.json"
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(data, dict):
+        return False
+    raw = data.get("resumed")
+    return raw if isinstance(raw, bool) else False
 
 
 def _read_result_text(jobs_dir: Path, exec_done_dir: Path, uuid: str) -> str:

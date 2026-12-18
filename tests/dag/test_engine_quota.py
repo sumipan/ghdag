@@ -319,3 +319,44 @@ def test_runtime_quota_error_pauses_engine_without_task_ledger(tmp_path: Path) -
     assert snapshot.engines["claude"].status == "paused"
 
 
+def test_required_resume_runtime_failure_does_not_fallback(
+    tmp_path: Path, fake_clock
+) -> None:
+    """Refs #10306 AC7 — required resume must not fresh-fallback on session loss."""
+    config = DagConfig(
+        exec_jsonl_path=tmp_path / "jobs" / "exec.jsonl",
+        exec_done_dir=tmp_path / "jobs" / "done",
+    )
+    hooks = MagicMock()
+    engine = DagEngine(config, hooks)
+    task = Task(
+        uuid="task-required-resume",
+        command="claude -p hello --resume 'expired-session'",
+        engine="claude",
+        annotations={
+            "resumed_session_id": "expired-session",
+            "_command_without_resume": "claude -p hello",
+            "resume_required": "true",
+        },
+    )
+    proc = MagicMock()
+    proc.poll.return_value = 1
+    proc.returncode = 1
+    engine._launcher._running[task.uuid] = _RunningProcess(
+        uuid=task.uuid,
+        task=task,
+        proc=proc,
+        started_at=RUNNING_WALL_START,
+        started_at_mono=RUNNING_MONO_START,
+        stderr_buf=io.BytesIO(b"session not found"),
+    )
+    engine._quota_gate.begin_run(task_uuid=task.uuid, engine="claude")
+
+    with patch("ghdag.dag._process_host.subprocess.Popen") as popen:
+        engine._launcher.check_completions()
+        popen.assert_not_called()
+
+    assert task.annotations.get("_resume_runtime_failed") == "true"
+    assert task.uuid not in engine._launcher._running
+
+
