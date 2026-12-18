@@ -581,7 +581,7 @@ def _validate(data: dict, filename: str) -> None:
             resume_from = step.get("resume_from")
             resume_from_task = step.get("resume_from_task")
             resume_required = step.get("resume_required", False)
-            if resume_required not in (True, False):
+            if not isinstance(resume_required, bool):
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].resume_required must be a boolean: "
                     f"{filename}",

@@ -218,7 +218,28 @@
           },
           "description": "Marks this step as a check step: a rejected reply runs the steps from 'from' up to this step again."
         }
-      }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["resume_from", "resume_from_task"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resume_required": { "const": true }
+            },
+            "required": ["resume_required"]
+          },
+          "then": {
+            "anyOf": [
+              { "required": ["resume_from"] },
+              { "required": ["resume_from_task"] }
+            ]
+          }
+        }
+      ]
     },
     "nonterminal_closed": {
       "type": "object",
