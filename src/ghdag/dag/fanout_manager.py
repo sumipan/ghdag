@@ -158,6 +158,10 @@ class FanOutManager:
             "cache_creation_tokens": metrics.cache_creation_tokens,
             "additional_tags": metrics.additional_tags,
             "stderr_path": metrics.stderr_path,
+            "input_tokens": metrics.input_tokens,
+            "output_tokens": metrics.output_tokens,
+            "num_turns": metrics.num_turns,
+            "session_id": metrics.session_id,
         }
 
     @staticmethod
@@ -202,6 +206,10 @@ class FanOutManager:
                 cache_creation_tokens=data.get("cache_creation_tokens"),
                 additional_tags=data.get("additional_tags"),
                 stderr_path=data.get("stderr_path"),
+                input_tokens=data.get("input_tokens"),
+                output_tokens=data.get("output_tokens"),
+                num_turns=data.get("num_turns"),
+                session_id=data.get("session_id"),
             )
         except (TypeError, ValueError):
             return None

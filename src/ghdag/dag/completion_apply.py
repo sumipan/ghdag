@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
     CircuitAction,
@@ -91,19 +91,9 @@ class RepairRelaunch:
     fallback: CompletionDecision
 
 
-def extract_completion_usage(
-    exit_ctx: ExitContext,
-) -> tuple[int | None, float | None, int | None, int | None]:
+def extract_completion_usage(exit_ctx: ExitContext) -> TokenUsage | None:
     adapter = get_output_adapter(exit_ctx.engine)
-    usage = adapter.extract_token_usage(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
-    if usage is None:
-        return None, None, None, None
-    return (
-        usage.token_count,
-        usage.cost_usd,
-        usage.cache_read_tokens,
-        usage.cache_creation_tokens,
-    )
+    return adapter.extract_token_usage(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
 
 
 def _persist_failure_stderr(
@@ -247,19 +237,20 @@ def _build_completion_metrics(
     exit_ctx: ExitContext,
     decision: CompletionDecision,
     *,
-    token_count,
-    cost_usd,
-    cache_read_tokens,
-    cache_creation_tokens,
+    usage: TokenUsage | None,
 ) -> TaskMetrics | None:
     if decision.metrics_status is None:
         return None
+    adapter = get_output_adapter(exit_ctx.engine)
+    session_id = adapter.extract_session_id(
+        exit_ctx.stdout_data, exit_ctx.stderr_bytes
+    )
     return TaskMetrics(
         uuid=uuid,
         engine=exit_ctx.engine,
         model=exit_ctx.model,
         wall_time_sec=round(exit_ctx.finished_at - exit_ctx.started_at, 3),
-        token_count=token_count,
+        token_count=usage.token_count if usage else None,
         status=decision.metrics_status,
         started_at=exit_ctx.started_at,
         finished_at=exit_ctx.finished_at,
@@ -267,9 +258,13 @@ def _build_completion_metrics(
         failure_class=decision.failure_class,
         failure_class_reason=decision.failure_class_reason,
         request_id=_task_request_id(exit_ctx.task),
-        cost_usd=cost_usd,
-        cache_read_tokens=cache_read_tokens,
-        cache_creation_tokens=cache_creation_tokens,
+        cost_usd=usage.cost_usd if usage else None,
+        cache_read_tokens=usage.cache_read_tokens if usage else None,
+        cache_creation_tokens=usage.cache_creation_tokens if usage else None,
+        input_tokens=usage.input_tokens if usage else None,
+        output_tokens=usage.output_tokens if usage else None,
+        num_turns=usage.num_turns if usage else None,
+        session_id=session_id,
     )
 
 
@@ -529,10 +524,7 @@ def _spawn_completion_fanout(
     metrics: TaskMetrics | None,
     *,
     effective_result_path: str | None,
-    token_count,
-    cost_usd,
-    cache_read_tokens,
-    cache_creation_tokens,
+    usage: TokenUsage | None,
 ) -> RepairRelaunch | None:
     if not decision.fanout_spawn or metrics is None:
         return None
@@ -566,10 +558,7 @@ def _spawn_completion_fanout(
             spawn_facts,
             spawn_decision,
             effective_result_path=effective_result_path,
-            token_count=token_count,
-            cost_usd=cost_usd,
-            cache_read_tokens=cache_read_tokens,
-            cache_creation_tokens=cache_creation_tokens,
+            usage=usage,
         )
     return None
 
@@ -582,10 +571,7 @@ def apply_completion(
     decision: CompletionDecision,
     *,
     effective_result_path: str | None,
-    token_count: int | None,
-    cost_usd: float | None,
-    cache_read_tokens: int | None,
-    cache_creation_tokens: int | None,
+    usage: TokenUsage | None,
 ) -> RepairRelaunch | None:
     """Apply one completion decision. Return repair relaunch request when needed."""
     if decision.repair is not None:
@@ -613,10 +599,7 @@ def apply_completion(
         uuid,
         exit_ctx,
         decision,
-        token_count=token_count,
-        cost_usd=cost_usd,
-        cache_read_tokens=cache_read_tokens,
-        cache_creation_tokens=cache_creation_tokens,
+        usage=usage,
     )
     _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics)
     if decision.redo:
@@ -630,10 +613,7 @@ def apply_completion(
         decision,
         metrics,
         effective_result_path=effective_result_path,
-        token_count=token_count,
-        cost_usd=cost_usd,
-        cache_read_tokens=cache_read_tokens,
-        cache_creation_tokens=cache_creation_tokens,
+        usage=usage,
     )
     if fanout_relaunch is not None:
         return fanout_relaunch
