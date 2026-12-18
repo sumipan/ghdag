@@ -87,7 +87,8 @@ def test_lookup_keeps_23_hour_old_record_without_max_age(tmp_path) -> None:
     """Refs #10306 AC8 — stale records remain visible without max_age."""
     store_dir = tmp_path / ".sessions"
     store_dir.mkdir(parents=True, exist_ok=True)
-    old_created = datetime.now(timezone.utc) - timedelta(hours=23)
+    reference_now = datetime(2026, 12, 18, 12, 0, 0, tzinfo=timezone.utc)
+    old_created = reference_now - timedelta(hours=23)
     old_path = store_dir / "old.json"
     old_path.write_text(
         json.dumps(
