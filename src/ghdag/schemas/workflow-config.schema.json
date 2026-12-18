@@ -228,7 +228,10 @@
         {
           "if": {
             "properties": {
-              "resume_required": { "const": true }
+              "resume_required": {
+                "const": true,
+                "description": "resume_required is set to true."
+              }
             },
             "required": ["resume_required"]
           },

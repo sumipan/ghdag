@@ -91,7 +91,7 @@ def _assemble_task_result(
     final_body = _resolve_final_body(store, uuid, outcome, body)
     stderr_path = _newest_stderr_log_path(exec_done_dir, uuid)
     output_tail = _output_tail(outcome, body, stderr_path)
-    resumed = _task_resumed(jobs_dir, uuid) if outcome == "success" else False
+    resumed = _task_resumed(exec_done_dir, uuid) if outcome == "success" else False
     if outcome == "success":
         return TaskResult(
             outcome=outcome,
@@ -115,8 +115,10 @@ def _assemble_task_result(
     )
 
 
-def _task_resumed(jobs_dir: Path, uuid: str) -> bool:
-    path = jobs_dir / ".sessions" / f"{uuid}.json"
+def _task_resumed(exec_done_dir: Path, uuid: str) -> bool:
+    # The runner keeps .sessions next to done/ (TaskLauncher._state_dir), which
+    # differs from jobs_dir when --state-dir is set.
+    path = exec_done_dir.parent / ".sessions" / f"{uuid}.json"
     if not path.is_file():
         return False
     try:
