@@ -257,6 +257,36 @@ class TestWaitResult:
         assert result.done == "0"
         assert result.outcome == "success"
 
+    def test_resumed_success_is_reported(self, job_dirs: tuple[Path, Path]) -> None:
+        """Refs #10306 AC1 — successful resume is visible on TaskResult."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "0")
+        _write_result(jobs_dir, "ok")
+        sessions = jobs_dir / ".sessions"
+        sessions.mkdir()
+        (sessions / f"{UUID}.json").write_text(
+            '{"engine":"claude","session_id":"s","resumed":true}',
+            encoding="utf-8",
+        )
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.resumed is True
+
+    def test_fresh_success_reports_not_resumed(self, job_dirs: tuple[Path, Path]) -> None:
+        """Refs #10306 AC2 — fresh session success leaves resumed false."""
+        exec_done_dir, jobs_dir = job_dirs
+        _write_done(exec_done_dir, UUID, "0")
+        _write_result(jobs_dir, "ok")
+        sessions = jobs_dir / ".sessions"
+        sessions.mkdir()
+        (sessions / f"{UUID}.json").write_text(
+            '{"engine":"claude","session_id":"s","resumed":false}',
+            encoding="utf-8",
+        )
+        result = read_result(exec_done_dir, jobs_dir, UUID)
+        assert result is not None
+        assert result.resumed is False
+
     def test_timeout_when_done_missing(self, job_dirs: tuple[Path, Path]) -> None:
         """Issue #9704 AC13 / #9720 AC8."""
         exec_done_dir, jobs_dir = job_dirs

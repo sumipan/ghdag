@@ -10,6 +10,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from ghdag.core.command import render_exec_command
+from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILURE
 from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._node_state import NodeState
@@ -21,6 +23,7 @@ from ghdag.dag.launch_gates import (
     LaunchPlan,
     NodeGate,
     QuotaWaitingGate,
+    ResumeResolution,
     RouteAdmissionGate,
     StdinInputGate,
     TaskCwdGate,
@@ -790,3 +793,99 @@ def test_quota_waiting_gate_restore_legacy_wait_kind_defaults_quota(
     tasks = {uuid: Task(uuid=uuid, command="echo", engine="claude")}
     assert gate.restore(tasks, set()) == [uuid]
     assert gate._waiting_engines[uuid].wait_kind == "quota"
+
+
+def test_external_resume_success(tmp_path: Path) -> None:
+    """Refs #10306 AC1 — stored parent session is injected into the child command."""
+    store = SessionStore(tmp_path / ".sessions")
+    parent_uuid = "11111111-1111-1111-1111-111111111111"
+    store.record(parent_uuid, "claude", "sess-parent")
+    command = render_exec_command(
+        ENGINE_SPECS["claude"],
+        order_path="order.md",
+        model="claude-sonnet-4-6",
+    )
+    task = Task(
+        uuid="child",
+        command=command,
+        engine="claude",
+        annotations={"resume_from_uuid": parent_uuid, "resume_required": "true"},
+    )
+    resolution = apply_resume(
+        "child",
+        task,
+        session_store=store,
+        effective_cwd=str(tmp_path),
+    )
+    assert resolution == ResumeResolution("resumed")
+    assert task.annotations.get("resumed_session_id") == "sess-parent"
+    assert "--resume" in task.command or "resume" in task.command
+
+
+def test_optional_missing_resume_falls_back_to_fresh(tmp_path: Path) -> None:
+    """Refs #10306 AC4 — missing parent session leaves the original command."""
+    missing_uuid = "22222222-2222-2222-2222-222222222222"
+    command = render_exec_command(
+        ENGINE_SPECS["claude"],
+        order_path="order.md",
+        model="claude-sonnet-4-6",
+    )
+    task = Task(
+        uuid="child",
+        command=command,
+        engine="claude",
+        annotations={"resume_from_uuid": missing_uuid},
+    )
+    resolution = apply_resume(
+        "child",
+        task,
+        session_store=SessionStore(tmp_path / ".sessions"),
+        effective_cwd=str(tmp_path),
+    )
+    assert resolution.status == "unavailable"
+    assert resolution.reason == "missing_session"
+    assert "resumed_session_id" not in task.annotations
+    assert task.command == command
+
+
+def test_required_missing_resume_does_not_launch(tmp_path: Path) -> None:
+    """Refs #10306 AC5 — unavailable resume with required blocks before injection."""
+    missing_uuid = "33333333-3333-3333-3333-333333333333"
+    resolution = apply_resume(
+        "child",
+        Task(
+            uuid="child",
+            command="claude -p hi",
+            engine="claude",
+            annotations={
+                "resume_from_uuid": missing_uuid,
+                "resume_required": "true",
+            },
+        ),
+        session_store=SessionStore(tmp_path / ".sessions"),
+        effective_cwd=str(tmp_path),
+    )
+    assert resolution == ResumeResolution("unavailable", "missing_session")
+
+
+def test_required_engine_mismatch_does_not_launch(tmp_path: Path) -> None:
+    """Refs #10306 AC6 — engine mismatch is unavailable for required resume."""
+    parent_uuid = "44444444-4444-4444-4444-444444444444"
+    store = SessionStore(tmp_path / ".sessions")
+    store.record(parent_uuid, "claude", "sess-parent")
+    task = Task(
+        uuid="child",
+        command="agent -p --force < order.md",
+        engine="cursor",
+        annotations={
+            "resume_from_uuid": parent_uuid,
+            "resume_required": "true",
+        },
+    )
+    resolution = apply_resume(
+        "child",
+        task,
+        session_store=store,
+        effective_cwd=str(tmp_path),
+    )
+    assert resolution == ResumeResolution("unavailable", "engine_mismatch")

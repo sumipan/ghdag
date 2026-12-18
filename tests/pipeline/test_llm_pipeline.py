@@ -327,3 +327,45 @@ class TestRedoAnnotationOnEnqueue:
         with pytest.raises(DependencyError) as exc:
             api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
         assert exc.value.code == "STEP_REDO_INVALID"
+
+
+def test_external_resume_uuid_is_copied_to_annotations():
+    """Refs #10306 AC1 — resume_from_task becomes annotations.resume_from_uuid."""
+    import json as _json
+
+    parent_uuid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    api, _, _ = _make_api()
+    steps = [
+        StepConfig(
+            template="t",
+            model="m",
+            resume_from_task=parent_uuid,
+            resume_required=True,
+        ),
+    ]
+    records = [
+        _json.loads(line)
+        for line in api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+    ]
+    annotations = records[0]["annotations"]
+    assert annotations["resume_from_uuid"] == parent_uuid
+    assert annotations["resume_required"] == "true"
+
+
+def test_python_resume_sources_are_mutually_exclusive():
+    """Refs #10306 AC3 — Python API rejects both resume sources."""
+    api, _, _ = _make_api()
+    steps = [
+        StepConfig(id="a", template="t", model="m"),
+        StepConfig(
+            id="b",
+            template="t",
+            model="m",
+            depends=["a"],
+            resume_from="a",
+            resume_from_task="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        ),
+    ]
+    with pytest.raises(DependencyError) as exc_info:
+        api.enqueue(steps, {}, audit_context=_TEST_AUDIT_CTX)
+    assert exc_info.value.code == "STEP_RESUME_FROM_INVALID"
