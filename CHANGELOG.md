@@ -7,6 +7,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.164.4 - 2026-12-18
+
+### Added
+
+- cli: add metrics.jsonl summary module entry (#10311)
+
+### Fixed
+
+- repair: rename metrics not-found error variable for mypy (#10311)
+- address CP2 review findings (#10311)
+
 ## 0.164.3 - 2026-12-18
 
 ### Added
