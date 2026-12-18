@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.164.3 - 2026-12-18
+
+### Added
+
+- pipeline: expose final assistant text via TaskResult.final_body
+- metrics: record per-task LLM usage breakdown in metrics.jsonl
+- resume: support cross-dispatch session continuation (#10306)
+
+### Changed
+
+- logging: align levels with OSS LG1–LG7 (#10206)
+
+### Fixed
+
+- repair: align launch gate test log level expectations with LG1–LG7 (#10206)
+- address CP2 review findings (#10206)
+- cleanup: keep stopped DAG groups until orphan_days
+- address CP2 review findings (#10278)
+- cleanup: keep success rows in groups with unfinished exec lines
+- address CP2 review findings (#10306)
+- repair: align resume schemas and loader validation with CP2 review (#10306)
+
 ## 0.164.2 - 2026-12-16
 
 ### Added
