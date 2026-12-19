@@ -115,3 +115,19 @@ def test_top_level_roles_map_key_is_rejected(tmp_path: Path) -> None:
     _write_workflow(tmp_path, _workflow_yaml("roles:\n  impl: [claude]\n"))
     with pytest.raises(ValidationError, match=r"workflow\.roles"):
         load_workflows(tmp_path)
+
+
+def test_step_skill_name_is_rejected_as_unknown_key(tmp_path: Path) -> None:
+    """Issue Refs #10022 — step skill_name is an unknown workflow key."""
+    text = _workflow_yaml().replace(
+        "        model: test-model",
+        "        model: test-model\n        skill_name: sample-skill",
+    )
+    _write_workflow(tmp_path, text)
+
+    with pytest.raises(ValidationError) as exc_info:
+        load_workflows(tmp_path)
+
+    err = exc_info.value
+    assert err.code == "WORKFLOW_UNKNOWN_KEY"
+    assert "handlers.impl.steps[0].skill_name" in str(err)

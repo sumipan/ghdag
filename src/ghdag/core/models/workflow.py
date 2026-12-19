@@ -34,7 +34,6 @@ STEP_KEYS = frozenset(
         "resume_from_task",
         "resume_required",
         "permission",
-        "skill_name",
         "render",
         "env_passthrough",
         "node_label",
@@ -66,7 +65,6 @@ class StepConfig:
     resume_from_task: str | None = None  # UUID of a completed task from another dispatch
     resume_required: bool = False  # fail closed when resume cannot be resolved
     permission: str | Permission | None = None  # preset name, or a Permission value built by the host (Python API only)
-    skill_name: str | None = None  # skill name invoked by this step
     render: str = "frozen"  # "frozen" (expanded at enqueue) | "live" (re-expanded at run time via trampoline)
     env_passthrough: list[str] = field(default_factory=list)  # env var names exempt from deny
     node_label: str | None = None  # remote node label (before template expansion)
