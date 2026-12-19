@@ -12,7 +12,6 @@ import os
 import socket
 import subprocess
 import time
-import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -127,11 +126,10 @@ def _normalize_allow_prefixes(value: object, *, sink: str) -> tuple[str, ...]:
                 hint=_ALLOW_PREFIXES_HINT,
             )
     if any(item == "" for item in value):
-        warnings.warn(
-            'empty string in allow_prefixes allows every path; use "." in '
-            "ghdag.vcs.sink.GitSink allow_prefixes instead of empty strings",
-            DeprecationWarning,
-            stacklevel=3,  # see ghdag.vcs.sink.GitSink
+        raise ConfigError(
+            f"empty string in allow_prefixes for sink {sink!r}: {value!r}",
+            code="VCS_CONFIG_INVALID",
+            hint=_ALLOW_PREFIXES_HINT,
         )
     return tuple(value)
 

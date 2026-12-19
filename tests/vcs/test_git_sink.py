@@ -209,15 +209,29 @@ def test_invalid_prefix_list_rejected(tmp_path: Path, allow_prefixes: object) ->
     assert excinfo.value.code == "VCS_CONFIG_INVALID"
 
 
-def test_empty_string_prefix_warns_once(tmp_path: Path) -> None:
-    """Refs #10472 AC4."""
-    with pytest.warns(DeprecationWarning) as record:
-        sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["", ""])
-    assert len(record) == 1
-    assert '"."' in str(record[0].message)
-    _write(sink, "notes/x.md", "n\n")
-    result = sink.commit(["notes/x.md"], "host(x): add")
-    assert result.committed is True
+def test_empty_string_prefix_rejected(tmp_path: Path) -> None:
+    """Refs #10475 AC1."""
+    with pytest.raises(ConfigError) as excinfo:
+        GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes=[""])
+    err = excinfo.value
+    assert err.code == "VCS_CONFIG_INVALID"
+    assert '["."]' in (err.hint or "")
+
+
+def test_empty_string_mixed_prefix_rejected(tmp_path: Path) -> None:
+    """Refs #10475 AC2."""
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        with pytest.raises(ConfigError) as excinfo:
+            GitSink(
+                tmp_path,
+                name="x",
+                branch="main",
+                owner="host",
+                allow_prefixes=["docs/", ""],
+            )
+    assert excinfo.value.code == "VCS_CONFIG_INVALID"
+    assert len(record) == 0
 
 
 def test_dot_only_matches_exact_element(tmp_path: Path) -> None:
