@@ -21,7 +21,8 @@ from ghdag.dag.task_launcher import (
     _MAX_INTERRUPTED_RERUNS,
     TaskLauncher,
 )
-from ghdag.io.done import is_done
+from ghdag.io.done import is_done, mark_done
+from ghdag.io.task_counts import TaskCounts, read_counts, write_counts
 
 
 def _make_launcher(tmp_path: Path) -> TaskLauncher:
@@ -51,8 +52,6 @@ def _write_running_file(
     uuid: str,
     pid: int,
     pgid: int,
-    *,
-    interrupted_reruns: int | None = None,
 ) -> None:
     running_dir = jobs / "running"
     running_dir.mkdir(parents=True, exist_ok=True)
@@ -62,8 +61,6 @@ def _write_running_file(
         "engine": "",
         "started_at": "2026-09-14T20:10:00+00:00",
     }
-    if interrupted_reruns is not None:
-        payload["interrupted_reruns"] = interrupted_reruns
     path = running_dir / f"{uuid}.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -114,17 +111,20 @@ class TestUnmarkedDeadRerun:
         assert not is_done(done, UUID_A)
         assert not (jobs / "running" / f"{UUID_A}.json").exists()
         assert launcher._hooks.failures == []
-        assert UUID_A in launcher._pending_reruns
-        assert launcher._pending_reruns[UUID_A] == 1
+        counts = read_counts(jobs, UUID_A)
+        assert counts.interrupted_reruns == 1
+        assert counts.rerun_pending is True
 
         launched = launcher.launch(UUID_A, task)
         assert launched
-        assert UUID_A not in launcher._pending_reruns
 
         running_path = jobs / "running" / f"{UUID_A}.json"
         assert running_path.exists()
         running_data = json.loads(running_path.read_text(encoding="utf-8"))
-        assert running_data.get("interrupted_reruns") == 1
+        assert "interrupted_reruns" not in running_data
+        after_launch = read_counts(jobs, UUID_A)
+        assert after_launch.interrupted_reruns == 1
+        assert after_launch.rerun_pending is False
 
         launcher._running[UUID_A].proc.wait()
         launcher.check_completions()
@@ -146,14 +146,15 @@ class TestUnmarkedDeadRerun:
         proc.wait()
         assert not LocalProcessHost().group_exists(pgid)
 
-        _write_running_file(
-            jobs, UUID_A, proc.pid, pgid, interrupted_reruns=_MAX_INTERRUPTED_RERUNS,
+        write_counts(
+            jobs,
+            UUID_A,
+            TaskCounts(interrupted_reruns=_MAX_INTERRUPTED_RERUNS),
         )
+        _write_running_file(jobs, UUID_A, proc.pid, pgid)
         task = Task(uuid=UUID_A, command="sleep 30")
 
         launcher.adopt_orphans({UUID_A: task})
-
-        assert UUID_A not in launcher._pending_reruns
         assert is_done(done, UUID_A)
         assert _read_done(done, UUID_A) == DONE_ORPHANED_ON_RESTART
 
@@ -181,7 +182,9 @@ class TestAdoptedTaskExitRerun:
 
             assert not launcher.is_running(UUID_A)
             assert not is_done(done, UUID_A)
-            assert launcher._pending_reruns[UUID_A] == 1
+            queued = read_counts(jobs, UUID_A)
+            assert queued.interrupted_reruns == 1
+            assert queued.rerun_pending is True
             assert not (jobs / "running" / f"{UUID_A}.json").exists()
             assert launcher._hooks.failures == []
         finally:
@@ -197,9 +200,12 @@ class TestAdoptedTaskExitRerun:
         proc = subprocess.Popen(["sleep", "30"], start_new_session=True)
         pgid = proc.pid
         try:
-            _write_running_file(
-                jobs, UUID_A, proc.pid, pgid, interrupted_reruns=_MAX_INTERRUPTED_RERUNS,
+            write_counts(
+                jobs,
+                UUID_A,
+                TaskCounts(interrupted_reruns=_MAX_INTERRUPTED_RERUNS),
             )
+            _write_running_file(jobs, UUID_A, proc.pid, pgid)
             launcher.adopt_orphans({UUID_A: task})
 
             _force_kill_pgid(pgid)
@@ -239,7 +245,6 @@ class TestExclusiveUnmarkedOrphan:
 
         launcher.adopt_orphans({UUID_A: task})
 
-        assert UUID_A not in launcher._pending_reruns
         assert is_done(done, UUID_A)
         assert _read_done(done, UUID_A) == DONE_ORPHANED_ON_RESTART
 
@@ -265,11 +270,49 @@ class TestExclusiveUnmarkedOrphan:
 
             launcher.check_completions()
 
-            assert UUID_A not in launcher._pending_reruns
             assert is_done(done, UUID_A)
             assert _read_done(done, UUID_A) == DONE_ORPHANED_ON_RESTART
         finally:
             _force_kill_pgid(pgid)
+
+
+def test_adopt_removes_stale_task_counts(tmp_path: Path) -> None:
+    """Refs #10332 AC3 — adopt drops task-counts for unknown or finished uuids."""
+    launcher = _make_launcher(tmp_path)
+    jobs = tmp_path / "jobs"
+    done = jobs / "done"
+    keep_uuid = "11111111-1111-1111-1111-111111111111"
+    stale_uuid = "22222222-2222-2222-2222-222222222222"
+    finished_uuid = "33333333-3333-3333-3333-333333333333"
+    for uid in (keep_uuid, stale_uuid, finished_uuid):
+        write_counts(jobs, uid, TaskCounts(interrupted_reruns=1))
+    mark_done(done, finished_uuid, "0")
+
+    launcher.adopt_orphans({keep_uuid: Task(uuid=keep_uuid, command="true")})
+
+    assert (jobs / "task-counts" / f"{keep_uuid}.json").exists()
+    assert not (jobs / "task-counts" / f"{stale_uuid}.json").exists()
+    assert not (jobs / "task-counts" / f"{finished_uuid}.json").exists()
+
+
+def test_launch_passes_and_clears_rerun_pending(tmp_path: Path) -> None:
+    """Refs #10332 AC4 — rerun_pending sets GHDAG_PREVIOUS_ATTEMPT then clears."""
+    launcher = _make_launcher(tmp_path)
+    jobs = tmp_path / "jobs"
+    uuid = UUID_A
+    write_counts(jobs, uuid, TaskCounts(interrupted_reruns=1, rerun_pending=True))
+    env_file = tmp_path / "out"
+    task = Task(
+        uuid=uuid,
+        command=f"echo \"$GHDAG_PREVIOUS_ATTEMPT\" > {env_file}",
+    )
+    assert launcher.launch(uuid, task)
+    launcher._running[uuid].proc.wait()
+    assert env_file.read_text(encoding="utf-8").strip() == "interrupted"
+    cleared = read_counts(jobs, uuid)
+    assert cleared.rerun_pending is False
+    assert cleared.interrupted_reruns == 1
+    launcher.check_completions()
 
 
 class TestAdoptDeadProcess:

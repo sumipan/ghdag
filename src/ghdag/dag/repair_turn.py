@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import shlex
+from dataclasses import replace
 from pathlib import Path
 
 from ghdag.core.command import inject_resume
@@ -13,20 +14,11 @@ from ghdag.dag._process_host import _STDIN_REDIR_RE
 from ghdag.dag.completion import CompletionDecision, ContractErrorFact
 from ghdag.dag.models import DagConfig, Task
 from ghdag.io.audit import file_ts, write_repair_turn_audit
+from ghdag.io.task_counts import read_counts, write_counts
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
 
 logger = logging.getLogger(__name__)
-
-
-def _repair_turn_count(annotations: dict[str, str]) -> int:
-    raw = annotations.get("repair_turns")
-    if raw is None:
-        return 0
-    try:
-        return int(raw)
-    except ValueError:
-        return 0
 
 
 def _replace_stdin_order(command: str, order_path: str) -> str:
@@ -67,9 +59,11 @@ def prepare_repair_turn(
     session_store: SessionStore,
     quota_gate: QuotaGate,
 ) -> str | None:
+    queue_dir = Path(config.exec_done_dir).parent
+    counts = read_counts(queue_dir, uuid)
     if config.max_repair_turns <= 0:
         return None
-    if _repair_turn_count(task.annotations) >= config.max_repair_turns:
+    if counts.repair_turns >= config.max_repair_turns:
         return None
     if not engine_supports_repair_resume(engine):
         return None
@@ -88,10 +82,10 @@ def prepare_repair_turn(
         )
         return None
 
-    turn = _repair_turn_count(task.annotations) + 1
+    turn = counts.repair_turns + 1
+    write_counts(queue_dir, uuid, replace(counts, repair_turns=turn))
     base_command = task.annotations.get("_command_without_resume") or task.command
     ts = file_ts(config.timezone)
-    queue_dir = Path(config.exec_done_dir).parent
     order_name = f"{ts}-{engine_name}-order-{uuid}-repair{turn}.md"
     order_path = queue_dir / order_name
     order_path.write_text(
@@ -122,7 +116,6 @@ def prepare_repair_turn(
                     "Failed to archive result for repair turn [%s]", uuid, exc_info=True
                 )
 
-    task.annotations["repair_turns"] = str(turn)
     task.command = relaunch_command
     audit_path = Path(config.audit_path or queue_dir / "audit.jsonl")
     write_repair_turn_audit(
