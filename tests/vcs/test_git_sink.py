@@ -220,8 +220,6 @@ def test_empty_string_prefix_rejected(tmp_path: Path) -> None:
 
 def test_empty_string_mixed_prefix_rejected(tmp_path: Path) -> None:
     """Refs #10475 AC2."""
-    import warnings
-
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
         with pytest.raises(ConfigError) as excinfo:
