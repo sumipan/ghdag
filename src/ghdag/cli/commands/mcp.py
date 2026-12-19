@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path, PurePosixPath
 from typing import cast
@@ -52,6 +53,7 @@ def cmd_mcp(args) -> None:
         state_dir = repo_root / ".pipeline-state"
 
     read_paths = _normalize_read_paths(getattr(args, "read_path", None))
+    os.chdir(repo_root)
 
     paths = resolve_runtime_paths(exec_jsonl)
     task_queue = TaskQueue(
