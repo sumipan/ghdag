@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.vcs import ConflictError, LocalGitSink, OwnershipError
 from ghdag.vcs.sink import GitSink
 
@@ -171,6 +171,59 @@ def test_debounce_defers_second_push(tmp_path: Path) -> None:
 def test_bogus_push_policy_raises(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes=["journal/"], push="bogus")
+
+
+def test_dot_prefix_allows_every_path(tmp_path: Path) -> None:
+    """Refs #10472 AC1."""
+    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["."])
+    _write(sink, "a/b.md", "a\n")
+    _write(sink, "x.md", "x\n")
+    result = sink.commit(["a/b.md", "x.md"], "host(x): add")
+    assert result.committed is True
+    tracked = _git(sink.repo_root, "ls-tree", "-r", "--name-only", "HEAD").splitlines()
+    assert "a/b.md" in tracked
+    assert "x.md" in tracked
+
+
+def test_single_string_prefix_rejected(tmp_path: Path) -> None:
+    """Refs #10472 AC2."""
+    with pytest.raises(ConfigError) as excinfo:
+        GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes="docs/")
+    err = excinfo.value
+    assert err.code == "VCS_CONFIG_INVALID"
+    assert '["."]' in (err.hint or "")
+
+
+@pytest.mark.parametrize(
+    "allow_prefixes",
+    [[], [1], None, ["docs/", None]],
+)
+def test_invalid_prefix_list_rejected(tmp_path: Path, allow_prefixes: object) -> None:
+    """Refs #10472 AC3."""
+    with pytest.raises(ConfigError) as excinfo:
+        GitSink(tmp_path, name="x", branch="main", owner="host", allow_prefixes=allow_prefixes)
+    assert excinfo.value.code == "VCS_CONFIG_INVALID"
+
+
+def test_empty_string_prefix_warns_once(tmp_path: Path) -> None:
+    """Refs #10472 AC4."""
+    with pytest.warns(DeprecationWarning) as record:
+        sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["", ""])
+    assert len(record) == 1
+    assert '"."' in str(record[0].message)
+    _write(sink, "notes/x.md", "n\n")
+    result = sink.commit(["notes/x.md"], "host(x): add")
+    assert result.committed is True
+
+
+def test_dot_only_matches_exact_element(tmp_path: Path) -> None:
+    """Refs #10472 AC5."""
+    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=[".github/"])
+    _write(sink, ".github/w.yml", "w\n")
+    assert sink.commit([".github/w.yml"], "host(x): workflow").committed is True
+    _write(sink, "x.md", "x\n")
+    with pytest.raises(OwnershipError):
+        sink.commit(["x.md"], "host(x): root")
 
 
 

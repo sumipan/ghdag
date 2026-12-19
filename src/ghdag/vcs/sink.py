@@ -12,6 +12,7 @@ import os
 import socket
 import subprocess
 import time
+import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -32,6 +33,9 @@ __all__ = [
 _LOCK_NAME = "ghdag-vcs.lock"
 _LAST_PUSH_NAME = "ghdag-vcs-last-push"
 _MAX_PUSH_RETRIES = 2
+_ALLOW_PREFIXES_HINT = (
+    'use a list of path prefixes such as ["docs/"], or ["."] for the whole repository'
+)
 # Variables that would redirect git away from repo_root (e.g. when run from a hook).
 _GIT_ENV_STRIP = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
 
@@ -102,6 +106,35 @@ def _first_line(text: str) -> str:
     return ""
 
 
+def _normalize_allow_prefixes(value: object, *, sink: str) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        raise ConfigError(
+            f"invalid allow_prefixes for sink {sink!r}: {value!r}",
+            code="VCS_CONFIG_INVALID",
+            hint=_ALLOW_PREFIXES_HINT,
+        )
+    if not value:
+        raise ConfigError(
+            f"invalid allow_prefixes for sink {sink!r}: {value!r}",
+            code="VCS_CONFIG_INVALID",
+            hint=_ALLOW_PREFIXES_HINT,
+        )
+    for item in value:
+        if not isinstance(item, str):
+            raise ConfigError(
+                f"invalid allow_prefixes for sink {sink!r}: {value!r}",
+                code="VCS_CONFIG_INVALID",
+                hint=_ALLOW_PREFIXES_HINT,
+            )
+    if any(item == "" for item in value):
+        warnings.warn(
+            'empty string in allow_prefixes allows every path; use "." instead',
+            DeprecationWarning,
+            stacklevel=3,
+        )
+    return tuple(value)
+
+
 class NullSink:
     """Sink that never touches git; every call returns ``skipped=True``."""
 
@@ -165,7 +198,7 @@ class GitSink:
         self.name = name
         self.branch = branch
         self.owner = owner
-        self.allow_prefixes = tuple(allow_prefixes)
+        self.allow_prefixes = _normalize_allow_prefixes(allow_prefixes, sink=name)
         self.remote = remote
         self.push = push
         self._push_mode, self._debounce_sec = _parse_push(push)
@@ -252,7 +285,7 @@ class GitSink:
                     f"path must be relative to repo_root without '..': {p!r}",
                     hint="paths must be relative to repo_root without '..'",
                 )
-            if not any(p.startswith(prefix) for prefix in self.allow_prefixes):
+            if not any(prefix == "." or p.startswith(prefix) for prefix in self.allow_prefixes):
                 raise OwnershipError(
                     f"path {p!r} is outside allow_prefixes {list(self.allow_prefixes)} "
                     f"of sink {self.name!r}",
