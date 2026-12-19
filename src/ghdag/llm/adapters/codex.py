@@ -62,15 +62,26 @@ class CodexAdapter:
                 usage = obj.get("usage")
                 if not isinstance(usage, dict):
                     return None
-                input_tokens = usage.get("input_tokens", 0) or 0
-                output_tokens = usage.get("output_tokens", 0) or 0
+                raw_input = usage.get("input_tokens", 0) or 0
+                raw_output = usage.get("output_tokens", 0) or 0
                 cache_read = usage.get("cached_input_tokens", 0) or 0
                 cache_write = usage.get("cache_write_input_tokens", 0) or 0
+                if not isinstance(raw_input, int):
+                    raw_input = 0
+                if not isinstance(raw_output, int):
+                    raw_output = 0
+                cache_read_val = cache_read if isinstance(cache_read, int) else 0
+                cache_write_val = cache_write if isinstance(cache_write, int) else 0
+                net_input = max(raw_input - cache_read_val, 0)
+                token_count = raw_input + raw_output + cache_write_val
                 return TokenUsage(
-                    token_count=input_tokens + output_tokens,
-                    cache_read_tokens=cache_read,
-                    cache_creation_tokens=cache_write,
+                    token_count=token_count,
+                    cache_read_tokens=cache_read if isinstance(cache_read, int) else None,
+                    cache_creation_tokens=cache_write if isinstance(cache_write, int) else None,
+                    input_tokens=net_input,
+                    output_tokens=raw_output,
                     cost_usd=None,
+                    token_count_version=2,
                 )
         return None
 

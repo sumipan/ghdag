@@ -186,16 +186,21 @@ class CursorStreamAdapter:
             input_tokens = 0
         if not isinstance(output_tokens, int):
             output_tokens = 0
-        total = input_tokens + output_tokens
-        if total <= 0:
-            return None
         cache_read = usage.get("cacheReadTokens")
         cache_write = usage.get("cacheWriteTokens")
+        cache_read_val = cache_read if isinstance(cache_read, int) else 0
+        cache_write_val = cache_write if isinstance(cache_write, int) else 0
+        total = input_tokens + output_tokens + cache_read_val + cache_write_val
+        if total <= 0:
+            return None
         return TokenUsage(
             token_count=total,
             cache_read_tokens=cache_read if isinstance(cache_read, int) else None,
             cache_creation_tokens=cache_write if isinstance(cache_write, int) else None,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
             cost_usd=None,
+            token_count_version=2,
         )
 
     def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:

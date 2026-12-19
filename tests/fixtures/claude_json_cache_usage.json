@@ -1,0 +1,14 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "result": "done",
+  "session_id": "claude-sess-cache-811b3f48",
+  "usage": {
+    "input_tokens": 4,
+    "output_tokens": 986,
+    "cache_read_input_tokens": 45151,
+    "cache_creation_input_tokens": 22009
+  },
+  "total_cost_usd": 0.12
+}
