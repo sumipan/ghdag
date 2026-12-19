@@ -1,7 +1,8 @@
-"""audit.jsonl aggregation logic for the ghdag Web UI dashboard."""
+"""audit.jsonl and metrics.jsonl aggregation logic for the ghdag Web UI dashboard."""
 
 from __future__ import annotations
 
+import json
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -27,8 +28,15 @@ _TASK_EXIT_EVENT_TYPES = frozenset({
 })
 
 _DEFAULT_SINCE_SEC = 86400.0
-_DEFAULT_WARN_THRESHOLD = 500_000
 _DEFAULT_WINDOW_MINUTES = 60
+
+_TOKEN_COST_FIELDS = (
+    "cost_usd",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_creation_tokens",
+)
 
 
 def resolve_audit_path(repo_root: Path) -> Path:
@@ -86,49 +94,80 @@ def aggregate_task_status(
     }
 
 
+def _numeric_sum(value: object) -> float:
+    if value is None:
+        return 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    return 0.0
+
+
+def _metrics_row_in_period(row: object, since_epoch: float) -> bool:
+    if not isinstance(row, dict):
+        return False
+    uuid = row.get("uuid")
+    if not isinstance(uuid, str):
+        return False
+    finished_at = row.get("finished_at")
+    if not isinstance(finished_at, (int, float)):
+        return False
+    if finished_at < since_epoch:
+        return False
+    correlation_id = row.get("correlation_id")
+    return bool(correlation_id)
+
+
 def aggregate_token_usage(
-    audit_path: Path,
+    metrics_path: Path,
     *,
     since_sec: float = _DEFAULT_SINCE_SEC,
-    warn_threshold: int | None = None,
 ) -> dict:
-    """Aggregate token usage per correlation_id."""
+    """Aggregate cost and token breakdown per correlation_id from metrics.jsonl."""
+    if not metrics_path.is_file():
+        return {"by_correlation": []}
+
     now = time.time()
     since_epoch = now - since_sec
-    events = read_task_exit_events(audit_path, since=since_epoch)
-    threshold = (
-        warn_threshold if warn_threshold is not None else _DEFAULT_WARN_THRESHOLD
+    sums: dict[str, dict[str, float]] = defaultdict(
+        lambda: {field: 0.0 for field in _TOKEN_COST_FIELDS},
     )
-
-    totals: dict[str, int] = defaultdict(int)
     task_counts: dict[str, int] = defaultdict(int)
 
-    for event in events:
-        token_count = event.get("token_count")
-        if token_count is None:
-            continue
-        correlation_id = event.get("correlation_id")
-        if not correlation_id:
-            continue
-        cid = str(correlation_id)
-        totals[cid] += int(token_count)
-        task_counts[cid] += 1
+    with open(metrics_path, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                row = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if not _metrics_row_in_period(row, since_epoch):
+                continue
+            cid = str(row["correlation_id"])
+            bucket = sums[cid]
+            for field in _TOKEN_COST_FIELDS:
+                bucket[field] += _numeric_sum(row.get(field))
+            task_counts[cid] += 1
 
+    sorted_items = sorted(
+        sums.items(),
+        key=lambda item: (-item[1]["cost_usd"], item[0]),
+    )
     by_correlation = [
         {
             "correlation_id": cid,
-            "total_tokens": total,
-            "over_threshold": total > threshold,
             "task_count": task_counts[cid],
+            "cost_usd": bucket["cost_usd"],
+            "input_tokens": int(bucket["input_tokens"]),
+            "output_tokens": int(bucket["output_tokens"]),
+            "cache_read_tokens": int(bucket["cache_read_tokens"]),
+            "cache_creation_tokens": int(bucket["cache_creation_tokens"]),
         }
-        for cid, total in sorted(totals.items(), key=lambda kv: kv[1], reverse=True)
+        for cid, bucket in sorted_items
     ]
 
-    return {
-        "by_correlation": by_correlation,
-        "grand_total_tokens": sum(totals.values()),
-        "warn_threshold": threshold,
-    }
+    return {"by_correlation": by_correlation}
 
 
 def aggregate_cb_firing(

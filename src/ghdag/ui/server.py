@@ -382,14 +382,11 @@ class _Handler(BaseHTTPRequestHandler):
         self._send_json_response(200, data)
 
     def _serve_dashboard_tokens(self):
-        audit_path = resolve_audit_path(self.repo_root)
-        since_sec = self._parse_query_float("since", 86400.0)
-        threshold = self._parse_query_int("threshold")
-        data = aggregate_token_usage(
-            audit_path,
-            since_sec=since_sec,
-            warn_threshold=threshold,
+        metrics_path = (
+            _repo_runtime_paths(self.repo_root).state_dir / "metrics.jsonl"
         )
+        since_sec = self._parse_query_float("since", 86400.0)
+        data = aggregate_token_usage(metrics_path, since_sec=since_sec)
         self._send_json_response(200, data)
 
     def _serve_dashboard_cb_firing(self):
