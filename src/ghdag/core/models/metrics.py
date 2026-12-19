@@ -43,6 +43,7 @@ class TokenUsage:
     input_tokens: int | None = None
     output_tokens: int | None = None
     num_turns: int | None = None
+    token_count_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -75,3 +76,4 @@ class TaskMetrics:
     output_tokens: int | None = None
     num_turns: int | None = None
     session_id: str | None = None
+    token_count_version: int | None = None

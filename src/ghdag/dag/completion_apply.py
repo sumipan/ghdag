@@ -266,6 +266,7 @@ def _build_completion_metrics(
         output_tokens=usage.output_tokens if usage else None,
         num_turns=usage.num_turns if usage else None,
         session_id=session_id,
+        token_count_version=usage.token_count_version if usage else None,
     )
 
 
