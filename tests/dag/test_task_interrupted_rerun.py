@@ -18,6 +18,7 @@ from ghdag.dag.task_launcher import (
     TaskLauncher,
 )
 from ghdag.io.done import is_done
+from ghdag.io.task_counts import TaskCounts, read_counts, write_counts
 
 
 def _make_launcher(tmp_path: Path, task_timeout: float | None = None) -> TaskLauncher:
@@ -42,9 +43,14 @@ def _make_launcher(tmp_path: Path, task_timeout: float | None = None) -> TaskLau
     )
 
 
-def _write_running_file(jobs: Path, uuid: str, pid: int, pgid: int,
-                        interrupted_at: str | None = None,
-                        interrupted_reruns: int = 0) -> None:
+def _write_running_file(
+    jobs: Path,
+    uuid: str,
+    pid: int,
+    pgid: int,
+    *,
+    interrupted_at: str | None = None,
+) -> None:
     running_dir = jobs / "running"
     running_dir.mkdir(parents=True, exist_ok=True)
     payload: dict = {
@@ -56,8 +62,6 @@ def _write_running_file(jobs: Path, uuid: str, pid: int, pgid: int,
     }
     if interrupted_at is not None:
         payload["interrupted_at"] = interrupted_at
-    if interrupted_reruns:
-        payload["interrupted_reruns"] = interrupted_reruns
     path = running_dir / f"{uuid}.json"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
@@ -105,9 +109,11 @@ class TestAdoptOrphansInterrupted:
         pgid = proc.pid
         try:
             _write_running_file(
-                jobs, UUID_A, proc.pid, pgid,
+                jobs,
+                UUID_A,
+                proc.pid,
+                pgid,
                 interrupted_at="2026-09-24T02:13:00+00:00",
-                interrupted_reruns=0,
             )
             task = Task(uuid=UUID_A, command="sleep 30")
 
@@ -115,8 +121,9 @@ class TestAdoptOrphansInterrupted:
 
             assert UUID_A not in adopted
             assert not launcher.is_running(UUID_A)
-            assert UUID_A in launcher._pending_reruns
-            assert launcher._pending_reruns[UUID_A] == 1
+            queued = read_counts(jobs, UUID_A)
+            assert queued.interrupted_reruns == 1
+            assert queued.rerun_pending is True
 
             proc.wait()
             assert not LocalProcessHost().group_exists(pgid)
@@ -138,10 +145,17 @@ class TestAdoptOrphansInterrupted:
         proc.wait()
         assert _spin_until(lambda: not LocalProcessHost().group_exists(pgid))
 
+        write_counts(
+            jobs,
+            UUID_A,
+            TaskCounts(interrupted_reruns=_MAX_INTERRUPTED_RERUNS),
+        )
         _write_running_file(
-            jobs, UUID_A, proc.pid, pgid,
+            jobs,
+            UUID_A,
+            proc.pid,
+            pgid,
             interrupted_at="2026-09-24T02:13:00+00:00",
-            interrupted_reruns=_MAX_INTERRUPTED_RERUNS,
         )
         result_path = tmp_path / "result.md"
         task = Task(uuid=UUID_A, command="sleep 30", result_path=str(result_path))
@@ -149,7 +163,6 @@ class TestAdoptOrphansInterrupted:
         adopted = launcher.adopt_orphans({UUID_A: task})
 
         assert UUID_A not in adopted
-        assert UUID_A not in launcher._pending_reruns
         assert is_done(str(done), UUID_A)
         content = (done / UUID_A).read_text(encoding="utf-8").strip()
         assert content == DONE_ORPHANED_ON_RESTART
@@ -161,7 +174,7 @@ class TestAdoptOrphansInterrupted:
 
 
 class TestRerunAfterInterrupt:
-    """AC-2: after adopt, pending_reruns entry is used on launch."""
+    """AC-2: after adopt, task-counts rerun_pending is used on launch."""
 
     def test_launch_with_pending_rerun_sets_env_and_reruns_counter(self, tmp_path):
         launcher = _make_launcher(tmp_path)
@@ -172,7 +185,7 @@ class TestRerunAfterInterrupt:
         result_path = str(jobs / f"result-{UUID_A}.md")
         Path(result_path).parent.mkdir(parents=True, exist_ok=True)
 
-        launcher._pending_reruns[UUID_A] = 1
+        write_counts(jobs, UUID_A, TaskCounts(interrupted_reruns=1, rerun_pending=True))
 
         task = Task(
             uuid=UUID_A,
@@ -182,7 +195,7 @@ class TestRerunAfterInterrupt:
         launched = launcher.launch(UUID_A, task)
         assert launched
 
-        assert UUID_A not in launcher._pending_reruns
+        assert read_counts(jobs, UUID_A).rerun_pending is False
 
         def _poll():
             launcher.check_completions()

@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,6 +33,7 @@ from ghdag.core.vocabulary import (
 from ghdag.io.audit import append_audit_record, now_ts
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import init_redact_patterns, redact_text
+from ghdag.io.task_counts import read_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.engines import read_ps
 from ghdag.llm.quota_probe import (
@@ -318,7 +320,6 @@ class TaskLauncher:
         self._adopted: dict[str, AdoptedTask] = {}
         self._cancelled: set[str] = set()
         self._interrupting: set[str] = set()
-        self._pending_reruns: dict[str, int] = {}
         self._session_store = SessionStore(self._state_dir() / ".sessions")
         self._quota_gate_holder: list[QuotaGate] = [
             quota_gate
@@ -379,7 +380,6 @@ class TaskLauncher:
             process_host=self._process_host,
             node_hosts=self._node_hosts,
             adopted=self._adopted,
-            pending_reruns=self._pending_reruns,
             quota_gate_holder=self._quota_gate_holder,
             report_failure=self._report_orphan_failure,
             cleanup_control_files=self._cleanup_control_files,
@@ -629,8 +629,9 @@ class TaskLauncher:
             self._restore_task_after_resume(task, command_before_resume)
             return False
 
-        interrupted_reruns = self._pending_reruns.pop(uuid, None)
-        previous_attempt = "interrupted" if interrupted_reruns is not None else None
+        queue_dir = self._state_dir()
+        counts = read_counts(queue_dir, uuid)
+        previous_attempt = "interrupted" if counts.rerun_pending else None
 
         prep = self.node_launch.prepare(uuid, task, plan, deps, cwd, redo=redo_info)
         if prep.outcome != "proceed":
@@ -668,9 +669,10 @@ class TaskLauncher:
             rt.proc,
             task,
             launch_engine,
-            interrupted_reruns,
             node=prep.node,
         )
+        if counts.rerun_pending:
+            write_counts(queue_dir, uuid, replace(counts, rerun_pending=False))
         self.node_launch.started(uuid, task, prep, command_before_resume)
         try:
             self._hooks.on_task_start(uuid, task)
@@ -1158,7 +1160,6 @@ class TaskLauncher:
         proc: subprocess.Popen,
         task: Task,
         engine: str | None,
-        interrupted_reruns: int | None = None,
         *,
         node: str | None = None,
     ) -> None:
@@ -1183,8 +1184,6 @@ class TaskLauncher:
             "started_at": datetime.now(timezone.utc).isoformat(),
             "has_resume": "resumed_session_id" in task.annotations,
         }
-        if interrupted_reruns is not None:
-            payload["interrupted_reruns"] = interrupted_reruns
         if node is not None:
             payload["node"] = node
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
