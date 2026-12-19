@@ -104,6 +104,28 @@ def test_record_writes_usage_breakdown(tmp_path):
     assert empty["session_id"] is None
 
 
+def test_record_includes_token_count_version_when_set(tmp_path):
+    """Refs #10348 AC3."""
+    output = tmp_path / "metrics.jsonl"
+    recorder = MetricsRecorder(output)
+    recorder.record(make_metrics(uuid="u-ver", token_count_version=2))
+    with_version = json.loads(output.read_text().splitlines()[0])
+    assert with_version["token_count_version"] == 2
+
+
+def test_record_omits_token_count_version_when_none(tmp_path):
+    """Refs #10348 AC3."""
+    output = tmp_path / "metrics.jsonl"
+    recorder = MetricsRecorder(output)
+    recorder.record(make_metrics(uuid="u-plain"))
+    plain = json.loads(output.read_text().splitlines()[0])
+    assert "token_count_version" not in plain
+    baseline_keys = set(plain.keys())
+    recorder.record(make_metrics(uuid="u-ver2", token_count_version=2))
+    with_version = json.loads(output.read_text().splitlines()[1])
+    assert with_version.keys() - baseline_keys == {"token_count_version"}
+
+
 def test_record_expands_additional_tags(tmp_path):
     """When additional_tags is set, expand key-value pairs onto the JSONL record."""
     output = tmp_path / "metrics.jsonl"
