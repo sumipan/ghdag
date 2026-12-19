@@ -102,6 +102,31 @@ class NetworkError(GitHubApiError):
     code = "GITHUB_NETWORK"
 
 
+class EnginePausedError(GhdagError):
+    """All candidate engines for a step are quota-paused during enqueue."""
+
+    code = "ENGINE_PAUSED"
+    exit_code = 1
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        step_id: str,
+        engines: tuple[str, ...],
+        reason: str | None,
+        resume_at: datetime | None,
+        hint: str | None = None,
+    ) -> None:
+        self.step_id = step_id
+        self.engines = engines
+        self.reason = reason
+        self.resume_at = resume_at
+        if hint is None and resume_at is not None:
+            hint = resume_at.isoformat()
+        super().__init__(message, hint=hint)
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 
