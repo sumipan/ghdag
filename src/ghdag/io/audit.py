@@ -217,6 +217,7 @@ def write_task_exit_audit(
     orchestration_id: str | None = None,
     env_denied_count: int | None = None,
     stderr_path: str | None = None,
+    token_count_version: int | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
     denied = env_denied_count
@@ -241,6 +242,8 @@ def write_task_exit_audit(
     }
     if denied is not None and denied > 0:
         record["env_denied_count"] = denied
+    if token_count_version is not None:
+        record["token_count_version"] = token_count_version
 
     try:
         append_audit_record(audit_path, record)

@@ -96,6 +96,27 @@ class TestAuditHooks:
             failure_class=failure_class,
         )
 
+    def test_on_task_success_writes_token_count_version(self, tmp_path):
+        """Refs #10348 AC5."""
+        audit_path = tmp_path / "audit.jsonl"
+        hooks = AuditHooks(audit_path=audit_path)
+        metrics = TaskMetrics(
+            uuid=UUID,
+            engine="claude",
+            model="claude-sonnet-4-6",
+            wall_time_sec=10.5,
+            token_count=1500,
+            status="success",
+            started_at=_FIXED_STARTED_AT,
+            finished_at=_FIXED_STARTED_AT + 10.5,
+            token_count_version=2,
+        )
+        hooks.on_task_success(UUID, _make_task(), metrics)
+
+        r = json.loads(audit_path.read_text().strip())
+        assert r["event_type"] == "task_complete"
+        assert r["token_count_version"] == 2
+
     def test_dep_failed_failure_class(self, tmp_path):
         audit_path = tmp_path / "audit.jsonl"
         hooks = AuditHooks(audit_path=audit_path)

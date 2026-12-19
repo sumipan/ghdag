@@ -71,6 +71,8 @@ class MetricsRecorder:
             "num_turns": metrics.num_turns,
             "session_id": metrics.session_id,
         }
+        if metrics.token_count_version is not None:
+            record["token_count_version"] = metrics.token_count_version
         if metrics.correlation_id is not None:
             record["correlation_id"] = metrics.correlation_id
         if metrics.additional_tags is not None:

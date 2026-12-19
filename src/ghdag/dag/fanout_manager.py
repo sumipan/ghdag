@@ -162,6 +162,7 @@ class FanOutManager:
             "output_tokens": metrics.output_tokens,
             "num_turns": metrics.num_turns,
             "session_id": metrics.session_id,
+            "token_count_version": metrics.token_count_version,
         }
 
     @staticmethod
@@ -210,6 +211,7 @@ class FanOutManager:
                 output_tokens=data.get("output_tokens"),
                 num_turns=data.get("num_turns"),
                 session_id=data.get("session_id"),
+                token_count_version=data.get("token_count_version"),
             )
         except (TypeError, ValueError):
             return None
@@ -410,6 +412,7 @@ class FanOutManager:
                     correlation_id=parent_metrics.correlation_id,
                     failure_class=FailureClass.FANOUT_CHILD_FAILED,
                     request_id=parent_metrics.request_id,
+                    token_count_version=parent_metrics.token_count_version,
                 )
                 self._hooks.on_task_failure(
                     parent_uuid, parent_task, 0, DONE_FANOUT_CHILD_FAILED, failure_metrics
