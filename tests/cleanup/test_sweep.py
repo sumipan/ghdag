@@ -24,7 +24,7 @@ class TestSweepExtras:
     def test_sweep_archives_old_nonstandard_md(self, tmp_path):
         """AC12: non-standard-named .md files are swept"""
         queue_dir, archive_dir, done_dir, exec_md = _setup_dirs(tmp_path)
-        nonstandard = queue_dir / "20260324105832-gemini-deep-persona_y-result.md"
+        nonstandard = queue_dir / "20260324105832-gemini-deep-sample-result.md"
         nonstandard.write_text("result")
         _set_mtime(nonstandard, days_ago=8)
 
