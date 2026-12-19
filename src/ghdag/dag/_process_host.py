@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 WRAPPER_STARTED_MARKER = b"ghdag-wrap: started\n"
 QUOTA_REPORTS_BEGIN_MARKER = b"ghdag-quota-reports: begin\n"
 QUOTA_REPORTS_END_MARKER = b"ghdag-quota-reports: end\n"
+TASK_RECORDS_BEGIN_MARKER = b"ghdag-task-records: begin\n"
+TASK_RECORDS_END_MARKER = b"ghdag-task-records: end\n"
 
 _SSH_ARGV: list[str] = [
     "ssh",
@@ -182,9 +184,10 @@ def split_wrapper_marker(stderr: bytes) -> tuple[bool, bytes]:
     return False, stderr
 
 
-def split_quota_reports(stderr: bytes) -> tuple[bytes, list[bytes]]:
-    """Extract quota report lines from the tail of remote *stderr*."""
-    begin = QUOTA_REPORTS_BEGIN_MARKER
+def _split_marked_block(
+    stderr: bytes, begin: bytes, end: bytes,
+) -> tuple[bytes, list[bytes]]:
+    """Extract non-empty lines between *begin* and *end*, keeping outer stderr."""
     idx = stderr.rfind(begin)
     if idx == -1:
         return stderr, []
@@ -192,13 +195,36 @@ def split_quota_reports(stderr: bytes) -> tuple[bytes, list[bytes]]:
     if before.endswith(b"\n"):
         before = before[:-1]
     block = stderr[idx + len(begin) :]
-    end_idx = block.find(QUOTA_REPORTS_END_MARKER)
+    end_idx = block.find(end)
     if end_idx == -1:
         body = block
+        after = b""
     else:
         body = block[:end_idx]
+        after = block[end_idx + len(end) :]
     lines = [line for line in body.splitlines() if line.strip()]
-    return before, lines
+    if not after:
+        return before, lines
+    tail = after.lstrip(b"\n")
+    if before:
+        if not before.endswith(b"\n"):
+            before = before + b"\n"
+        return before + tail, lines
+    return tail, lines
+
+
+def split_quota_reports(stderr: bytes) -> tuple[bytes, list[bytes]]:
+    """Extract quota report lines from the tail of remote *stderr*."""
+    return _split_marked_block(
+        stderr, QUOTA_REPORTS_BEGIN_MARKER, QUOTA_REPORTS_END_MARKER,
+    )
+
+
+def split_task_records(stderr: bytes) -> tuple[bytes, list[bytes]]:
+    """Extract task record JSONL lines from remote *stderr*."""
+    return _split_marked_block(
+        stderr, TASK_RECORDS_BEGIN_MARKER, TASK_RECORDS_END_MARKER,
+    )
 
 
 def _stderr_tail(stderr: bytes, lines: int = 3) -> str:
@@ -263,7 +289,9 @@ def build_wrapper_script() -> str:
         'f=".ghdag/$2.pgid"; '
         'qv=".ghdag/$2.quota-view.json"; '
         'qr=".ghdag/$2.quota-reports.jsonl"; '
+        'tr=".ghdag/$2.records.jsonl"; '
         'rm -f "$qr"; '
+        'export GHDAG_TASK_RECORDS="$(pwd)/$tr"; '
         'if [ -f "$qv" ]; then export GHDAG_QUOTA_VIEW="$(pwd)/$qv"; fi; '
         "exec 3>&2 2>/dev/null; "
         "set -m; "
@@ -276,6 +304,13 @@ def build_wrapper_script() -> str:
         "set +m; "
         'echo "$pid" > "$f"; '
         'wait "$pid"; rc=$?; '
+        'if [ -f "$tr" ] && [ -s "$tr" ]; then '
+        '{ printf "\\n" >&3; '
+        'printf "ghdag-task-records: begin\\n" >&3; '
+        'cat "$tr" >&3; '
+        'printf "ghdag-task-records: end\\n" >&3; '
+        '} && rm -f "$tr"; '
+        'fi; '
         'if [ -f "$qr" ] && [ -s "$qr" ]; then '
         'printf "\\n" >&3; '
         'printf "ghdag-quota-reports: begin\\n" >&3; '

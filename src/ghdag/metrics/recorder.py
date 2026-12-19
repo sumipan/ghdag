@@ -17,6 +17,27 @@ class MetricsRecorder:
         self._output_path = Path(output_path)
         self._tz_name = tz_name
 
+    def append_record(self, record: dict) -> None:
+        """Append one pre-built JSON object as a line (same locking as :meth:`record`)."""
+        try:
+            line = json.dumps(record, ensure_ascii=False) + "\n"
+            with open(self._output_path, "a", encoding="utf-8") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                try:
+                    f.write(line)
+                finally:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+        except Exception as exc:
+            warnings.warn(
+                f"MetricsRecorder: failed to append record: {exc}",
+            )
+            try:
+                error_log = Path(str(self._output_path) + ".errors.log")
+                with open(error_log, "a", encoding="utf-8") as f:
+                    f.write(traceback.format_exc())
+            except Exception:
+                pass
+
     def record(self, metrics: TaskMetrics) -> None:
         """Append one JSONL line (exclusive lock via fcntl.LOCK_EX). Exceptions are caught internally."""
         try:
