@@ -54,6 +54,11 @@ def audit_path(tmp_path):
 
 
 @pytest.fixture
+def metrics_path(tmp_path):
+    return tmp_path / "jobs" / "metrics.jsonl"
+
+
+@pytest.fixture
 def fixed_now():
     return datetime(2026, 6, 13, 12, 0, 0, tzinfo=JST).timestamp()
 
@@ -85,36 +90,139 @@ class TestAggregateTaskStatus:
         assert "period_end" in result
 
 class TestAggregateTokenUsage:
-    def test_null_token_count_excluded(self, audit_path, fixed_now):
+    def test_sums_cost_and_breakdown_per_correlation(
+        self, metrics_path, fixed_now,
+    ):
+        """Refs #10349 AC1."""
         from ghdag.ui.dashboard import aggregate_token_usage
 
-        _write_events(audit_path, [
-            {"event_type": "task_complete", "status": "success", "token_count": 100,
-             "correlation_id": "c1", "timestamp": _ts(-1), "uuid": "u1"},
-            {"event_type": "task_complete", "status": "success", "token_count": None,
-             "correlation_id": "c1", "timestamp": _ts(-2), "uuid": "u2"},
+        in_period = fixed_now - 3600.0
+        _write_events(metrics_path, [
+            {
+                "uuid": "u1",
+                "correlation_id": "c1",
+                "finished_at": in_period,
+                "cost_usd": 0.5,
+                "input_tokens": 10,
+                "output_tokens": 100,
+                "cache_read_tokens": 1000,
+                "cache_creation_tokens": 50,
+            },
+            {
+                "uuid": "u2",
+                "correlation_id": "c1",
+                "finished_at": in_period,
+                "cost_usd": 0.25,
+                "input_tokens": 20,
+                "output_tokens": 200,
+                "cache_read_tokens": 2000,
+                "cache_creation_tokens": 60,
+            },
         ])
 
         with patch("ghdag.ui.dashboard.time.time", return_value=fixed_now):
-            result = aggregate_token_usage(audit_path, since_sec=86400.0)
+            result = aggregate_token_usage(metrics_path, since_sec=86400.0)
 
-        assert result["grand_total_tokens"] == 100
-        assert result["by_correlation"][0]["total_tokens"] == 100
-        assert result["by_correlation"][0]["task_count"] == 1
+        assert len(result["by_correlation"]) == 1
+        row = result["by_correlation"][0]
+        assert row["correlation_id"] == "c1"
+        assert row["task_count"] == 2
+        assert row["cost_usd"] == 0.75
+        assert row["input_tokens"] == 30
+        assert row["output_tokens"] == 300
+        assert row["cache_read_tokens"] == 3000
+        assert row["cache_creation_tokens"] == 110
 
-    def test_default_warn_threshold(self, audit_path, fixed_now):
+    def test_skips_rows_outside_period_or_without_correlation(
+        self, metrics_path, fixed_now,
+    ):
+        """Refs #10349 AC2."""
         from ghdag.ui.dashboard import aggregate_token_usage
 
-        _write_events(audit_path, [
-            {"event_type": "task_complete", "status": "success", "token_count": 500_001,
-             "correlation_id": "c1", "timestamp": _ts(-1), "uuid": "u1"},
+        in_period = fixed_now - 3600.0
+        _write_events(metrics_path, [
+            {
+                "uuid": "u1",
+                "correlation_id": "c1",
+                "finished_at": in_period,
+                "cost_usd": 0.42,
+                "input_tokens": 1,
+                "output_tokens": 2,
+                "cache_read_tokens": 3,
+                "cache_creation_tokens": 4,
+            },
+            {
+                "uuid": "u2",
+                "correlation_id": "c1",
+                "finished_at": fixed_now - 90000.0,
+                "cost_usd": 99.0,
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "cache_read_tokens": 1,
+                "cache_creation_tokens": 1,
+            },
+            {
+                "uuid": "u3",
+                "finished_at": in_period,
+                "cost_usd": 50.0,
+                "input_tokens": 1,
+                "output_tokens": 1,
+                "cache_read_tokens": 1,
+                "cache_creation_tokens": 1,
+            },
         ])
 
         with patch("ghdag.ui.dashboard.time.time", return_value=fixed_now):
-            result = aggregate_token_usage(audit_path, since_sec=86400.0)
+            result = aggregate_token_usage(metrics_path, since_sec=86400.0)
 
-        assert result["warn_threshold"] == 500_000
-        assert result["by_correlation"][0]["over_threshold"] is True
+        assert len(result["by_correlation"]) == 1
+        row = result["by_correlation"][0]
+        assert row["task_count"] == 1
+        assert row["cost_usd"] == 0.42
+
+    def test_null_fields_count_as_zero_and_sort_by_cost(
+        self, metrics_path, fixed_now,
+    ):
+        """Refs #10349 AC3."""
+        from ghdag.ui.dashboard import aggregate_token_usage
+
+        in_period = fixed_now - 3600.0
+        _write_events(metrics_path, [
+            {
+                "uuid": "u1",
+                "correlation_id": "low",
+                "finished_at": in_period,
+                "cost_usd": 0.1,
+                "input_tokens": None,
+                "output_tokens": None,
+                "cache_read_tokens": None,
+                "cache_creation_tokens": None,
+            },
+            {
+                "uuid": "u2",
+                "correlation_id": "high",
+                "finished_at": in_period,
+                "cost_usd": 2.0,
+                "input_tokens": 5,
+                "output_tokens": 6,
+                "cache_read_tokens": 7,
+                "cache_creation_tokens": 8,
+            },
+        ])
+
+        with patch("ghdag.ui.dashboard.time.time", return_value=fixed_now):
+            result = aggregate_token_usage(metrics_path, since_sec=86400.0)
+
+        assert [r["correlation_id"] for r in result["by_correlation"]] == [
+            "high", "low",
+        ]
+        low = result["by_correlation"][1]
+        assert low["task_count"] == 1
+        assert low["cost_usd"] == 0.1
+        assert low["input_tokens"] == 0
+        assert low["output_tokens"] == 0
+        assert low["cache_read_tokens"] == 0
+        assert low["cache_creation_tokens"] == 0
 
 
 class TestDashboardApiEndpoints:
@@ -166,11 +274,21 @@ class TestDashboardApiEndpoints:
         finally:
             server.shutdown()
 
-    def test_dashboard_tokens_endpoint(self, tmp_path, fixed_now):
-        audit_path = tmp_path / "jobs" / "audit.jsonl"
-        _write_events(audit_path, [
-            {"event_type": "task_complete", "status": "success", "token_count": 1000,
-             "correlation_id": "c1", "timestamp": _ts(-1), "uuid": "u1"},
+    def test_dashboard_tokens_endpoint_reads_metrics(self, tmp_path, fixed_now):
+        """Refs #10349 AC4."""
+        metrics_path = tmp_path / "jobs" / "metrics.jsonl"
+        in_period = fixed_now - 3600.0
+        _write_events(metrics_path, [
+            {
+                "uuid": "u1",
+                "correlation_id": "c1",
+                "finished_at": in_period,
+                "cost_usd": 1.25,
+                "input_tokens": 100,
+                "output_tokens": 200,
+                "cache_read_tokens": 300,
+                "cache_creation_tokens": 40,
+            },
         ])
         (tmp_path / "jobs").mkdir(parents=True, exist_ok=True)
         (tmp_path / "jobs" / "exec.jsonl").write_text("", encoding="utf-8")
@@ -179,11 +297,18 @@ class TestDashboardApiEndpoints:
         try:
             with patch("ghdag.ui.dashboard.time.time", return_value=fixed_now):
                 resp = urllib_request.urlopen(
-                    f"http://127.0.0.1:{port}/api/dashboard/tokens?threshold=500", timeout=5,
+                    f"http://127.0.0.1:{port}/api/dashboard/tokens?threshold=500",
+                    timeout=5,
                 )
                 data = json.loads(resp.read().decode("utf-8"))
-            assert data["grand_total_tokens"] == 1000
-            assert data["warn_threshold"] == 500
+            row = data["by_correlation"][0]
+            assert row["cost_usd"] == 1.25
+            assert row["input_tokens"] == 100
+            assert row["output_tokens"] == 200
+            assert row["cache_read_tokens"] == 300
+            assert row["cache_creation_tokens"] == 40
+            assert "grand_total_tokens" not in data
+            assert "warn_threshold" not in data
         finally:
             server.shutdown()
 
