@@ -7,6 +7,7 @@ success / empty agent_message / auth failure (401 Unauthorized error events).
 from __future__ import annotations
 
 import dataclasses
+import json
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.core.engine_spec import ENGINE_SPECS
-from ghdag.core.models.metrics import QuotaWindow, TokenUsage
+from ghdag.core.models.metrics import QuotaWindow
 from ghdag.core.ports.output import EngineErrorKind
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
@@ -25,28 +26,32 @@ _EMPTY = (_FIXTURES / "codex_jsonl_empty.jsonl").read_bytes()
 _AUTH_FAIL = (_FIXTURES / "codex_jsonl_auth_fail.jsonl").read_bytes()
 
 
-def _token_breakdown_total(usage: TokenUsage) -> int:
-    return (
-        (usage.input_tokens or 0)
-        + (usage.output_tokens or 0)
-        + (usage.cache_read_tokens or 0)
-        + (usage.cache_creation_tokens or 0)
-    )
+def _turn_completed_usage(stdout: bytes) -> dict[str, int]:
+    for line in stdout.decode("utf-8").splitlines():
+        obj = json.loads(line)
+        if obj.get("type") == "turn.completed":
+            raw = obj["usage"]
+            assert isinstance(raw, dict)
+            return raw
+    raise AssertionError("turn.completed with usage not found in fixture")
 
 
 class TestCodexJsonlAdapterExtraction:
     def test_extract_token_usage_aligns_input_and_counts_cache(self):
-        """Refs #10346 AC3 — input excludes cached; token_count matches four-field sum."""
+        """Refs #10346 AC3 — input excludes cached; token_count uses raw usage fields."""
+        raw_usage = _turn_completed_usage(_SUCCESS)
         adapter = CodexJsonlAdapter()
         usage = adapter.extract_token_usage(_SUCCESS, b"")
         assert usage is not None
-        assert usage.token_count == _token_breakdown_total(usage)
         assert usage.token_count_version == 2
-        assert (usage.cache_read_tokens or 0) >= 0
-        assert usage.input_tokens == (usage.token_count or 0) - (
-            (usage.output_tokens or 0)
-            + (usage.cache_read_tokens or 0)
-            + (usage.cache_creation_tokens or 0)
+        assert usage.input_tokens == (
+            raw_usage["input_tokens"] - raw_usage["cached_input_tokens"]
+        )
+        assert usage.output_tokens == raw_usage["output_tokens"]
+        assert usage.token_count == (
+            raw_usage["input_tokens"]
+            + raw_usage["output_tokens"]
+            + raw_usage["cache_write_input_tokens"]
         )
 
     def test_extract_token_usage_without_usage_dict_returns_none(self):
