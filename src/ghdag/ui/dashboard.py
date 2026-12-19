@@ -150,6 +150,10 @@ def aggregate_token_usage(
                 bucket[field] += _numeric_sum(row.get(field))
             task_counts[cid] += 1
 
+    sorted_items = sorted(
+        sums.items(),
+        key=lambda item: (-item[1]["cost_usd"], item[0]),
+    )
     by_correlation = [
         {
             "correlation_id": cid,
@@ -160,11 +164,8 @@ def aggregate_token_usage(
             "cache_read_tokens": int(bucket["cache_read_tokens"]),
             "cache_creation_tokens": int(bucket["cache_creation_tokens"]),
         }
-        for cid, bucket in sums.items()
+        for cid, bucket in sorted_items
     ]
-    by_correlation.sort(
-        key=lambda row: (-row["cost_usd"], row["correlation_id"]),
-    )
 
     return {"by_correlation": by_correlation}
 
