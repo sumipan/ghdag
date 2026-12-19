@@ -4,7 +4,7 @@ ghdag is a local workflow foundation for agent work. It does three things, and o
 
 - **Intake** — turn a request into queued tasks. `ghdag watch` polls labelled Issues (GitHub, or a file-backed `LocalForge`), `ghdag trigger` dispatches one Issue, and the MCP tool `ghdag_enqueue` accepts tasks from an agent. All of them append lines to `exec.jsonl`.
 - **Execution** — `ghdag run` reads `exec.jsonl` and starts each task on your machine once its dependencies have succeeded. Tasks are local engine CLIs (`claude`, `cursor-agent`, `codex`, `gemini`) or `bash`.
-- **Recording** — every task leaves a `done/<uuid>` marker, lifecycle events in `audit.jsonl`, and a result file, so a run can be inspected and recovered after the fact.
+- **Recording** — every task leaves a `done/<uuid>` marker, lifecycle events in `audit.jsonl`, and a result file, so a run can be inspected and recovered after the fact. ([Guarantees and limits](#guarantees-and-limits))
 
 Intake and execution are separate processes that share nothing but files on disk. There is no server, no hosted runner and no database: coordination is the queue file, a few runtime directories and `fcntl` locks.
 
@@ -577,7 +577,7 @@ The intake side and the execution side never import each other; `import-linter` 
 | Stall guard | For cursor tasks, a `cat` child that sits at zero CPU for 180 seconds is sent SIGTERM (audit event `stall_guard`). The limit is fixed and the guard cannot be turned off |
 | First SIGTERM / SIGINT | Stops launching, records `interrupted_at` for the running tasks, and waits for them up to `task_timeout` (no wait when it is `None`); whatever remains is terminated |
 | Second SIGTERM / SIGINT | Exits immediately |
-| Restart | Tasks found in `running/` are adopted if their process is alive and closed with `ORPHANED_ON_RESTART` if not. Tasks interrupted by a shutdown are relaunched once with the same UUID and `GHDAG_PREVIOUS_ATTEMPT=interrupted` |
+| Restart | On startup, live tasks in `running/` are adopted; dead non-exclusive tasks are relaunched once with the same UUID (`GHDAG_PREVIOUS_ATTEMPT=interrupted`), then closed with `ORPHANED_ON_RESTART`; exclusive tasks are not rerun. See [Guarantees and limits](#guarantees-and-limits) |
 
 ### Execution nodes
 
@@ -1322,11 +1322,63 @@ The `STEP_*` codes of workflow validation are listed under [Workflow YAML](#work
 | `WaitQuotaParseError` | `ghdag.dag._util` | Dataclass describing a `status: wait_quota` reply block that could not be parsed (or a missing one); the task is then treated as failed |
 | `CommitResult` | `ghdag.vcs.sink` (also `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`) |
 
+## Guarantees and limits
+
+ghdag documents what the current code actually does. The guarantees below apply **on one machine** (the host where the runner and queue directory live). They are not a promise beyond that scope.
+
+### One machine
+
+| Topic | What the runner does |
+|---|---|
+| Scope | Guarantees cover the queue directory, its runtime state and the local or SSH-launched processes the runner controls on that deployment |
+| One runner per queue | `DagEngine` takes an exclusive `fcntl` lock on `<queue dir>/.ghdag.lock`; a second runner on the same queue stops immediately |
+| Done markers | `mark_done` writes `done/<uuid>` under an `fcntl` lock on the marker file |
+| Execution nodes | Task state stays on the runner machine. When `ssh` fails before a task starts, the task returns to waiting and the node is skipped for 60 seconds (`node-unreachable.json`) |
+| Multiple machines | ghdag does not coordinate queues across hosts. There is no cross-machine recovery or ownership guarantee |
+
+### Runner restart
+
+When the runner starts, it reads `running/<uuid>.json` and decides whether to adopt the process, relaunch the task or close it (`OrphanAdopter.adopt` / `reap` in `orphans.py`). Outcomes depend on the file, whether `interrupted_at` was recorded at shutdown, whether the process group still exists, and whether the task is exclusive (`annotations._exclusive` / `"true"`).
+
+| State in `running/` | Non-exclusive task | Exclusive task (`_exclusive`) |
+|---|---|---|
+| Corrupt or unreadable JSON | `ORPHANED_ON_RESTART` | `ORPHANED_ON_RESTART` |
+| Interrupted (`interrupted_at` set), process still alive | Stop it (SIGTERM, then SIGKILL after `kill_grace`), then relaunch | Adopt (keep running) |
+| Interrupted, process already dead | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
+| No interruption record, process alive | Adopt | Adopt |
+| No interruption record, process dead | Relaunch | `ORPHANED_ON_RESTART` |
+
+- **Relaunch** reuses the same task UUID once. The runner sets `GHDAG_PREVIOUS_ATTEMPT=interrupted` on that attempt. After `_MAX_INTERRUPTED_RERUNS` (1) relaunch, the task is closed with `ORPHANED_ON_RESTART`.
+- **Adopt** means the new runner does not own the task's stdout or exit code. When the adopted process eventually exits, `reap` applies the same rules as for a dead process (non-exclusive tasks may still be relaunched once).
+- Non-exclusive task commands may therefore run **twice** (at least once, at most twice). Commands should tolerate a second run; use `GHDAG_PREVIOUS_ATTEMPT` to handle leftovers from an interrupted attempt.
+
+### Records
+
+What typically remains after tasks finish:
+
+- Done markers under `done/<uuid>`
+- Lifecycle lines in `audit.jsonl` (and rotated `audit.<UTC timestamp>.jsonl` files)
+- Result files and stderr logs where a task wrote them
+
+Audit and metrics files are ordinary append-only logs. Lines are not chained with hashes or signatures.
+
+When a record cannot be written (`OSError`, including rotation failure), ghdag logs `[audit] warning: …` on stderr and continues the run. Gaps in the audit trail are possible. Operators who cannot tolerate missing records should monitor stderr (and disk space) for those warnings.
+
+### Retention
+
+**How long to keep records, and where, is the operator's decision.** ghdag rotates and archives but does not delete audit history by itself.
+
+| Mechanism | Behavior |
+|---|---|
+| `audit.jsonl` rotation | When the file exceeds 64 MiB it is renamed to `audit.<UTC timestamp>.jsonl` (for example `audit.2026-01-31T09-00-00.jsonl`). ghdag does not delete `audit.jsonl` or any rotated audit file |
+| `ghdag cleanup` | Moves completed task orders, results and stderr under `<archive>/YYYY-MM/` (orphans under `<archive>/YYYY-MM/orphan/`). It removes the matching `exec.jsonl` lines and done markers for archived tasks. It does **not** modify `audit.jsonl` or existing archive contents |
+| Deletion and off-site copy | Outside ghdag: operators choose retention, storage location and when to remove old audit or archive files |
+
 ## Not in Scope
 
 - Not a hosted CI service: ghdag runs where you start it and uses no hosted runners.
 - Not an LLM SDK: engines are invoked through their own CLIs, and ghdag never calls a model HTTP API.
-- Not a distributed scheduler: one runner per queue directory, coordinated through local files and `fcntl` locks.
+- Not a distributed scheduler: one runner per queue directory, coordinated through local files and `fcntl` locks. See [Guarantees and limits](#guarantees-and-limits) for what is guaranteed on one machine.
 - Not a general git client: `ghdag.vcs` commits only owned path prefixes and never resolves a conflict for you.
 - No agents, personas or chat integrations: applications build those on top of the intake and execution primitives.
 
