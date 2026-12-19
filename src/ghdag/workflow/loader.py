@@ -771,7 +771,6 @@ def _parse(
                     resume_from_task=s.get("resume_from_task"),
                     resume_required=bool(s.get("resume_required", False)),
                     permission=s.get("permission"),
-                    skill_name=s.get("skill_name"),
                     render=s.get("render", "frozen"),
                     env_passthrough=list(s.get("env_passthrough") or []),
                     node_label=s.get("node_label"),

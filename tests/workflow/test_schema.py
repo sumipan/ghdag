@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from ghdag.core.models.workflow import StepConfig
+from ghdag.core.models.workflow import STEP_KEYS, StepConfig
+from ghdag.schemas import load_schema
 
 
 class TestAC1AgentFieldRemoved:
@@ -35,4 +36,14 @@ class TestStepConfigOptionalModel:
     def test_template_and_model_positional(self):
         step = StepConfig("t", "m")
         assert step.model == "m"
+
+
+def test_skill_name_is_absent_from_step_model_and_schema() -> None:
+    """Issue Refs #10022 — step model, STEP_KEYS, and JSON Schema omit skill_name."""
+    with pytest.raises(TypeError):
+        StepConfig(template="x", skill_name="y")  # type: ignore[call-arg]
+    assert "skill_name" not in STEP_KEYS
+    schema = load_schema("workflow-config")
+    step_props = schema["$defs"]["step"]["properties"]
+    assert "skill_name" not in step_props
 

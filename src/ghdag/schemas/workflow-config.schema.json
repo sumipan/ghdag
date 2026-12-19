@@ -176,10 +176,6 @@
           ],
           "description": "Permission preset for LLM engines."
         },
-        "skill_name": {
-          "type": "string",
-          "description": "Skill invoked for this step."
-        },
         "render": {
           "type": "string",
           "enum": ["frozen", "live"],

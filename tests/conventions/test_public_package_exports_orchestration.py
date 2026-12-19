@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
+
+import pytest
 
 # Issue Refs #6587 — orchestration packages.
 CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
@@ -23,16 +26,13 @@ CURATED_ORCHESTRATION_EXPORTS: dict[str, frozenset[str]] = {
     ),
     "ghdag.workflow": frozenset(
         {
-            "ConsumeEntry",
             "HandlerConfig",
-            "SkillIOSpec",
             "StepConfig",
             "TriggerConfig",
             "WorkflowConfig",
             "load_workflows",
             "WorkflowDispatcher",
             "transition",
-            "typecheck_dag",
         }
     ),
 }
@@ -43,3 +43,18 @@ def test_orchestration_public_exports_match_curated_contract() -> None:
     for module_name, expected in CURATED_ORCHESTRATION_EXPORTS.items():
         mod = importlib.import_module(module_name)
         assert frozenset(mod.__all__) == expected, module_name
+
+
+def test_removed_skill_typecheck_api_is_not_importable() -> None:
+    """Issue Refs #10022 — skill I/O typecheck API and module are removed."""
+    import ghdag.workflow as workflow_pkg
+
+    for removed in ("ConsumeEntry", "SkillIOSpec", "typecheck_dag"):
+        assert removed not in workflow_pkg.__all__
+    with pytest.raises(ImportError):
+        from ghdag.workflow import ConsumeEntry  # noqa: F401
+    with pytest.raises(ImportError):
+        from ghdag.workflow import SkillIOSpec  # noqa: F401
+    with pytest.raises(ImportError):
+        from ghdag.workflow import typecheck_dag  # noqa: F401
+    assert importlib.util.find_spec("ghdag.workflow.typecheck") is None
