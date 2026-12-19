@@ -36,6 +36,7 @@ from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
 from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import redact_text
+from ghdag.io.task_counts import remove_counts
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
@@ -428,8 +429,12 @@ def _apply_completion_state(
 
     if decision.done is not None:
         state_mark_done(services.config.exec_done_dir, uuid, decision.done)
+        remove_counts(_state_dir(services.config), uuid)
         if decision.result_action == ResultActionKind.UNLINK:
             _unlink_task_result(exit_ctx.task)
+
+    if decision.redo:
+        remove_counts(_state_dir(services.config), uuid)
 
     if decision.retry_audit:
         stderr_text = exit_ctx.stderr_text

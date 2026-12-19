@@ -15,11 +15,13 @@ from ghdag_dag_conftest_helpers import MemoryHooks
 from ghdag.core.stall_guard import StallTracker
 from ghdag.core.vocabulary import PIPELINE_REPLY_BLOCK_FAILED
 from ghdag.dag import completion_apply as completion_apply_mod
-from ghdag.dag.completion import CompletionDecision
-from ghdag.dag.completion_apply import RepairRelaunch
+from ghdag.dag.completion import CompletionDecision, ContractErrorFact
+from ghdag.dag.completion_apply import RepairRelaunch, _apply_completion_state
+from ghdag.dag.completion_facts import ExitContext
 from ghdag.dag.models import DagConfig, Task, _RunningProcess
-from ghdag.dag.repair_turn import engine_supports_repair_resume
+from ghdag.dag.repair_turn import engine_supports_repair_resume, prepare_repair_turn
 from ghdag.dag.task_launcher import TaskLauncher
+from ghdag.io.task_counts import TaskCounts, read_counts, write_counts
 from ghdag.quota import QuotaGate
 
 
@@ -240,12 +242,16 @@ class TestRepairTurn:
         uuid = "task-2"
         result = tmp_path / "jobs" / "result.md"
         result.write_text("```ghdag\n: bad\n```\n", encoding="utf-8")
+        write_counts(
+            tmp_path / "jobs",
+            uuid,
+            TaskCounts(repair_turns=1),
+        )
         task = Task(
             uuid=uuid,
             command="claude -p < order.md",
             engine="claude",
             result_path=str(result),
-            annotations={"repair_turns": "1"},
         )
         _seed_running(launcher, uuid, task)
         launcher._session_store.record(uuid, "claude", "sess-1")
@@ -470,3 +476,90 @@ class TestRepairTurn:
         rt = launcher._running[uuid]
         assert isinstance(rt.stall_tracker, StallTracker)
         assert rt.stall_tracker._root_pid == 4242
+
+
+def test_repair_turn_count_survives_restart(tmp_path: Path) -> None:
+    """Refs #10332 AC1 — repair turn count persists in task-counts across restarts."""
+    launcher = _make_launcher(tmp_path)
+    uuid = "repair-persist"
+    jobs = tmp_path / "jobs"
+    task = Task(
+        uuid=uuid,
+        command="claude -p < order.md",
+        engine="claude",
+        result_path=str(jobs / "result.md"),
+    )
+    launcher._session_store.record(uuid, "claude", "sess-1")
+    repair = ContractErrorFact("REPLY_BLOCK_INVALID", "bad", None)
+    config = launcher._config
+
+    popen_calls: list = []
+    with _deny_popen(popen_calls):
+        cmd = prepare_repair_turn(
+            uuid,
+            task,
+            "claude",
+            repair,
+            result_path=None,
+            config=config,
+            session_store=launcher._session_store,
+            quota_gate=launcher.quota_gate,
+        )
+    assert cmd is not None
+    assert not popen_calls
+    assert read_counts(jobs, uuid).repair_turns == 1
+    repair_orders = list(jobs.glob(f"*-claude-order-{uuid}-repair1.md"))
+    assert len(repair_orders) == 1
+
+    fresh_task = Task(
+        uuid=uuid,
+        command="claude -p < order.md",
+        engine="claude",
+        result_path=str(jobs / "result.md"),
+    )
+    assert (
+        prepare_repair_turn(
+            uuid,
+            fresh_task,
+            "claude",
+            repair,
+            result_path=None,
+            config=config,
+            session_store=launcher._session_store,
+            quota_gate=launcher.quota_gate,
+        )
+        is None
+    )
+    assert len(list(jobs.glob(f"*-claude-order-{uuid}-repair*.md"))) == 1
+
+
+def test_repair_turn_count_removed_on_done(tmp_path: Path) -> None:
+    """Refs #10332 AC2 — task-counts file removed when done marker is written."""
+    launcher = _make_launcher(tmp_path)
+    jobs = tmp_path / "jobs"
+    uuid = "repair-done"
+    write_counts(jobs, uuid, TaskCounts(repair_turns=1))
+    task = Task(uuid=uuid, command="true", engine="claude")
+    exit_ctx = ExitContext(
+        was_cancelled=False,
+        was_timeout=False,
+        task=task,
+        returncode=0,
+        stdout_data=b"",
+        stderr_bytes=b"",
+        stderr_text="",
+        started_at=1.0,
+        finished_at=2.0,
+        engine="claude",
+        model=None,
+    )
+    services = launcher._completion_services()
+    _apply_completion_state(
+        services,
+        uuid,
+        exit_ctx,
+        CompletionDecision(done="0"),
+        None,
+    )
+    assert read_counts(jobs, uuid) == TaskCounts()
+    assert not (jobs / "task-counts" / f"{uuid}.json").exists()
