@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from ghdag.core.engine_spec import ENGINE_SPECS
-from ghdag.core.models.metrics import QuotaWindow
+from ghdag.core.models.metrics import QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineErrorKind
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
@@ -25,7 +25,35 @@ _EMPTY = (_FIXTURES / "codex_jsonl_empty.jsonl").read_bytes()
 _AUTH_FAIL = (_FIXTURES / "codex_jsonl_auth_fail.jsonl").read_bytes()
 
 
+def _token_breakdown_total(usage: TokenUsage) -> int:
+    return (
+        (usage.input_tokens or 0)
+        + (usage.output_tokens or 0)
+        + (usage.cache_read_tokens or 0)
+        + (usage.cache_creation_tokens or 0)
+    )
+
+
 class TestCodexJsonlAdapterExtraction:
+    def test_extract_token_usage_aligns_input_and_counts_cache(self):
+        """Refs #10346 AC3 — input excludes cached; token_count matches four-field sum."""
+        adapter = CodexJsonlAdapter()
+        usage = adapter.extract_token_usage(_SUCCESS, b"")
+        assert usage is not None
+        assert usage.token_count == _token_breakdown_total(usage)
+        assert usage.token_count_version == 2
+        assert (usage.cache_read_tokens or 0) >= 0
+        assert usage.input_tokens == (usage.token_count or 0) - (
+            (usage.output_tokens or 0)
+            + (usage.cache_read_tokens or 0)
+            + (usage.cache_creation_tokens or 0)
+        )
+
+    def test_extract_token_usage_without_usage_dict_returns_none(self):
+        """Refs #10346 AC4."""
+        adapter = CodexJsonlAdapter()
+        assert adapter.extract_token_usage(b'{"type":"turn.completed"}\n', b"") is None
+
     def test_extract_result_text_from_success(self):
         adapter = CodexJsonlAdapter()
         assert adapter.extract_result_text(_SUCCESS, b"") == b"pong"

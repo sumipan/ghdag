@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ghdag.core.models.metrics import TokenUsage
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.adapters.cursor_stream import CursorStreamAdapter
 
@@ -21,7 +22,30 @@ _STREAM_REPRO = (_FIXTURES / "cursor_stream_repro.jsonl").read_bytes()
 _RETRIABLE_STDERR = (_FIXTURES / "cursor_stream_retriable_error.stderr").read_bytes()
 
 
+def _token_breakdown_total(usage: TokenUsage) -> int:
+    return (
+        (usage.input_tokens or 0)
+        + (usage.output_tokens or 0)
+        + (usage.cache_read_tokens or 0)
+        + (usage.cache_creation_tokens or 0)
+    )
+
+
 class TestCursorStreamAdapterExtraction:
+    def test_extract_token_usage_counts_cache_and_fills_breakdown(self):
+        """Refs #10346 AC2 — token_count sums four fields; input/output populated."""
+        adapter = CursorStreamAdapter()
+        usage = adapter.extract_token_usage(_STREAM_SUCCESS, b"")
+        assert usage is not None
+        assert usage.input_tokens is not None and usage.output_tokens is not None
+        assert usage.token_count == _token_breakdown_total(usage)
+        assert usage.token_count_version == 2
+
+    def test_extract_token_usage_without_usage_returns_none(self):
+        """Refs #10346 AC4."""
+        adapter = CursorStreamAdapter()
+        assert adapter.extract_token_usage(b'{"type":"result","result":"x"}\n', b"") is None
+
     def test_extract_result_text_from_stream_success(self):
         adapter = CursorStreamAdapter()
         assert adapter.extract_result_text(_STREAM_SUCCESS, b"") == b"pong"
