@@ -320,7 +320,7 @@ def test_kill_between_rerun_decision_and_launch(crash_workspace: Path) -> None:
             line = proc2.stderr.readline()
             if line == "":
                 break
-        assert proc2.poll() is not None
+        proc2.wait()
 
         proc3 = _start_runner(tmp_path, exec_jsonl)
         _read_until(proc3, "HOOK failure T")
