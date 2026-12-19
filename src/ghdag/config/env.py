@@ -27,6 +27,7 @@ __all__ = [
     "ghdag_forge_root",
     "ghdag_exec_jsonl",
     "ghdag_quota_view",
+    "ghdag_task_records",
     "codex_home",
     "MOVED_ENV",
     "reject_moved_env",
@@ -134,6 +135,11 @@ def ghdag_exec_jsonl() -> str | None:
 def ghdag_quota_view() -> str | None:
     """Return ``GHDAG_QUOTA_VIEW`` (quota view file ghdag passes to node tasks) if non-empty."""
     return os.environ.get("GHDAG_QUOTA_VIEW") or None
+
+
+def ghdag_task_records() -> str | None:
+    """Return ``GHDAG_TASK_RECORDS`` (task metrics JSONL sink path) if non-empty."""
+    return os.environ.get("GHDAG_TASK_RECORDS") or None
 
 
 def codex_home() -> Path:

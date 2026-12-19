@@ -25,6 +25,7 @@ from ghdag.dag._process_host import (
     build_wrapper_script,
     plan_node_inputs,
     split_stdin_redirect,
+    split_task_records,
     split_wrapper_marker,
 )
 
@@ -642,6 +643,23 @@ def test_gui_session_runs_stdout_stderr_and_exit_code(fake_launchctl: Path) -> N
     assert stderr == b"err\n"
     gui_root = fake_launchctl / ".ghdag" / "gui"
     assert not gui_root.exists() or not any(gui_root.iterdir())
+
+
+def test_gui_session_task_records_extracted_from_stderr(fake_launchctl: Path) -> None:
+    """Refs #10354 AC14."""
+    node = _gui_node(fake_launchctl)
+    command = (
+        'printf \'%s\\n\' \'{"event":"llm"}\' >> "$GHDAG_TASK_RECORDS"; '
+        "echo noise >&2; exit 0"
+    )
+    proc = _run_build_ssh_remote(node, "gui-records", command)
+    assert proc.returncode == 0
+    started, stderr = split_wrapper_marker(proc.stderr)
+    assert started is True
+    stderr, record_lines = split_task_records(stderr)
+    assert record_lines == [b'{"event":"llm"}']
+    assert stderr == b"noise\n"
+    assert not (fake_launchctl / ".ghdag" / "gui-records.records.jsonl").exists()
 
 
 def test_gui_session_forwards_stdin_exactly(fake_launchctl: Path) -> None:

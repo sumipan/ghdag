@@ -26,7 +26,7 @@ _USER_SETTINGS = frozenset(
     }
 )
 _OTHER_TOOLS = frozenset({"CODEX_HOME"})
-_PASSED_TO_TASKS = frozenset({"GHDAG_QUOTA_VIEW"})
+_PASSED_TO_TASKS = frozenset({"GHDAG_QUOTA_VIEW", "GHDAG_TASK_RECORDS"})
 _REJECTED_ONLY = frozenset(
     {
         "GHDAG_LLM_MODELS",
