@@ -275,7 +275,7 @@ def test_kill_after_done_marker(crash_workspace: Path) -> None:
 
         assert _line_count(u_count) == 1
         assert _line_count(d_count) == 1
-        assert not (done / "D").exists() or (done / "D").read_text(encoding="utf-8").strip() == "0"
+        assert (done / "D").read_text(encoding="utf-8").strip() == "0"
     finally:
         _cleanup_processes(tmp_path, proc)
 
