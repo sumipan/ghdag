@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import warnings
 from pathlib import Path
 
 import pytest
@@ -175,7 +176,10 @@ def test_bogus_push_policy_raises(tmp_path: Path) -> None:
 
 def test_dot_prefix_allows_every_path(tmp_path: Path) -> None:
     """Refs #10472 AC1."""
-    sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["."])
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        sink = LocalGitSink.create(tmp_path, owner="host", allow_prefixes=["."])
+    assert len(record) == 0
     _write(sink, "a/b.md", "a\n")
     _write(sink, "x.md", "x\n")
     result = sink.commit(["a/b.md", "x.md"], "host(x): add")
@@ -224,7 +228,3 @@ def test_dot_only_matches_exact_element(tmp_path: Path) -> None:
     _write(sink, "x.md", "x\n")
     with pytest.raises(OwnershipError):
         sink.commit(["x.md"], "host(x): root")
-
-
-
-
