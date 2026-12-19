@@ -106,6 +106,9 @@ def select_tests(repo: Path, changed: list[str]) -> list[str]:
         if mod is not None:
             selected.update(_matching_tests_for_module(repo, mod))
 
+    if any(posix.startswith(("src/", "tests/")) for posix in (c.replace("\\", "/") for c in changed)):
+        selected.update(_tests_under(repo, repo / "tests" / "conventions"))
+
     return sorted(selected)
 
 

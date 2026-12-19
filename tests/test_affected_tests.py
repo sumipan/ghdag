@@ -102,6 +102,46 @@ def test_no_affected_tests_writes_empty_junit(tmp_path: Path) -> None:
     assert 'tests="0"' in junit.read_text(encoding="utf-8")
 
 
+def test_conventions_selected_for_src_change(tmp_path: Path) -> None:
+    """Refs #10492: src change also selects all tests under tests/conventions/."""
+    repo = _init_repo(tmp_path)
+    _touch(repo, "tests/conventions/test_a.py")
+    _touch(repo, "tests/conventions/test_b.py")
+    _touch(repo, "tests/test_foo.py")
+
+    result = select_tests(repo, ["src/pkg/foo.py"])
+
+    assert result == [
+        "tests/conventions/test_a.py",
+        "tests/conventions/test_b.py",
+        "tests/test_foo.py",
+    ]
+
+
+def test_conventions_selected_for_test_change(tmp_path: Path) -> None:
+    """Refs #10492: direct test change also selects tests under tests/conventions/."""
+    repo = _init_repo(tmp_path)
+    _touch(repo, "tests/conventions/test_a.py")
+    _touch(repo, "tests/test_x.py")
+
+    result = select_tests(repo, ["tests/test_x.py"])
+
+    assert result == [
+        "tests/conventions/test_a.py",
+        "tests/test_x.py",
+    ]
+
+
+def test_conventions_not_selected_for_docs_only_change(tmp_path: Path) -> None:
+    """Refs #10492: docs-only changes do not pull in tests/conventions/."""
+    repo = _init_repo(tmp_path)
+    _touch(repo, "tests/conventions/test_a.py")
+
+    result = select_tests(repo, ["README.md", "docs/x.md"])
+
+    assert result == []
+
+
 def test_checks_yaml_test_command_points_to_existing_script() -> None:
     """Refs #8311 AC4: checks.yaml references the affected-tests script."""
     checks_path = ROOT / _CI_DIR / "checks.yaml"
