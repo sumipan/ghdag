@@ -38,8 +38,8 @@ def _quota_gate(tmp_path) -> QuotaGate:
 
 def test_enqueue_raises_and_writes_nothing_when_engine_paused(tmp_path) -> None:
     """Refs #10481 AC1."""
-    observed = datetime.now(JST)
-    resume_at = observed + timedelta(hours=1)
+    observed = _dt(12, 0)
+    resume_at = datetime(2999, 1, 1, tzinfo=JST)
     gate = _quota_gate(tmp_path)
     gate.report(
         engine="claude",
@@ -72,8 +72,8 @@ def test_enqueue_raises_and_writes_nothing_when_engine_paused(tmp_path) -> None:
 
 def test_enqueue_without_skip_if_paused_still_queues_when_paused(tmp_path) -> None:
     """Refs #10481 AC2."""
-    observed = datetime.now(JST)
-    resume_at = observed + timedelta(hours=1)
+    observed = _dt(12, 0)
+    resume_at = datetime(2999, 1, 1, tzinfo=JST)
     gate = _quota_gate(tmp_path)
     gate.report(
         engine="claude",
@@ -92,8 +92,8 @@ def test_enqueue_without_skip_if_paused_still_queues_when_paused(tmp_path) -> No
 
 def test_enqueue_route_raises_only_when_every_candidate_paused(tmp_path) -> None:
     """Refs #10481 AC3."""
-    observed = datetime.now(JST)
-    resume_at = observed + timedelta(hours=1)
+    observed = _dt(12, 0)
+    resume_at = datetime(2999, 1, 1, tzinfo=JST)
     gate = _quota_gate(tmp_path)
     gate.report(
         engine="claude",
@@ -178,8 +178,8 @@ def test_enqueue_skip_if_paused_queues_after_pause_ends(
 
 def test_enqueue_writes_no_step_when_a_later_step_is_paused(tmp_path) -> None:
     """Refs #10481 AC5."""
-    observed = datetime.now(JST)
-    resume_at = observed + timedelta(hours=1)
+    observed = _dt(12, 0)
+    resume_at = datetime(2999, 1, 1, tzinfo=JST)
     gate = _quota_gate(tmp_path)
     gate.report(
         engine="codex",
