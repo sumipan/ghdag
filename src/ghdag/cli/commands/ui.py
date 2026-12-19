@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
 from typing import cast
 
@@ -12,6 +13,7 @@ def cmd_ui(args) -> None:
     from ghdag.ui.server import run_server
 
     repo_root = Path(args.repo_root).resolve()
+    os.chdir(repo_root)
 
     run_server(
         repo_root=repo_root,
