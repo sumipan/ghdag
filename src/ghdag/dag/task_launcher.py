@@ -46,6 +46,12 @@ from ghdag.quota import QuotaGate, apply_task_reports
 
 from ._node_groups import NodeGroups
 from ._node_launch import NodeLaunch
+from ._node_records import (
+    forward_task_records,
+    local_records_path,
+    read_local_records,
+    records_node_name,
+)
 from ._node_state import NodeState
 from ._nodes import NodesFile, NodeSpec
 from ._process_host import (
@@ -53,6 +59,7 @@ from ._process_host import (
     SshProcessHost,
     _stderr_tail,
     split_quota_reports,
+    split_task_records,
     split_wrapper_marker,
 )
 from ._util import _stderr_reader, _stdout_reader
@@ -447,10 +454,15 @@ class TaskLauncher:
         if redo_env is None:
             info = self.redo.launch_info(uuid)
             redo_env = info.env() if info is not None else None
+        env = _task_env(uuid, task, previous_attempt, redo_env)
+        if host is None:
+            records_path = local_records_path(self._state_dir(), uuid)
+            records_path.parent.mkdir(parents=True, exist_ok=True)
+            env = {**env, "GHDAG_TASK_RECORDS": str(records_path)}
         proc = process_host.start(
             command,
             cwd=cwd,
-            env=_task_env(uuid, task, previous_attempt, redo_env),
+            env=env,
             capture_stdout=task.result_path is not None,
         )
         stdout_buf: io.BytesIO | None
@@ -805,8 +817,10 @@ class TaskLauncher:
             rt.host.release_inputs(uuid)
         self._join_reader_threads(rt)
         stderr_bytes = rt.stderr_buf.getvalue()
+        record_lines: list[bytes] = []
         if isinstance(rt.host, SshProcessHost):
             started, stderr_bytes = split_wrapper_marker(stderr_bytes)
+            stderr_bytes, record_lines = split_task_records(stderr_bytes)
             stderr_bytes, report_lines = split_quota_reports(stderr_bytes)
             if report_lines:
                 apply_task_reports(
@@ -817,6 +831,17 @@ class TaskLauncher:
                 )
         else:
             started = False
+            record_lines = read_local_records(local_records_path(self._state_dir(), uuid))
+        if record_lines:
+            forward_task_records(
+                record_lines,
+                uuid=uuid,
+                task=rt.task,
+                node=records_node_name(rt.node, self._nodes),
+                hooks=self._hooks,
+                audit_path=self._audit_path,
+                tz_name=self._config.timezone,
+            )
         stderr_text = stderr_bytes.decode("utf-8", errors="replace").strip()
         returncode = rt.proc.returncode if rt.proc.returncode is not None else 1
 

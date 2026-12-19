@@ -81,6 +81,12 @@ class _RunRecorder:
     def on_task_progress(self, uuid: str, event: dict) -> None:
         self._audit.on_task_progress(uuid, event)
 
+    def on_task_records(
+        self, uuid: str, task: Task, node: str, records: list[dict],
+    ) -> None:
+        for record in records:
+            self._metrics.append_record(record)
+
     def on_shutdown(self, signum: int) -> None:
         self._audit.on_shutdown(signum)
 
@@ -127,6 +133,11 @@ class _HookChain:
 
     def on_task_progress(self, uuid: str, event: dict) -> None:
         self._call_all("on_task_progress", uuid, event)
+
+    def on_task_records(
+        self, uuid: str, task, node: str, records: list[dict],
+    ) -> None:
+        self._call_all("on_task_records", uuid, task, node, records)
 
     def on_shutdown(self, signum: int) -> None:
         self._call_all("on_shutdown", signum)

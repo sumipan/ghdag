@@ -37,6 +37,9 @@ _ENV_ACCESSOR_CASES: list[tuple[str, str, object, object]] = [
     ("ghdag_quota_view", "GHDAG_QUOTA_VIEW", None, None),
     ("ghdag_quota_view", "GHDAG_QUOTA_VIEW", "", None),
     ("ghdag_quota_view", "GHDAG_QUOTA_VIEW", "/q/view.json", "/q/view.json"),
+    ("ghdag_task_records", "GHDAG_TASK_RECORDS", None, None),
+    ("ghdag_task_records", "GHDAG_TASK_RECORDS", "", None),
+    ("ghdag_task_records", "GHDAG_TASK_RECORDS", "/tmp/r.jsonl", "/tmp/r.jsonl"),
 ]
 
 
