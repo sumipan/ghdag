@@ -7,7 +7,7 @@ import logging
 import signal
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -15,7 +15,9 @@ from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
 from ghdag.dag.models import DagConfig, Task
+from ghdag.io.done import load_done_from_dir
 from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.task_counts import read_counts, remove_counts, remove_stale_counts, write_counts
 from ghdag.quota import QuotaGate
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,6 @@ class AdoptedTask:
     task: Task
     pgid: int
     started_at: float
-    interrupted_reruns: int = 0
     node: str | None = None
 
 
@@ -45,7 +46,6 @@ class OrphanAdopter:
         process_host: LocalProcessHost,
         node_hosts: Mapping[str, SshProcessHost],
         adopted: dict[str, AdoptedTask],
-        pending_reruns: dict[str, int],
         quota_gate_holder: list[QuotaGate],
         report_failure: Callable[[str, Task, int, str, TaskMetrics], None],
         cleanup_control_files: Callable[[str], None],
@@ -54,7 +54,6 @@ class OrphanAdopter:
         self._process_host = process_host
         self._node_hosts = node_hosts
         self._adopted = adopted
-        self._pending_reruns = pending_reruns
         self._quota_gate_holder = quota_gate_holder
         self._report_failure = report_failure
         self._cleanup_control_files = cleanup_control_files
@@ -81,12 +80,16 @@ class OrphanAdopter:
                         uuid,
                         at.task,
                         at.started_at,
-                        at.interrupted_reruns,
                         self._running_path(uuid),
                     )
 
     def adopt(self, tasks: Mapping[str, Task]) -> list[str]:
-        running_dir = self._state_dir() / "running"
+        queue_dir = self._state_dir()
+        done_uuids = {u.lower() for u in load_done_from_dir(self._config.exec_done_dir)}
+        keep = [uuid for uuid in tasks if uuid.lower() not in done_uuids]
+        remove_stale_counts(queue_dir, keep)
+
+        running_dir = queue_dir / "running"
         if not running_dir.is_dir():
             return []
         adopted_uuids: list[str] = []
@@ -119,9 +122,6 @@ class OrphanAdopter:
                 self._finish_orphan(uuid, task, started_at)
                 continue
             interrupted_at = data.get("interrupted_at") if isinstance(data, dict) else None
-            interrupted_reruns_val = (
-                data.get("interrupted_reruns", 0) if isinstance(data, dict) else 0
-            )
             raw_node = data.get("node") if isinstance(data, dict) else None
             node_name = raw_node if isinstance(raw_node, str) else None
             if interrupted_at is not None and task.annotations.get("_exclusive") == "true":
@@ -175,16 +175,13 @@ class OrphanAdopter:
                     if self._process_host.group_exists(pgid):
                         self._process_host.kill_group(pgid)
 
-                self._rerun_or_orphan(
-                    uuid, task, started_at, interrupted_reruns_val, path,
-                )
+                self._rerun_or_orphan(uuid, task, started_at, path)
             elif self._process_host.group_exists(pgid):
                 self._adopted[uuid] = AdoptedTask(
                     uuid=uuid,
                     task=task,
                     pgid=pgid,
                     started_at=started_at,
-                    interrupted_reruns=interrupted_reruns_val,
                     node=node_name,
                 )
                 adopted_uuids.append(uuid)
@@ -197,9 +194,7 @@ class OrphanAdopter:
                 )
                 self._finish_orphan(uuid, task, started_at)
             else:
-                self._rerun_or_orphan(
-                    uuid, task, started_at, interrupted_reruns_val, path,
-                )
+                self._rerun_or_orphan(uuid, task, started_at, path)
         return adopted_uuids
 
     def _rerun_or_orphan(
@@ -207,11 +202,21 @@ class OrphanAdopter:
         uuid: str,
         task: Task,
         started_at: float,
-        reruns: int,
         running_path: Path,
     ) -> bool:
+        queue_dir = self._state_dir()
+        counts = read_counts(queue_dir, uuid)
+        reruns = counts.interrupted_reruns
         if reruns < _MAX_INTERRUPTED_RERUNS:
-            self._pending_reruns[uuid] = reruns + 1
+            write_counts(
+                queue_dir,
+                uuid,
+                replace(
+                    counts,
+                    interrupted_reruns=reruns + 1,
+                    rerun_pending=True,
+                ),
+            )
             running_path.unlink(missing_ok=True)
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
@@ -270,6 +275,7 @@ class OrphanAdopter:
         )
         self._report_failure(uuid, task, -1, "orphaned_on_restart", metrics)
         self._cleanup_control_files(uuid)
+        remove_counts(self._state_dir(), uuid)
         try:
             self._quota_gate.finish_run(task_uuid=uuid)
         except ValueError:
