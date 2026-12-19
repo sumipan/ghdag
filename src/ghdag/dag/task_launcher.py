@@ -1111,6 +1111,7 @@ class TaskLauncher:
                     input_tokens=usage.input_tokens if usage else None,
                     output_tokens=usage.output_tokens if usage else None,
                     num_turns=usage.num_turns if usage else None,
+                    token_count_version=usage.token_count_version if usage else None,
                 )
                 call_task_failure(
                     self._completion_services(),

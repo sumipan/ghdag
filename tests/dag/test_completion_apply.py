@@ -142,6 +142,37 @@ def _claude_result_stdout_line(**extra: object) -> bytes:
     return (json.dumps(payload) + "\n").encode("utf-8")
 
 
+def test_completion_success_metrics_carry_token_count_version(tmp_path: Path) -> None:
+    """Refs #10348 AC1."""
+    captured: list[TaskMetrics] = []
+    hooks = MagicMock(spec=DagHooks)
+    hooks.on_task_success.side_effect = (
+        lambda _uuid, _task, metrics: captured.append(metrics)
+    )
+    services = _make_services(tmp_path, hooks=hooks)
+    result = tmp_path / "jobs" / "result.md"
+    result.write_text("ok\n", encoding="utf-8")
+    task = Task(uuid="u-ver", command="true", result_path=str(result))
+    exit_ctx = _exit_ctx(tmp_path, task, engine="claude")
+    decision = CompletionDecision(
+        done=0,
+        metrics_status="success",
+        hook=HookDecision(kind=HookKind.SUCCESS),
+    )
+    apply_completion(
+        services,
+        "u-ver",
+        exit_ctx,
+        _base_facts(engine="claude"),
+        decision,
+        effective_result_path=str(result),
+        usage=TokenUsage(token_count=10, token_count_version=2),
+    )
+    assert len(captured) == 1
+    assert captured[0].token_count == 10
+    assert captured[0].token_count_version == 2
+
+
 def test_apply_completion_records_claude_usage_breakdown(tmp_path: Path) -> None:
     """Refs #10305 AC2 — success TaskMetrics carries claude usage and session."""
     captured: list[TaskMetrics] = []

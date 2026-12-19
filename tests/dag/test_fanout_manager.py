@@ -306,3 +306,89 @@ def test_metrics_dict_round_trip_keeps_usage_breakdown() -> None:
         FanOutManager._metrics_to_dict(original)
     )
     assert restored == original
+
+
+def test_metrics_dict_round_trip_preserves_token_count_version() -> None:
+    """Refs #10348 AC2."""
+    from ghdag.dag.fanout_manager import FanOutManager
+
+    original = TaskMetrics(
+        uuid="parent",
+        engine="claude",
+        model=None,
+        wall_time_sec=1.0,
+        token_count=10,
+        status="success",
+        started_at=1_700_000_000.0,
+        finished_at=1_700_000_001.0,
+        token_count_version=2,
+    )
+    restored = FanOutManager._metrics_from_dict(
+        FanOutManager._metrics_to_dict(original)
+    )
+    assert restored is not None
+    assert restored.token_count_version == 2
+
+
+def test_metrics_from_dict_without_token_count_version_is_none() -> None:
+    """Refs #10348 AC2."""
+    from ghdag.dag.fanout_manager import FanOutManager
+
+    restored = FanOutManager._metrics_from_dict(
+        {
+            "uuid": "parent",
+            "wall_time_sec": 1.0,
+            "status": "success",
+            "started_at": 1_700_000_000.0,
+            "finished_at": 1_700_000_001.0,
+            "token_count": 10,
+        }
+    )
+    assert restored is not None
+    assert restored.token_count_version is None
+
+
+def test_fanout_child_failure_copies_parent_token_count_version(tmp_path) -> None:
+    """Refs #10348 AC6."""
+    from unittest.mock import MagicMock
+
+    from ghdag.core.models.metrics import FailureClass
+    from ghdag.core.vocabulary import DONE_FANOUT_CHILD_FAILED
+    from ghdag.dag.fanout_manager import FanOutManager
+    from ghdag.dag.hooks import DagHooks
+    from ghdag.dag.models import Task
+
+    config = _make_config(tmp_path, "")
+    hooks = MagicMock(spec=DagHooks)
+    fm = FanOutManager(
+        config,
+        hooks,
+        lambda _line, _parent: None,
+        lambda _: None,
+    )
+    parent_uuid = "parent-ver"
+    child_uuids = {f"{parent_uuid}--fo--c1", f"{parent_uuid}--fo--c2"}
+    fm._pending[parent_uuid] = set(child_uuids)
+    fm._tasks[parent_uuid] = Task(uuid=parent_uuid, command="true")
+    fm._metrics[parent_uuid] = TaskMetrics(
+        uuid=parent_uuid,
+        engine="claude",
+        model=None,
+        wall_time_sec=1.0,
+        token_count=100,
+        status="success",
+        started_at=1_700_000_000.0,
+        finished_at=1_700_000_001.0,
+        token_count_version=2,
+    )
+
+    known_done = set(child_uuids)
+    known_succeeded = {f"{parent_uuid}--fo--c2"}
+    fm.check_completions(known_done, known_succeeded)
+
+    hooks.on_task_failure.assert_called_once()
+    failure_metrics = hooks.on_task_failure.call_args[0][4]
+    assert failure_metrics.token_count == 100
+    assert failure_metrics.token_count_version == 2
+    assert failure_metrics.failure_class == FailureClass.FANOUT_CHILD_FAILED
+    assert hooks.on_task_failure.call_args[0][3] == DONE_FANOUT_CHILD_FAILED
