@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ghdag.core.exceptions import ConfigError
+from ghdag.core.exceptions import ConfigError, EnginePausedError
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, file_ts
 from ghdag.pipeline.llm_pipeline import redo_range, validate_depends
@@ -34,6 +34,34 @@ def _expand_step_annotation(
     tmpl = string.Template(raw)
     _check_missing_vars(tmpl, context, key)
     return tmpl.substitute(context).strip() or None
+
+
+def _paused_step(gate: QuotaGate, step: StepConfig) -> EnginePausedError | None:
+    if step.route is not None and len(step.route) >= 2:
+        candidates = [engine for engine, _model in step.route]
+    else:
+        candidates = [step.engine]
+    step_id = step.id if step.id else step.template
+    decisions = [
+        gate.admit(task_uuid="skip-if-paused-check", engine=engine, phase="enqueue")
+        for engine in candidates
+    ]
+    if not all(
+        not decision.allowed and decision.cause == "paused" for decision in decisions
+    ):
+        return None
+    reason = decisions[0].reason
+    resume_candidates = [
+        decision.resume_at for decision in decisions if decision.resume_at is not None
+    ]
+    resume_at = min(resume_candidates) if resume_candidates else None
+    return EnginePausedError(
+        f"Engine quota paused for step {step_id!r}",
+        step_id=step_id,
+        engines=tuple(candidates),
+        reason=reason,
+        resume_at=resume_at,
+    )
 
 
 def _validate_step_cwd(steps: list[StepConfig], queue_dir: str) -> None:
@@ -258,6 +286,12 @@ class TaskQueue:
     ) -> list[str]:
         validate_depends(steps)
         _validate_step_cwd(steps, self._queue_dir)
+        for step in steps:
+            if not step.skip_if_paused:
+                continue
+            paused = _paused_step(self._quota_gate, step)
+            if paused is not None:
+                raise paused
 
         ts = file_ts(self._timezone)
         if order_builder is None:

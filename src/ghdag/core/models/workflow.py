@@ -71,6 +71,8 @@ class StepConfig:
     node_group: str | None = None  # node group name (before template expansion)
     exclusive: bool = False  # Python API / MCP only — marks the exec record _exclusive
     cwd: str | None = None  # Python API only — working directory for the runner (exec.jsonl top-level cwd)
+    # Python API only — enqueue raises EnginePausedError while every candidate is quota-paused
+    skip_if_paused: bool = False
     redo: RedoConfig | None = None  # check step: redo range declaration (YAML redo:)
 
 
