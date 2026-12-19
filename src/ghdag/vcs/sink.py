@@ -128,9 +128,10 @@ def _normalize_allow_prefixes(value: object, *, sink: str) -> tuple[str, ...]:
             )
     if any(item == "" for item in value):
         warnings.warn(
-            'empty string in allow_prefixes allows every path; use "." instead',
+            'empty string in allow_prefixes allows every path; use "." in '
+            "ghdag.vcs.sink.GitSink allow_prefixes instead of empty strings",
             DeprecationWarning,
-            stacklevel=3,
+            stacklevel=3,  # see ghdag.vcs.sink.GitSink
         )
     return tuple(value)
 
