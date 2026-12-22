@@ -19,8 +19,15 @@ def git_enabled() -> bool:
 
 
 def _load_config(path: str) -> dict[str, Any]:
-    with open(path, encoding="utf-8") as fh:
-        data = yaml.safe_load(fh) or {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigError(
+            f"cannot load vcs config {path}: {exc}",
+            code="VCS_CONFIG_INVALID",
+            hint=f"fix or remove {path}",
+        ) from exc
     if not isinstance(data, dict):
         raise ConfigError(
             f"vcs config must be a mapping: {path}",

@@ -1138,11 +1138,11 @@ engines:
     - auto
 ```
 
-The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions.
+The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions.
 
 ### VCS sink config (`vcs.yml`)
 
-Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A top level that is not a mapping, a missing `sinks.<name>` or an invalid sink key raises `ConfigError` (`VCS_CONFIG_INVALID`).
+Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a missing `sinks.<name>` or an invalid sink key raises `ConfigError` (`VCS_CONFIG_INVALID`).
 
 ```yaml
 audit_path: jobs/audit.jsonl        # optional; defaults to audit_path in .ghdag/config.yml
@@ -1245,7 +1245,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of the fi
 | `ModelValidationError` | `GhdagError` | `STEP_MODEL_INVALID` | 3 | `ghdag.pipeline.config` | Invalid model configuration |
 | `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` | An append would duplicate an active task UUID or idempotency key |
 | `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (also `ghdag.llm`) | Unknown engine, or model not in the allow-list |
-| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Invalid models file |
+| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure |
 | `AdapterNotFoundError` | `GhdagError`, `ValueError` | `ADAPTER_NOT_FOUND` | 3 | `ghdag.core.command` | No command adapter for an engine name |
 | `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` | Invalid reply block in an engine result |
 | `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
@@ -1306,7 +1306,8 @@ Some errors use a base exception type with a more specific `code`:
 | `PROJECT_CONFIG_TYPE` | `ConfigError` | 3 | A `.ghdag/config.yml` value has the wrong type |
 | `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` has an unknown key |
 | `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
-| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config is not a mapping, lacks `sinks.<name>`, or has an invalid sink key |
+| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, lacks `sinks.<name>`, or has an invalid sink key |
+| `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure |
 | `ENGINE_MODULE_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported |
 | `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A `call_observers` entry cannot be imported or is not callable |
 | `WORKFLOW_FILE_MISPLACED` | `ValidationError` | 3 | A workflow YAML file sits directly in the workflows directory instead of `<folder>/workflow.yml` |

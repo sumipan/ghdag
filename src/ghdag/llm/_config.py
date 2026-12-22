@@ -37,14 +37,17 @@ def load_engine_models(
         {"claude": ["opus-4-6", ...], "cursor": ["composer-2", ...]}
 
     Raises:
-        FileNotFoundError: config_path specified but does not exist
-        ConfigLoadError: YAML structure is invalid (missing engines key, wrong types, etc.)
-        yaml.YAMLError: YAML parse failure
+        ConfigLoadError: config_path specified but does not exist, the file
+            cannot be read, is not valid YAML, or has an invalid structure
+            (missing engines key, wrong types, etc.)
     """
     if config_path is not None:
         path = Path(config_path)
         if not path.exists():
-            raise FileNotFoundError(f"Config file not found: {path}")
+            raise ConfigLoadError(
+                f"Config file not found: {path}",
+                hint=f"create {path} or pass an existing models file",
+            )
         return _load_and_validate(path)
 
     # .ghdag/
@@ -65,8 +68,13 @@ def load_engine_models(
 
 def _load_and_validate(path: Path) -> dict[str, list[str]]:
     """Load YAML file, validate structure, and return it."""
-    with path.open(encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except (OSError, yaml.YAMLError) as exc:
+        raise ConfigLoadError(
+            f"Cannot load models file {path}: {exc}", hint=f"fix or remove {path}"
+        ) from exc
 
     if not isinstance(data, dict) or "engines" not in data:
         raise ConfigLoadError(
