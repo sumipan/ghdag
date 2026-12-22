@@ -1,0 +1,106 @@
+# ghdag
+
+> ghdag is a local workflow foundation for agent work. **Intake** turns labelled Issues (or a file-backed forge), `ghdag trigger`, and MCP `ghdag_enqueue` into append-only `exec.jsonl` lines. **Execution** is `ghdag run`, which starts each local engine or shell task once its dependencies have succeeded. **Recording** leaves `done/<uuid>` markers, lifecycle events in `audit.jsonl`, and a result file per task. Intake and execution are separate processes that share only files on disk.
+
+## Docs
+
+- [Quick Start](README.md#quick-start): end-to-end examples without GitHub, queue files, label dispatch, engines, git sinks
+- [CLI Reference](README.md#cli-reference): global options, commands, defaults, behavior, module entry points
+- [Public API](README.md#public-api): supported import paths, package exports, key signatures
+- [Design and extension points](README.md#design-and-extension-points): hooks, workflow hooks, order builders, engines, forge, language pack, quota
+- [Architecture](README.md#architecture): processes, runner lifecycle, exclusive tasks, MCP, forges, Web UI
+- [Configuration](README.md#configuration): `.ghdag/` project settings, environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, quota state, language pack
+- [Environment variables](README.md#environment-variables): the remaining variables ghdag reads (tokens, repositories, forge, queue path)
+- [Workflow YAML](README.md#workflow-yaml): folder layout, validation, handler fields, context hooks
+- [exec.jsonl task fields](README.md#execjsonl-task-fields): one queue line per task
+- [Done markers](README.md#done-markers): values in `done/<uuid>` and failure classes
+- [Permissions](README.md#permissions): `Permission` presets and container sandbox fields
+- [Engines](README.md#engines): built-in engine CLIs and model allow-lists
+- [Error Reference](README.md#error-reference): `GhdagError` hierarchy, codes, and hints
+- [CLI exit codes](README.md#cli-exit-codes): process exit codes and special cases
+- [Schemas](README.md#schemas): bundled JSON Schemas and CLI helpers
+
+## CLI
+
+Leaf commands (see [Commands](README.md#commands) for descriptions):
+
+- `ghdag run`
+- `ghdag watch`
+- `ghdag trigger`
+- `ghdag status`
+- `ghdag validate`
+- `ghdag llm`
+- `ghdag mcp`
+- `ghdag ui`
+- `ghdag cleanup`
+- `ghdag audit-query`
+- `ghdag version`
+- `ghdag dag recover`
+- `ghdag dag cancel`
+- `ghdag quota report`
+- `ghdag quota clear`
+- `ghdag quota drain`
+- `ghdag quota resume`
+- `ghdag quota status`
+- `ghdag quota probe`
+- `ghdag schema list`
+- `ghdag schema show`
+- `ghdag tools list`
+
+Module entry points ([Module entry points](README.md#module-entry-points)):
+
+- `python -m ghdag` (same as the `ghdag` console script)
+- `python -m ghdag.github_cli`
+- `python -m ghdag.cli.commands.metrics`
+- `python -m ghdag.workflow.state_machine`
+- `python -m ghdag.workflow.render`
+- `python -m ghdag.workflow.conditional_step`
+
+## Extension points
+
+- [Design and extension points](README.md#design-and-extension-points): `ghdag run --hooks MODULE` loads `DagHooks` subclasses (`HOOKS_CLASS` or first public hook class on `DefaultHooks`)
+- Workflow handler `context_hook`: shell printing JSON merged into template variables ([Workflow YAML](README.md#workflow-yaml), schema `context-hook-output`)
+- `OrderBuilder` on `TaskQueue`: custom order file generation ([Public API](README.md#public-api))
+- `register_engine` with `engine_modules` in `.ghdag/config.yml`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
+- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT`: GitHub or `local` forge ([Architecture](README.md#architecture))
+- `.ghdag/language.yml`: UI strings and state labels ([Language pack](README.md#language-pack-languageyml))
+- `ghdag quota drain` / `ghdag quota resume`: pause new launches per engine without stopping the runner
+- Workflow layout: one `<dir>/<folder>/workflow.yml` per workflow; order templates receive `${workflow_dir}` ([Workflow YAML](README.md#workflow-yaml))
+
+## Configuration
+
+- [Project settings](README.md#project-settings-ghdag): `.ghdag/` files and `config.yml` keys, read from the working directory; start here for models, language, redaction, git sink and engine modules
+- [Moved environment variables](README.md#moved-environment-variables): old names that stop every command with `ENV_MOVED`, and where each setting lives now
+- [Environment variables](README.md#environment-variables): names and defaults (values live in README only)
+- [Task environment](README.md#task-environment): variables the runner adds, the `task_env_deny` filter, `${workflow_dir}`
+- [Workflow YAML](README.md#workflow-yaml): document shape and load paths
+- [exec.jsonl task fields](README.md#execjsonl-task-fields): fields on each queue line
+- [Models file](README.md#models-file-modelsyml): `.ghdag/models.yml`, the optional model allow-list
+
+## Errors
+
+- `GhdagError` carries `code`, `message`, `hint`, and `exit_code`; `GhdagError.to_dict()` matches CLI `--json` error objects (`{"error": {"code", "message", "hint", "exit_code"}}`)
+- Full exception tables and domain codes: [Error Reference](README.md#error-reference)
+- Exit code summary: [CLI exit codes](README.md#cli-exit-codes)
+
+## Schemas
+
+Bundled JSON Schemas describe the file formats. List or print with `ghdag schema list` and `ghdag schema show` ([Schemas](README.md#schemas)).
+
+- [workflow-config](src/ghdag/schemas/workflow-config.schema.json)
+- [exec-record](src/ghdag/schemas/exec-record.schema.json)
+- [done-marker](src/ghdag/schemas/done-marker.schema.json)
+- [reply-block](src/ghdag/schemas/reply-block.schema.json)
+- [issue-status](src/ghdag/schemas/issue-status.schema.json)
+- [context-hook-output](src/ghdag/schemas/context-hook-output.schema.json)
+- [project-config](src/ghdag/schemas/project-config.schema.json)
+
+## MCP
+
+- `ghdag mcp`: stdio JSON-RPC server on the repo queue ([MCP server](README.md#mcp-server))
+- Tools: `ghdag_enqueue`, `ghdag_status`, `ghdag_read` (same enqueue path as `ghdag watch`)
+
+## Optional
+
+- [CHANGELOG.md](CHANGELOG.md)
+- [TESTING.md](TESTING.md)

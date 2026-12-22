@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/workflow-config.schema.json",
+  "title": "Workflow configuration",
+  "description": "YAML workflow file parsed as a JSON-compatible mapping (one workflow document).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "triggers", "handlers"],
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Workflow name (must be unique within the workflows directory)."
+    },
+    "triggers": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Trigger definitions in priority order.",
+      "items": { "$ref": "#/$defs/trigger" }
+    },
+    "handlers": {
+      "type": "object",
+      "minProperties": 1,
+      "description": "Handler name to handler configuration.",
+      "additionalProperties": { "$ref": "#/$defs/handler" }
+    },
+    "polling_interval": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Label polling interval in seconds."
+    },
+    "template_dir": {
+      "type": "string",
+      "description": "Directory for order templates (relative paths resolve from the workflow file)."
+    },
+    "label_namespace": {
+      "type": "string",
+      "description": "Label prefix used when rewriting issue labels."
+    },
+    "transitions": {
+      "type": "object",
+      "description": "Allowed label transitions (from label to list of target labels).",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+    "reset_label": {
+      "type": "string",
+      "description": "Special label that may be reached from any state."
+    },
+    "nonterminal_closed": {
+      "$ref": "#/$defs/nonterminal_closed",
+      "description": "Policy for closed issues that have no terminal label."
+    }
+  },
+  "$defs": {
+    "trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "handler"],
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "GitHub Issue label that starts this handler."
+        },
+        "handler": {
+          "type": "string",
+          "description": "Key in handlers."
+        }
+      }
+    },
+    "handler": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "description": "Pipeline steps (required for non-reset handlers).",
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "on_trigger": {
+          "$ref": "#/$defs/on_trigger",
+          "description": "Actions performed when this handler is triggered."
+        },
+        "type": {
+          "type": "string",
+          "description": "Special handler kind such as reset."
+        },
+        "context_hook": {
+          "type": "string",
+          "description": "Shell command run before enqueue to build template context."
+        }
+      }
+    },
+    "on_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issue_context": {
+          "type": "boolean",
+          "description": "When true, write issue body and comments into design.md."
+        }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["template"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Step identifier referenced by depends and resume_from."
+        },
+        "template": {
+          "type": "string",
+          "description": "Order template file name (without extension)."
+        },
+        "model": {
+          "type": "string",
+          "description": "LLM model id (required for non-shell engines)."
+        },
+        "engine": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_-]*$",
+          "description": "Execution engine."
+        },
+        "route": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Ordered engine/model candidates when quota blocks the preferred engine.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["engine"],
+            "properties": {
+              "engine": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_-]*$",
+                "description": "Candidate execution engine."
+              },
+              "model": {
+                "type": "string",
+                "description": "LLM model id for this candidate (required for non-shell engines)."
+              }
+            }
+          }
+        },
+        "depends": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ids of steps that must succeed before this step runs."
+        },
+        "resume_from": {
+          "type": "string",
+          "description": "Parent step id whose LLM session is continued."
+        },
+        "resume_from_task": {
+          "type": "string",
+          "minLength": 1,
+          "description": "UUID of a completed task from another dispatch whose session is continued."
+        },
+        "resume_required": {
+          "type": "boolean",
+          "description": "When true, do not launch on a fresh session if resume cannot be resolved."
+        },
+        "permission": {
+          "type": "string",
+          "enum": [
+            "dangerous_full_access",
+            "json_only",
+            "readonly_observe",
+            "text_only",
+            "web_research"
+          ],
+          "description": "Permission preset for LLM engines."
+        },
+        "render": {
+          "type": "string",
+          "enum": ["frozen", "live"],
+          "description": "When the order template is expanded."
+        },
+        "env_passthrough": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Environment variable names exempt from the deny list."
+        },
+        "node_label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Remote node label copied to task annotations after context expansion."
+        },
+        "node_group": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Node group name copied to task annotations after context expansion; tasks with the same group run on the same node."
+        },
+        "redo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["from", "max"],
+          "properties": {
+            "from": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Id of the producing step where the redo range starts; must be an ancestor of this step."
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Upper limit on how many times the range runs again after this step replies rejected."
+            }
+          },
+          "description": "Marks this step as a check step: a rejected reply runs the steps from 'from' up to this step again."
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "required": ["resume_from", "resume_from_task"]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "resume_required": {
+                "const": true,
+                "description": "resume_required is set to true."
+              }
+            },
+            "required": ["resume_required"]
+          },
+          "then": {
+            "anyOf": [
+              { "required": ["resume_from"] },
+              { "required": ["resume_from_task"] }
+            ]
+          }
+        }
+      ]
+    },
+    "nonterminal_closed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "terminal_labels"],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["reopen", "trigger"],
+          "description": "Action taken when a closed non-terminal issue is detected."
+        },
+        "terminal_labels": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Labels that mark a CLOSED issue as terminal."
+        },
+        "trigger": {
+          "type": "string",
+          "description": "Handler trigger label when action is trigger."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "name": "sample-pipeline",
+      "triggers": [
+        {
+          "label": "pipeline:develop-ready",
+          "handler": "impl"
+        }
+      ],
+      "handlers": {
+        "impl": {
+          "steps": [
+            {
+              "template": "impl",
+              "model": "claude-sonnet-4-6"
+            }
+          ]
+        }
+      },
+      "polling_interval": 30
+    },
+    {
+      "name": "two-step",
+      "triggers": [
+        {
+          "label": "pipeline:run",
+          "handler": "mixed"
+        }
+      ],
+      "handlers": {
+        "mixed": {
+          "steps": [
+            {
+              "id": "prep",
+              "template": "prep",
+              "engine": "shell"
+            },
+            {
+              "id": "llm",
+              "template": "impl",
+              "model": "claude-sonnet-4-6",
+              "engine": "claude",
+              "depends": ["prep"]
+            }
+          ]
+        }
+      },
+      "polling_interval": 30
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+setup:
+  command: [sh, -c, "python3 -m venv .venv && .venv/bin/pip install -q -e '.[dev]'"]
+  inputs: [pyproject.toml]
+  path: [.venv/bin]
+lint:
+  command: [sh, -c, "ruff check src/ && mypy && lint-imports"]
+test:
+  command:
+    [python3, .issuesmith/affected_tests.py, -q, -o, junit_family=xunit1, --junitxml=.issuesmith/junit.xml]
+  report: junit
+  report_path: .issuesmith/junit.xml
+version:
+  policy: none

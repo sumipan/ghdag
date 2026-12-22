@@ -1,0 +1,5 @@
+# Keep entries from both branches when rebasing or merging CHANGELOG.md.
+# Known limit: if branches add different sets of `###` headings, the merged
+# result can contain a duplicate heading or a heading without a blank line
+# before it. No entry is lost; tidy such headings by hand.
+CHANGELOG.md merge=union

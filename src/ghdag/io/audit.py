@@ -1,0 +1,456 @@
+"""ghdag.io.audit — unified audit.jsonl writers."""
+
+from __future__ import annotations
+
+import hashlib
+import inspect
+import json
+import sys
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, tzinfo
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from ghdag.config.env import pending_env_denied_count
+from ghdag.core.models.metrics import FailureClass
+from ghdag.io._rotate import _MAX_AUDIT_BYTES, _do_rotate, _maybe_rotate
+from ghdag.io.redact import redact_json_value
+
+_MAX_FRAMES = 5
+
+__all__ = [
+    "AuditContext",
+    "append_audit_record",
+    "compute_prompt_hash",
+    "now_ts",
+    "epoch_ts",
+    "write_audit_log",
+    "write_llm_audit_log",
+    "write_llm_inference_audit",
+    "write_rate_limit_audit",
+    "write_quarantine_audit",
+    "write_task_exit_audit",
+    "write_task_retry_audit",
+    "write_repair_turn_audit",
+    "write_workflow_load_failed_audit",
+    "write_exec_line_skipped_audit",
+    "_MAX_AUDIT_BYTES",
+    "_do_rotate",
+    "_maybe_rotate",
+]
+
+
+def resolve_tz(tz_name: str | None) -> tzinfo:
+    """Resolve an IANA name to tzinfo, or machine local time when tz_name is None."""
+    if tz_name is None:
+        return datetime.now().astimezone().tzinfo  # type: ignore[return-value]
+    return ZoneInfo(tz_name)
+
+
+def file_ts(tz_name: str | None, now: datetime | None = None) -> str:
+    """Format an aware or current instant as YYYYMMDDHHmmSS in the resolved timezone."""
+    tz = resolve_tz(tz_name)
+    if now is None:
+        dt = datetime.now(tz)
+    else:
+        dt = now.astimezone(tz)
+    return dt.strftime("%Y%m%d%H%M%S")
+
+
+def now_ts(tz_name: str | None = "UTC") -> str:
+    """Return current time as ISO-8601 in the given IANA timezone."""
+    return datetime.now(resolve_tz(tz_name)).isoformat()
+
+
+def epoch_ts(epoch: float, tz_name: str | None = "UTC") -> str:
+    """Return epoch seconds as ISO-8601 in the given IANA timezone."""
+    return datetime.fromtimestamp(epoch, tz=resolve_tz(tz_name)).isoformat()
+
+
+def _redact_audit_record(record: dict) -> dict:
+    redacted, _ = redact_json_value(record)
+    if isinstance(redacted, dict):
+        return redacted
+    return record
+
+
+def append_audit_record(audit_path: Path, record: dict) -> None:
+    """Rotate if needed, then append one JSON line to audit.jsonl.
+
+    String values are redacted in place before persistence.
+    """
+    _maybe_rotate(audit_path)
+    safe = _redact_audit_record(record)
+    with open(audit_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(safe, ensure_ascii=False) + "\n")
+
+
+@dataclass
+class AuditContext:
+    """Metadata about the enqueue path."""
+
+    source: str = "unknown"
+    correlation_id: str | None = None
+    request_id: str | None = None
+    parent_correlation_id: str | None = None
+    orchestration_id: str | None = None
+
+
+def write_audit_log(
+    audit_path: Path,
+    *,
+    task_uuids: list[str],
+    exec_lines_count: int,
+    context: AuditContext,
+    idempotency_key: str | None = None,
+    default_permission_uuids: list[str] | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    if exec_lines_count == 0:
+        return
+
+    record = {
+        "schema_version": 3,
+        "timestamp": now_ts(tz_name),
+        "task_uuids": task_uuids,
+        "source": context.source,
+        "correlation_id": context.correlation_id,
+        "request_id": context.request_id,
+        "parent_correlation_id": context.parent_correlation_id,
+        "orchestration_id": context.orchestration_id,
+        "caller_stack": _capture_caller_stack(),
+        "exec_lines_count": exec_lines_count,
+        "idempotency_key": idempotency_key,
+    }
+    if default_permission_uuids:
+        record["default_permission_uuids"] = default_permission_uuids
+
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+
+
+def compute_prompt_hash(prompt: str) -> str:
+    """Return the first 16 characters of the SHA-256 hash of the prompt string."""
+    return hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+
+
+def write_llm_inference_audit(
+    audit_path: Path,
+    *,
+    prompt_hash: str,
+    latency_ms: float,
+    engine: str,
+    model: str,
+    correlation_id: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one LLM inference event line to audit.jsonl."""
+    record = {
+        "schema_version": 1,
+        "event_type": "llm.inference",
+        "timestamp": now_ts(tz_name),
+        "uuid": str(uuid.uuid4()),
+        "prompt_hash": prompt_hash,
+        "latency_ms": round(latency_ms, 1),
+        "engine": engine,
+        "model": model,
+        "correlation_id": correlation_id,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write llm inference audit: {e}",
+            file=sys.stderr,
+        )
+
+
+def write_llm_audit_log(
+    audit_path: Path,
+    *,
+    engine: str,
+    model: str,
+    exit_code: int,
+    correlation_id: str | None = None,
+    timeout_sec: int | None = None,
+    request_id: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one audit log line for the llm subcommand."""
+    record = {
+        "schema_version": 3,
+        "event_type": "llm_call",
+        "timestamp": now_ts(tz_name),
+        "request_id": request_id or str(uuid.uuid4()),
+        "source": "llm_cli",
+        "correlation_id": correlation_id,
+        "engine": engine,
+        "model": model,
+        "exit_code": exit_code,
+        "timeout_sec": timeout_sec,
+    }
+
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+
+
+def write_task_exit_audit(
+    audit_path: Path,
+    *,
+    event_type: str,
+    uuid: str,
+    status: str,
+    elapsed_sec: float | None = None,
+    token_count: int | None = None,
+    model: str | None = None,
+    engine: str | None = None,
+    correlation_id: str | None = None,
+    failure_class: FailureClass | None = None,
+    schema_version: int = 3,
+    request_id: str | None = None,
+    parent_correlation_id: str | None = None,
+    orchestration_id: str | None = None,
+    env_denied_count: int | None = None,
+    stderr_path: str | None = None,
+    token_count_version: int | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    denied = env_denied_count
+    if denied is None and event_type == "task_started":
+        denied = pending_env_denied_count()
+    record = {
+        "schema_version": schema_version,
+        "event_type": event_type,
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "status": status,
+        "failure_class": failure_class.value if failure_class else None,
+        "elapsed_sec": elapsed_sec,
+        "token_count": token_count,
+        "model": model,
+        "engine": engine,
+        "correlation_id": correlation_id,
+        "request_id": request_id,
+        "parent_correlation_id": parent_correlation_id,
+        "orchestration_id": orchestration_id,
+        "stderr_path": stderr_path,
+    }
+    if denied is not None and denied > 0:
+        record["env_denied_count"] = denied
+    if token_count_version is not None:
+        record["token_count_version"] = token_count_version
+
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+
+
+def write_rate_limit_audit(
+    audit_path: Path,
+    *,
+    remaining: int,
+    limit: int,
+    reset: int,
+    used: int | None = None,
+    correlation_id: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one rate limit snapshot line to audit.jsonl."""
+    record = {
+        "event_type": "github_rate_limit",
+        "timestamp": now_ts(tz_name),
+        "remaining": remaining,
+        "limit": limit,
+        "reset": reset,
+        "used": used,
+        "correlation_id": correlation_id,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write rate limit audit: {e}", file=sys.stderr)
+
+
+def write_task_retry_audit(
+    audit_path: Path,
+    *,
+    uuid: str,
+    attempt: int,
+    failure_class: FailureClass,
+    stderr_excerpt: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    record = {
+        "schema_version": 1,
+        "event_type": "task_retry",
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "attempt": attempt,
+        "failure_class": failure_class.value,
+        "stderr_excerpt": stderr_excerpt,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write task retry audit: {e}", file=sys.stderr)
+
+
+def write_task_redo_audit(
+    audit_path: Path,
+    *,
+    uuid: str,
+    attempt: int,
+    max_redo: int,
+    range_uuids: list[str],
+    reason_path: str | None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Record that check step ``uuid`` sent its redo range back to run again.
+
+    ``attempt`` is the attempt number the check step runs next; ``max`` is the
+    redo limit from ``annotations.redo``; ``range`` lists the steps run again.
+    """
+    record = {
+        "schema_version": 1,
+        "event_type": "task_redo",
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "attempt": attempt,
+        "max": max_redo,
+        "range": list(range_uuids),
+        "reason_path": reason_path,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write task redo audit: {e}", file=sys.stderr)
+
+
+def write_quarantine_audit(
+    audit_path: Path,
+    *,
+    engine: str,
+    action: str,
+    cooldown_sec: int | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    record = {
+        "schema_version": 1,
+        "event_type": "engine_quarantine",
+        "timestamp": now_ts(tz_name),
+        "engine": engine,
+        "action": action,
+        "cooldown_sec": cooldown_sec,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write quarantine audit: {e}", file=sys.stderr)
+
+
+def write_exec_line_skipped_audit(
+    audit_path: Path,
+    *,
+    file: str,
+    line: int,
+    code: str,
+    message: str,
+    head: str,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one exec_line_skipped event when a line in exec.jsonl is skipped."""
+    record = {
+        "schema_version": 1,
+        "event_type": "exec_line_skipped",
+        "timestamp": now_ts(tz_name),
+        "file": file,
+        "line": line,
+        "code": code,
+        "message": message,
+        "head": head,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write exec line skipped audit: {e}",
+            file=sys.stderr,
+        )
+
+
+def write_workflow_load_failed_audit(
+    audit_path: Path,
+    *,
+    file: str,
+    workflow: str | None,
+    code: str,
+    message: str,
+    hint: str | None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one workflow_load_failed event when a workflow file fails to load."""
+    record = {
+        "schema_version": 1,
+        "event_type": "workflow_load_failed",
+        "timestamp": now_ts(tz_name),
+        "file": file,
+        "workflow": workflow,
+        "code": code,
+        "message": message,
+        "hint": hint,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write workflow load failed audit: {e}",
+            file=sys.stderr,
+        )
+
+
+def write_repair_turn_audit(
+    audit_path: Path,
+    *,
+    uuid: str,
+    engine: str,
+    turn: int,
+    code: str,
+    message: str,
+    hint: str | None = None,
+    correlation_id: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append an LLM contract repair-turn audit record."""
+    record = {
+        "schema_version": 1,
+        "event_type": "llm.repair_turn",
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "engine": engine,
+        "turn": turn,
+        "code": code,
+        "message": message,
+        "hint": hint,
+        "correlation_id": correlation_id,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(f"[audit] warning: failed to write repair turn audit: {e}", file=sys.stderr)
+
+
+def _capture_caller_stack() -> list[str]:
+    frames = []
+    for fi in inspect.stack():
+        if "/ghdag/" in fi.filename:
+            continue
+        frames.append(f"{fi.filename}:{fi.lineno}:{fi.function}")
+        if len(frames) >= _MAX_FRAMES:
+            break
+    return frames
