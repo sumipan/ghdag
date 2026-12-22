@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-from ghdag.tool.exceptions import ToolRegistryError
+from ghdag.core.exceptions import GhdagError
 from ghdag.tool.registry import ToolRegistry
 from ghdag.tool.schema import ToolDef
 
@@ -29,11 +28,11 @@ def cmd_tools_list(args: argparse.Namespace) -> None:
     try:
         tools = ToolRegistry.discover(path)
     except FileNotFoundError:
-        print(f"error: Directory not found: {path}", file=sys.stderr)
-        sys.exit(1)
-    except ToolRegistryError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        sys.exit(1)
+        raise GhdagError(
+            f"tools directory does not exist: {path}",
+            code="TOOLS_DIR_NOT_FOUND",
+            hint="pass an existing tools directory with --path",
+        ) from None
 
     if args.output_json:
         payload = {

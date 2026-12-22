@@ -11,6 +11,7 @@ from ghdag.cleanup.archiver import QueueArchiver
 from ghdag.cleanup.link_rewriter import LinkRewriter
 from ghdag.cleanup.orphan_detector import OrphanDetector
 from ghdag.cleanup.pruner import ExecJsonlPruner
+from ghdag.core.exceptions import GhdagError
 from ghdag.core.vocabulary import DONE_ORPHAN_ARCHIVED, QUEUE_FILE_RE
 from ghdag.io import redo_state
 from ghdag.io.done import load_succeeded_from_dir
@@ -96,7 +97,7 @@ def cleanup_queue(
     dry_run: bool = False,
     auto_repair: bool = False,
 ) -> CleanupResult:
-    """Run cleanup of the jobs/ directory.
+    """Run cleanup of the queue directory.
 
     Phase 1: cleanup driven by exec.jsonl (Case A-F)
     Phase 2: sweep of files not present in exec.jsonl (OrphanDetector)
@@ -109,8 +110,11 @@ def cleanup_queue(
     in a ``depends`` component) are kept until ``orphan_days`` in Phase 1 Case A.
     """
     if not queue_dir.is_dir():
-        print(f"error: jobs/ does not exist: {queue_dir}", file=sys.stderr)
-        sys.exit(1)
+        raise GhdagError(
+            f"queue directory does not exist: {queue_dir}",
+            code="QUEUE_DIR_NOT_FOUND",
+            hint="check that the repository root argument points to a repository with a queue directory",
+        )
 
     now = datetime.now(timezone.utc)
     cutoff_ts = (now - timedelta(days=cutoff_days)).timestamp()
