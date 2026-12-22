@@ -281,7 +281,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | Topic | Behavior |
 |---|---|
 | Working directory of tasks | `ghdag run` starts tasks with `cwd` set to the parent of the directory that holds `exec.jsonl` (for `jobs/exec.jsonl`, the repository root) |
-| One runner per queue | `DagEngine` holds `<queue dir>/.ghdag.lock`; a second runner on the same queue logs "Another DagEngine is already running" and stops |
+| One runner per queue | `DagEngine` holds `<queue dir>/.ghdag.lock`; a second runner on the same queue logs "Another DagEngine is already running", then exits with `error[RUNNER_LOCKED]: ...` (or the JSON error object with `--json`) and exit code 1 |
 | `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see [Reply block](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND` before the runner starts |
 | `watch` and rate limits | `watch` never sleeps on a rate limit. After a `RateLimitError` it skips polls until the reset time (log: `rate limited: skip poll until <ISO8601>`), and it doubles the polling interval while the remaining quota is low. Pause-file checks and workflow hot reload keep running |
 | `trigger --redispatch` | Increments the handler generation and starts a new run, for when `dag recover` is not possible; `--reason` is written to `audit.jsonl` |
@@ -1236,6 +1236,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of the fi
 | `RateLimitError` | `GitHubApiError` | `GITHUB_RATE_LIMIT` | 4 | `ghdag.core.exceptions` | Rate limit exhausted; has `reset_at` (epoch seconds) |
 | `PermissionDeniedError` | `GitHubApiError` | `GITHUB_PERMISSION_DENIED` | 4 | `ghdag.core.exceptions` | 403 / 404 on a private resource |
 | `NetworkError` | `GitHubApiError` | `GITHUB_NETWORK` | 4 | `ghdag.core.exceptions` | Timeout, DNS or connection failure |
+| `RunnerLockedError` | `GhdagError`, `BlockingIOError` | `RUNNER_LOCKED` | 1 | `ghdag.core.exceptions` | Another runner holds the queue lock (`<queue dir>/.ghdag.lock`) |
 | `LLMParseError` | `GhdagError` | `LLM_OUTPUT_NOT_JSON` | 3 | `ghdag.core.exceptions` | Engine output does not match `output_format`; has `raw`, `reason` |
 | `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
 | `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
@@ -1331,7 +1332,7 @@ ghdag documents what the current code actually does. The guarantees below apply 
 | Topic | What the runner does |
 |---|---|
 | Scope | Guarantees cover the queue directory, its runtime state and the local or SSH-launched processes the runner controls on that deployment |
-| One runner per queue | `DagEngine` takes an exclusive `fcntl` lock on `<queue dir>/.ghdag.lock`; a second runner on the same queue stops immediately |
+| One runner per queue | `DagEngine` takes an exclusive `fcntl` lock on `<queue dir>/.ghdag.lock`; a second runner on the same queue raises `RunnerLockedError` (`RUNNER_LOCKED`, exit code 1) immediately |
 | Done markers | `mark_done` writes `done/<uuid>` under an `fcntl` lock on the marker file |
 | Execution nodes | Task state stays on the runner machine. When `ssh` fails before a task starts, the task returns to waiting and the node is skipped for 60 seconds (`node-unreachable.json`) |
 | Multiple machines | ghdag does not coordinate queues across hosts. There is no cross-machine recovery or ownership guarantee |

@@ -127,6 +127,13 @@ class EnginePausedError(GhdagError):
         super().__init__(message, hint=hint)
 
 
+class RunnerLockedError(GhdagError, BlockingIOError):
+    """Another runner holds the queue lock."""
+
+    code = "RUNNER_LOCKED"
+    exit_code = 1
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 

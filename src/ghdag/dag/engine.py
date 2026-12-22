@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import IO
 
+from ghdag.core.exceptions import RunnerLockedError
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
@@ -308,11 +309,16 @@ class DagEngine:
         self._lock_fh = lock_fh
         try:
             fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        except BlockingIOError as exc:
             logger.error(
                 "Another DagEngine is already running (lock: %s)", self._config.lock_file
             )
-            raise
+            lock_fh.close()
+            self._lock_fh = None
+            raise RunnerLockedError(
+                f"queue lock is held by another runner: {self._config.lock_file}",
+                hint="another ghdag run is using this queue; stop it or wait for it to exit",
+            ) from exc
 
     def _install_signal_handlers(self) -> None:
         import threading
