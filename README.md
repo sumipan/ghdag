@@ -407,7 +407,7 @@ A frozen dataclass returned by `wait_result` and `read_result`. `jobs_dir` is th
 | `outcome` | `str` | `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` (non-zero exit code) or `other` (every other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>`) |
 | `done` | `str` | First line of the done marker |
 | `body` | `str` | Result text without the reply block, stripped; empty when there is no result file |
-| `reply` | `ReplyBlock \| None` | The parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`); `None` when it is absent or invalid |
+| `reply` | `ReplyBlock \| None` | The parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`, `skip_downstream`); `None` when it is absent or invalid |
 | `output_tail` | `str` | For a task that did not succeed, the last 2000 characters of `body`, or of the newest stderr log when `body` is empty; otherwise empty |
 | `stderr_path` | `str \| None` | Newest stderr log of a task that did not succeed |
 
@@ -492,7 +492,7 @@ These are the extension points. All are `typing.Protocol` classes.
 
 | Protocol | Defined in | Implement to |
 |---|---|---|
-| `DagHooks` | `ghdag.core.ports.dag_hooks` (re-exported by `ghdag.dag`) | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Subclass `ghdag.dag.hooks.DefaultHooks` and load the module with `ghdag run --hooks` |
+| `DagHooks` | `ghdag.core.ports.dag_hooks` (re-exported by `ghdag.dag`) | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Subclass `ghdag.dag.hooks.DefaultHooks` and load the module with `ghdag run --hooks` |
 | `ForgePort` | `ghdag.core.ports.forge` | Provide an Issue / PR backend (`GitHubClient` and `LocalForge` implement it) |
 | `GitHubIssuePort` | `ghdag.core.ports.github` | The smaller Issue client that `WorkflowDispatcher` needs (`get_issue`, `list_issues`, `update_label`, `add_comment`, ...) |
 | `OrderBuilder` | `ghdag.core.ports.order` | Build order text: `build_order(step_id, context) -> str` |
@@ -567,8 +567,9 @@ The intake side and the execution side never import each other; `import-linter` 
 |---|---|
 | Launch | A task starts when every task in `depends` has succeeded and `QuotaGate.admit` admits its engine. Each task runs in its own process group, with the environment described under [Task environment](#task-environment) |
 | Dependency failure | Tasks downstream of a failed task get `DEP_FAILED` |
+| Dependency skip | Tasks downstream of a task whose reply block has `skip_downstream: true`, directly or transitively, are not launched and get `SKIPPED_BY_UPSTREAM`; `on_task_skipped_by_upstream` is called once per skipped task and one `task_skipped_by_upstream` audit line is written. A task with any failed dependency still gets `DEP_FAILED` |
 | Timeout / cancel | SIGTERM to the process group, SIGKILL after `DagConfig.kill_grace`; done marker `TIMEOUT` / `CANCELLED` |
-| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`). When the process exits `0` without an engine error, this block is the only part of the result text that decides how the task is closed: `status: rejected` gives `REJECTED_FINAL`, `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, `status: wait_quota` keeps the task pending, and `status: ok` or no block is a success unless the result is [empty](#done-markers). `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. |
+| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`). When the process exits `0` without an engine error, this block is the only part of the result text that decides how the task is closed: `status: rejected` gives `REJECTED_FINAL`, `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, `status: wait_quota` keeps the task pending, and `status: ok` or no block is a success unless the result is [empty](#done-markers). `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `status: ok` with `skip_downstream: true` and a one-sentence `reason` (not combined with `code` or `children`) closes the task with `0` and closes every task that depends on it, directly or transitively, with `SKIPPED_BY_UPSTREAM` instead of launching it; `DEP_FAILED` wins when any dependency failed. ghdag moves no labels when a run ends, so a step that sends `skip_downstream` must perform any finishing label transition itself (or the workflow places that step so it does not depend on the skipped branch). |
 | Repair turn | When the reply block or fan-out is invalid and the task has a stored session, the runner resumes that session once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`). The relaunch goes through quota admission like any launch; if it is refused, the original failure stands |
 | Quota wait | A task whose reply block reports `status: wait_quota` stays pending without a done marker. The named engines are paused in the quota gate and the task is relaunched when one of them is available again |
 | Retry | Retryable engine errors are relaunched up to `DagConfig.max_retry` times |
@@ -691,6 +692,7 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 | non-zero integer | Process exit code | `PROCESS_ERROR` |
 | `CANCELLED` | Cancelled through `cancel/<uuid>` | none (terminal, not a failure class) |
 | `SKIPPED_MISSING_INPUT` | A required input is missing | none |
+| `SKIPPED_BY_UPSTREAM` | An upstream task finished with `status: ok` and `skip_downstream: true`; the task was not launched | none |
 | `ORPHAN_ARCHIVED` | Archived by `ghdag cleanup` as an orphan | none |
 | `ORPHANED_ON_RESTART` | Lost across a runner restart; recover with `ghdag dag recover` | none |
 | anything else | | `UNKNOWN_FAILURE` |

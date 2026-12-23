@@ -24,6 +24,7 @@ from ghdag.core.vocabulary import (
     DONE_PIPELINE_FAILED_PREFIX,
     DONE_REJECTED,
     DONE_REJECTED_FINAL,
+    DONE_SKIPPED_BY_UPSTREAM,
     DONE_SKIPPED_MISSING_INPUT,
     DONE_SUCCESS,
     DONE_TIMEOUT,
@@ -36,6 +37,7 @@ __all__ = [
     "interpret_done",
     "is_done",
     "load_done_from_dir",
+    "load_skipped_by_upstream_from_dir",
     "load_succeeded_from_dir",
     "mark_done",
     "read_done_content",
@@ -60,6 +62,7 @@ _STATE_MARKERS_WITHOUT_FAILURE_CLASS = frozenset(
     {
         DONE_CANCELLED,
         DONE_SKIPPED_MISSING_INPUT,
+        DONE_SKIPPED_BY_UPSTREAM,
         DONE_ORPHAN_ARCHIVED,
         DONE_ORPHANED_ON_RESTART,
     }
@@ -115,6 +118,23 @@ def load_succeeded_from_dir(exec_done_dir: str | Path) -> set[str]:
         except OSError:
             pass
     return succeeded
+
+
+def load_skipped_by_upstream_from_dir(exec_done_dir: str | Path) -> set[str]:
+    """Return UUIDs whose done marker is ``SKIPPED_BY_UPSTREAM``."""
+    d = str(exec_done_dir)
+    if not os.path.isdir(d):
+        return set()
+    skipped = set()
+    for uuid in os.listdir(d):
+        try:
+            content = open(os.path.join(d, uuid)).read().strip()
+        except OSError:
+            continue
+        lines = content.splitlines()
+        if lines and lines[0].strip() == DONE_SKIPPED_BY_UPSTREAM:
+            skipped.add(uuid)
+    return skipped
 
 
 def interpret_done(raw: Optional[str]) -> Optional[str]:

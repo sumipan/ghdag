@@ -7,7 +7,10 @@ from pathlib import Path
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import Task
-from ghdag.io.audit import write_task_exit_audit
+from ghdag.io.audit import (
+    write_task_exit_audit,
+    write_task_skipped_by_upstream_audit,
+)
 
 
 class AuditHooks(DefaultHooks):
@@ -115,5 +118,17 @@ class AuditHooks(DefaultHooks):
                 event_type="task_cancelled", uuid=uuid, status="cancelled",
                 correlation_id=task.idempotency_key,
                 stderr_path=None,
+                tz_name=self._tz_name,
+            )
+
+    def on_task_skipped_by_upstream(self, uuid: str, task: Task, source_uuid: str, reason: str) -> None:
+        super().on_task_skipped_by_upstream(uuid, task, source_uuid, reason)
+        if self._audit_path:
+            write_task_skipped_by_upstream_audit(
+                self._audit_path,
+                uuid=uuid,
+                source_uuid=source_uuid,
+                reason=reason,
+                correlation_id=task.idempotency_key,
                 tz_name=self._tz_name,
             )

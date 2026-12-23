@@ -12,11 +12,16 @@ from pathlib import Path
 from typing import IO
 
 from ghdag.core.exceptions import RunnerLockedError
-from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
+from ghdag.core.vocabulary import (
+    DONE_CANCELLED,
+    DONE_DEP_FAILED,
+    DONE_SKIPPED_BY_UPSTREAM,
+)
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
 from ghdag.io.done import (
     load_done_from_dir,
+    load_skipped_by_upstream_from_dir,
     load_succeeded_from_dir,
 )
 from ghdag.io.done import (
@@ -25,6 +30,7 @@ from ghdag.io.done import (
 from ghdag.quota import QuotaGate
 from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
 
+from ._util import _extract_tee_target, skip_downstream_reason
 from .circuit_breaker import CircuitBreakerPolicy
 from .fanout_manager import FanOutManager
 from .hooks import DagHooks, DefaultHooks
@@ -72,6 +78,7 @@ class DagEngine:
         )
         self._quota_gate = self._launcher.quota_gate
         self._recorded_skips: set[tuple[str, str]] = set()
+        self._skip_reasons: dict[str, str | None] = {}
 
     def run(self) -> None:
         """Main loop (blocking). Graceful shutdown on SIGINT/SIGTERM."""
@@ -152,6 +159,10 @@ class DagEngine:
 
             known_done = load_done_from_dir(self._config.exec_done_dir)
             known_succeeded = load_succeeded_from_dir(self._config.exec_done_dir)
+            known_skipped = load_skipped_by_upstream_from_dir(self._config.exec_done_dir)
+            for cached in list(self._skip_reasons):
+                if cached not in known_succeeded:
+                    del self._skip_reasons[cached]
 
             # cleanup removes exec.jsonl lines before done markers; if the file
             # changed after we loaded the task list, reload before launching.
@@ -169,7 +180,8 @@ class DagEngine:
                     self._hooks.on_task_dep_failed(inv_uuid, self._tasks[inv_uuid], reason)
                     known_done.add(inv_uuid)
 
-            self._propagate_dep_failed(known_done, known_succeeded)
+            self._propagate_dep_failed(known_done, known_succeeded, known_skipped)
+            self._propagate_skipped_by_upstream(known_done, known_succeeded, known_skipped)
             self._launcher.release_finished_groups(self._tasks, known_done)
             self._launcher.node_launch.update_startable(self._tasks, known_done)
 
@@ -191,7 +203,7 @@ class DagEngine:
                     if dep not in known_done:
                         all_deps_done = False
                         break
-                    if dep not in known_succeeded:
+                    if dep not in known_succeeded and dep not in known_skipped:
                         dep_failed = dep
                         break
 
@@ -202,6 +214,12 @@ class DagEngine:
                     continue
 
                 if not all_deps_done:
+                    continue
+
+                if any(
+                    dep in known_skipped or self._skip_reason(dep) is not None
+                    for dep in deps
+                ):
                     continue
 
                 if gate is not None:
@@ -419,8 +437,10 @@ class DagEngine:
         self,
         known_done: set[str],
         known_succeeded: set[str],
+        known_skipped: set[str] | None = None,
     ) -> None:
         """Mark tasks whose dependencies have failed as DEP_FAILED."""
+        skipped = known_skipped or set()
         changed = True
         while changed:
             changed = False
@@ -428,9 +448,88 @@ class DagEngine:
                 if uuid in known_done or self._launcher.is_running(uuid):
                     continue
                 for dep in task.depends:
-                    if dep in known_done and dep not in known_succeeded:
+                    if dep in known_done and dep not in known_succeeded and dep not in skipped:
                         state_mark_done(self._config.exec_done_dir, uuid, DONE_DEP_FAILED)
                         self._hooks.on_task_dep_failed(uuid, task, dep)
                         known_done.add(uuid)
                         changed = True
                         break
+
+    def _skip_reason(self, uuid: str) -> str | None:
+        """Return the skip_downstream reason of a task that finished with ``0``, cached per uuid."""
+        if uuid in self._skip_reasons:
+            return self._skip_reasons[uuid]
+        task = self._tasks.get(uuid)
+        if task is None:
+            return None
+        reason = skip_downstream_reason(
+            task.result_path or _extract_tee_target(task.command)
+        )
+        self._skip_reasons[uuid] = reason
+        return reason
+
+    def _skip_origin(
+        self,
+        task: Task,
+        known_succeeded: set[str],
+        known_skipped: set[str],
+        seen: set[str] | None = None,
+    ) -> tuple[str, str] | None:
+        """Find the signalling task (and its reason) that closes ``task`` by skip."""
+        seen = set() if seen is None else seen
+        for dep in task.depends:
+            if dep in seen:
+                continue
+            seen.add(dep)
+            if dep in known_skipped:
+                dep_task = self._tasks.get(dep)
+                if dep_task is None:
+                    continue
+                origin = self._skip_origin(dep_task, known_succeeded, known_skipped, seen)
+                if origin is not None:
+                    return origin
+            elif dep in known_succeeded:
+                reason = self._skip_reason(dep)
+                if reason is not None:
+                    return (dep, reason)
+        return None
+
+    def _propagate_skipped_by_upstream(
+        self,
+        known_done: set[str],
+        known_succeeded: set[str],
+        known_skipped: set[str],
+    ) -> None:
+        """Mark dependents of a skip_downstream signal as SKIPPED_BY_UPSTREAM."""
+        changed = True
+        while changed:
+            changed = False
+            for uuid, task in self._tasks.items():
+                if (
+                    uuid in known_done
+                    or self._launcher.is_running(uuid)
+                    or self._fanout_manager.is_pending(uuid)
+                ):
+                    continue
+                if not task.depends:
+                    continue
+                if any(dep not in known_done for dep in task.depends):
+                    continue
+                if any(
+                    dep not in known_succeeded and dep not in known_skipped
+                    for dep in task.depends
+                ):
+                    continue
+                origin = self._skip_origin(task, known_succeeded, known_skipped)
+                if origin is None:
+                    continue
+                source_uuid, reason = origin
+                state_mark_done(
+                    self._config.exec_done_dir, uuid, DONE_SKIPPED_BY_UPSTREAM
+                )
+                known_done.add(uuid)
+                known_skipped.add(uuid)
+                hook = getattr(self._hooks, "on_task_skipped_by_upstream", None)
+                if callable(hook):
+                    hook(uuid, task, source_uuid, reason)
+                changed = True

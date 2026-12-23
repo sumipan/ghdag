@@ -78,6 +78,11 @@ class _RunRecorder:
     def on_task_cancelled(self, uuid: str, task: Task) -> None:
         self._audit.on_task_cancelled(uuid, task)
 
+    def on_task_skipped_by_upstream(
+        self, uuid: str, task: Task, source_uuid: str, reason: str,
+    ) -> None:
+        self._audit.on_task_skipped_by_upstream(uuid, task, source_uuid, reason)
+
     def on_task_progress(self, uuid: str, event: dict) -> None:
         self._audit.on_task_progress(uuid, event)
 
@@ -130,6 +135,11 @@ class _HookChain:
 
     def on_task_cancelled(self, uuid: str, task) -> None:
         self._call_all("on_task_cancelled", uuid, task)
+
+    def on_task_skipped_by_upstream(
+        self, uuid: str, task, source_uuid: str, reason: str,
+    ) -> None:
+        self._call_all("on_task_skipped_by_upstream", uuid, task, source_uuid, reason)
 
     def on_task_progress(self, uuid: str, event: dict) -> None:
         self._call_all("on_task_progress", uuid, event)

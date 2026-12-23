@@ -12,6 +12,7 @@ from ghdag.core.exceptions import ConfigError
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
+    DONE_SKIPPED_BY_UPSTREAM,
     DONE_SKIPPED_MISSING_INPUT,
 )
 from ghdag.io import audit_query, exec_jsonl
@@ -165,7 +166,7 @@ def _done_kind(raw: str | None) -> str | None:
         return "cancelled"
     if first == DONE_DEP_FAILED:
         return "dep_failed"
-    if first == DONE_SKIPPED_MISSING_INPUT:
+    if first in (DONE_SKIPPED_MISSING_INPUT, DONE_SKIPPED_BY_UPSTREAM):
         return "skipped"
     kind = interpret_done(raw)
     if kind == "success":

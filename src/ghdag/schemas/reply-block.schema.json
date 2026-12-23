@@ -14,7 +14,11 @@
     },
     "reason": {
       "type": "string",
-      "description": "Human reason when status is rejected, or optional wait reason for wait_quota / wait_slot."
+      "description": "Human reason when status is rejected, optional wait reason for wait_quota / wait_slot, or the one-sentence skip reason required with status ok and skip_downstream: true."
+    },
+    "skip_downstream": {
+      "type": "boolean",
+      "description": "With status ok: do not launch tasks that depend on this one; requires reason"
     },
     "code": {
       "type": "string",
@@ -103,6 +107,11 @@
         { "id": "a", "prompt": "do a" },
         { "id": "b", "prompt": "do b", "depends": ["a"] }
       ]
+    },
+    {
+      "status": "ok",
+      "skip_downstream": true,
+      "reason": "no new items to process"
     },
     {
       "status": "rejected",

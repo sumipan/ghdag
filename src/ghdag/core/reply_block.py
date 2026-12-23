@@ -15,7 +15,16 @@ from ghdag.core.vocabulary import REPLY_BLOCK_INFO, REPLY_STATUS_VALUES
 _FENCE_LINE_RE = re.compile(r"^```(\S*)?\s*$")
 _CODE_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _ALLOWED_KEYS = frozenset(
-    {"status", "reason", "code", "engines", "after", "children", "problems"}
+    {
+        "status",
+        "reason",
+        "code",
+        "engines",
+        "after",
+        "children",
+        "problems",
+        "skip_downstream",
+    }
 )
 _ALLOWED_KEY_LINE_RE = re.compile(
     r"^(" + "|".join(sorted(_ALLOWED_KEYS)) + r"):",
@@ -40,6 +49,7 @@ class ReplyBlock:
     after: str | None = None
     children: tuple[dict[str, Any], ...] = ()
     problems: tuple[str, ...] = ()
+    skip_downstream: bool = False
 
 
 class _ClosedGhdagFence(NamedTuple):
@@ -197,6 +207,7 @@ def _parse_reply_body(body: str) -> ReplyBlock:
     engines = _parse_engines(data.get("engines"))
     children = _parse_children(data.get("children"))
     problems = _parse_problems(data.get("problems"))
+    skip_downstream = _optional_bool(data.get("skip_downstream"))
 
     if problems and status != "failed":
         raise ReplyBlockError(
@@ -204,8 +215,30 @@ def _parse_reply_body(body: str) -> ReplyBlock:
             hint="problems is allowed only with status: failed; remove problems",
         )
 
+    if skip_downstream and status != "ok":
+        raise ReplyBlockError(
+            "skip_downstream is only allowed when status is ok",
+            hint="remove skip_downstream",
+        )
+
     if status == "ok":
-        if reason is not None:
+        if skip_downstream:
+            if reason is None or not reason.strip():
+                raise ReplyBlockError(
+                    "status ok with skip_downstream requires non-empty reason",
+                    hint="add reason: <one sentence>",
+                )
+            if children:
+                raise ReplyBlockError(
+                    "skip_downstream cannot be combined with children",
+                    hint="remove children or skip_downstream",
+                )
+            if code is not None:
+                raise ReplyBlockError(
+                    "skip_downstream cannot be combined with code",
+                    hint="remove code or skip_downstream",
+                )
+        elif reason is not None:
             raise ReplyBlockError("status ok must not include reason", hint="remove reason")
         if code is not None:
             if not code or not _CODE_RE.match(code):
@@ -296,6 +329,7 @@ def _parse_reply_body(body: str) -> ReplyBlock:
         after=after,
         children=children,
         problems=problems,
+        skip_downstream=skip_downstream,
     )
 
 
@@ -304,6 +338,17 @@ def _optional_str(value: object) -> str | None:
         return None
     if not isinstance(value, str):
         raise ReplyBlockError(f"expected string, got {type(value).__name__}")
+    return value
+
+
+def _optional_bool(value: object) -> bool:
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise ReplyBlockError(
+            "skip_downstream must be true or false",
+            hint="use skip_downstream: true",
+        )
     return value
 
 

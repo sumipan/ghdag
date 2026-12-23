@@ -38,6 +38,9 @@ class DefaultHooks:
     def on_task_cancelled(self, uuid: str, task: Task) -> None:
         logger.info("Task cancelled: %s", uuid)
 
+    def on_task_skipped_by_upstream(self, uuid: str, task: Task, source_uuid: str, reason: str) -> None:
+        logger.info("Task skipped by upstream: %s (source=%s)", uuid, source_uuid)
+
     def on_task_progress(self, uuid: str, event: dict) -> None:
         """stream-json progress event (per line). No-op by default."""
         return None

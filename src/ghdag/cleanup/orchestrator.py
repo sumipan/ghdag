@@ -14,7 +14,7 @@ from ghdag.cleanup.pruner import ExecJsonlPruner
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.vocabulary import DONE_ORPHAN_ARCHIVED, QUEUE_FILE_RE
 from ghdag.io import redo_state
-from ghdag.io.done import load_succeeded_from_dir
+from ghdag.io.done import load_skipped_by_upstream_from_dir, load_succeeded_from_dir
 
 _TS14_RE = re.compile(r"^\d{14}$")
 _HEX8_RE = re.compile(r"^[0-9a-fA-F]{8}$")
@@ -142,7 +142,8 @@ def cleanup_queue(
     exec_lines, all_exec_uuids = pruner.load()
     protected = redo_state.protected_uuids(exec_lines, done_uuids)
     succeeded = {u.lower() for u in load_succeeded_from_dir(done_dir)}
-    failed_done = done_uuids - succeeded
+    skipped_by_upstream = {u.lower() for u in load_skipped_by_upstream_from_dir(done_dir)}
+    failed_done = done_uuids - succeeded - skipped_by_upstream
     unfinished = all_exec_uuids - done_uuids
     stopped_group_uuids = _stopped_group_uuids(exec_lines, failed_done | unfinished)
 

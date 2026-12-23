@@ -35,6 +35,7 @@ __all__ = [
     "write_repair_turn_audit",
     "write_workflow_load_failed_audit",
     "write_exec_line_skipped_audit",
+    "write_task_skipped_by_upstream_audit",
     "_MAX_AUDIT_BYTES",
     "_do_rotate",
     "_maybe_rotate",
@@ -380,6 +381,36 @@ def write_exec_line_skipped_audit(
     except OSError as e:
         print(
             f"[audit] warning: failed to write exec line skipped audit: {e}",
+            file=sys.stderr,
+        )
+
+
+def write_task_skipped_by_upstream_audit(
+    audit_path: Path,
+    *,
+    uuid: str,
+    source_uuid: str,
+    reason: str,
+    correlation_id: str | None = None,
+    tz_name: str | None = "UTC",
+) -> None:
+    """Append one task_skipped_by_upstream event for a task closed by an upstream skip."""
+    record = {
+        "schema_version": 1,
+        "event_type": "task_skipped_by_upstream",
+        "timestamp": now_ts(tz_name),
+        "uuid": uuid,
+        "status": "skipped_by_upstream",
+        "failure_class": None,
+        "source_uuid": source_uuid,
+        "reason": reason,
+        "correlation_id": correlation_id,
+    }
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        print(
+            f"[audit] warning: failed to write task skipped by upstream audit: {e}",
             file=sys.stderr,
         )
 

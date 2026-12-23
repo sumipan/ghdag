@@ -92,6 +92,22 @@ def check_pipeline_status(result_path: str) -> str | None:
     return None
 
 
+def skip_downstream_reason(result_path: str | None) -> str | None:
+    """Return the skip reason when the result ends with ``status: ok`` + ``skip_downstream: true``."""
+    if not result_path:
+        return None
+    try:
+        content = Path(result_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    parsed = _parse_reply(content)
+    if not isinstance(parsed, ReplyBlock):
+        return None
+    if parsed.status != "ok" or not parsed.skip_downstream or parsed.reason is None:
+        return None
+    return parsed.reason.strip()
+
+
 def _wait_reply_from_block(
     block: ReplyBlock,
     *,
