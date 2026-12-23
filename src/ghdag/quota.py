@@ -150,9 +150,15 @@ class QuotaGate:
         engine_name = _require_non_empty(engine, "engine")
         observed = _require_aware(observed_at, "observed_at")
         if status not in {"available", "paused"}:
-            raise ValueError("status must be 'available' or 'paused'")
+            _raise_quota_invalid(
+                "status must be 'available' or 'paused'",
+                hint="pass status='available' or status='paused'",
+            )
         if kind not in _PAUSE_KIND_ORDER:
-            raise ValueError(f"invalid pause kind: {kind}")
+            _raise_quota_invalid(
+                f"invalid pause kind: {kind}",
+                hint=f"pass kind as one of: {', '.join(_PAUSE_KIND_ORDER)}",
+            )
         if resume_at is not None:
             resume_at = _require_aware(resume_at, "resume_at")
         elif status == "paused" and self._pause_ttl_seconds is not None:
@@ -254,7 +260,10 @@ class QuotaGate:
         engine_name = _require_non_empty(engine, "engine")
         observed = _require_aware(observed_at, "observed_at")
         if kind is not None and ttl_seconds is not None:
-            raise ValueError("kind and ttl_seconds cannot be specified together")
+            _raise_quota_invalid(
+                "kind and ttl_seconds cannot be specified together",
+                hint="pass either kind or ttl_seconds, not both",
+            )
 
         with self._lock(exclusive=True):
             state = self._load_state_unlocked()
@@ -282,7 +291,10 @@ class QuotaGate:
 
             if ttl_seconds is not None:
                 if ttl_seconds < 0:
-                    raise ValueError("ttl_seconds must be >= 0")
+                    _raise_quota_invalid(
+                        "ttl_seconds must be >= 0",
+                        hint="pass ttl_seconds as 0 or a positive number of seconds",
+                    )
                 override_until = observed + timedelta(seconds=ttl_seconds)
                 manual = PauseSource(
                     kind="manual",
@@ -407,7 +419,10 @@ class QuotaGate:
     ) -> AdmissionDecision:
         _require_non_empty(task_uuid, "task_uuid")
         if phase not in {"enqueue", "launch", "runtime"}:
-            raise ValueError("phase must be enqueue/launch/runtime")
+            _raise_quota_invalid(
+                "phase must be enqueue/launch/runtime",
+                hint="pass phase='enqueue', 'launch' or 'runtime'",
+            )
         if engine is None:
             return AdmissionDecision(True, "ALLOWED", None, None)
 
@@ -943,13 +958,21 @@ class QuotaGate:
 def _require_non_empty(value: str, field_name: str) -> str:
     stripped = value.strip()
     if not stripped:
-        raise ValueError(f"{field_name} must not be empty")
+        _raise_quota_invalid(
+            f"{field_name} must not be empty", hint=f"pass a non-empty {field_name}"
+        )
     return stripped
 
 
 def _require_aware(value: datetime, field_name: str) -> datetime:
     if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:
-        raise ValueError(f"{field_name} must be timezone-aware")
+        _raise_quota_invalid(
+            f"{field_name} must be timezone-aware",
+            hint=(
+                f"pass {field_name} as a timezone-aware datetime, "
+                "e.g. datetime.now(timezone.utc)"
+            ),
+        )
     return value.astimezone(timezone.utc)
 
 
@@ -1512,7 +1535,10 @@ def _apply_observe_op(gate: QuotaGate, payload: dict[str, Any]) -> None:
     observed_at = _parse_dt(str(payload["observed_at"]), "observed_at")
     windows_raw = payload.get("windows")
     if not isinstance(windows_raw, list):
-        raise ValueError("windows must be a list")
+        _raise_quota_invalid(
+            "windows must be a list",
+            hint="the observe report needs 'windows' as a list of quota window objects",
+        )
     windows: list[QuotaWindow] = []
     for item in windows_raw:
         parsed = _to_quota_window(item)

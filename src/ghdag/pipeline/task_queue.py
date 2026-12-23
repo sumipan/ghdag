@@ -259,7 +259,11 @@ class TaskQueue:
         order_footer_fn: Callable[[str, str, str], str] | None = None,
     ) -> str:
         if not engine:
-            raise ValueError("engine must not be empty")
+            raise ConfigError(
+                "engine must not be empty",
+                code="TASK_QUEUE_INPUT_INVALID",
+                hint="pass a non-empty engine name to write_order, e.g. engine='claude'",
+            )
         if order_footer_fn is not None:
             content = content + order_footer_fn(ts, order_uuid, engine)
         filename = f"{ts}-{engine}-order-{order_uuid}.md"

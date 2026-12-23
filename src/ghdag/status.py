@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ghdag.core.exceptions import ConfigError
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -417,7 +418,11 @@ def issue_status(
     generation (same convention as ``plan_recover``).
     """
     if not handler or not workflow:
-        raise ValueError("handler and workflow are required for issue_status()")
+        raise ConfigError(
+            "handler and workflow are required for issue_status()",
+            code="STATUS_INPUT_INVALID",
+            hint="pass both handler= and workflow= to issue_status()",
+        )
 
     generation, _key, records = _read_step_records(
         state_dir=state_dir,

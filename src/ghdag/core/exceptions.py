@@ -134,6 +134,13 @@ class RunnerLockedError(GhdagError, BlockingIOError):
     exit_code = 1
 
 
+class TaskResultTimeoutError(GhdagError, TimeoutError):
+    """A queue task did not finish before the wait timeout."""
+
+    code = "TASK_RESULT_TIMEOUT"
+    exit_code = 1
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 

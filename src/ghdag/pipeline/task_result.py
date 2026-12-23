@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from ghdag.core.exceptions import TaskResultTimeoutError
 from ghdag.core.reply_block import (
     ReplyBlock,
     ReplyBlockError,
@@ -58,7 +59,13 @@ def wait_result(
             return result
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError(f"wait_result: {uuid} timed out after {timeout}s")
+            raise TaskResultTimeoutError(
+                f"wait_result: {uuid} timed out after {timeout}s",
+                hint=(
+                    f"task {uuid} has no done marker after {timeout}s; raise timeout "
+                    "or check that a runner is processing the queue"
+                ),
+            )
         time.sleep(min(poll_interval, remaining))
 
 
