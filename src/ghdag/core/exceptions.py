@@ -141,6 +141,13 @@ class TaskResultTimeoutError(GhdagError, TimeoutError):
     exit_code = 1
 
 
+class EngineCapabilityError(GhdagError, NotImplementedError):
+    """The engine cannot honour a requested permission field or resume."""
+
+    code = "ENGINE_CAPABILITY_UNSUPPORTED"
+    exit_code = 3
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 

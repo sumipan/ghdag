@@ -28,7 +28,7 @@ from ghdag.core.command import (
     build_llm_cmd,
 )
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
-from ghdag.core.exceptions import ConfigError, LLMParseError
+from ghdag.core.exceptions import ConfigError, EngineCapabilityError, LLMParseError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError
 from ghdag.core.ports.quota import QuotaCallPort
@@ -64,6 +64,7 @@ _QUOTA_REPORT_CLASSES = frozenset(
 )
 
 __all__ = [
+    "EngineCapabilityError",
     "EngineModelError",
     "LLMResult",
     "build_llm_cmd",
@@ -208,13 +209,20 @@ def supports_capability(engine: str, capability: str) -> bool:
     return capability not in effective_unsupported
 
 
+def _capability_hint(engine: str, capability: str) -> str:
+    return (
+        f"leave {capability} at its default or use another engine; "
+        f"check supports_capability({engine!r}, {capability!r})"
+    )
+
+
 def _validate_permission_for_engine(engine: str, permission: Permission) -> None:
     """Verify that the engine supports the features in permission.
 
     Attributes listed in ignored_permission_attrs skip validation and are accepted (noop).
 
     Raises:
-        NotImplementedError: if a feature the engine does not support is specified
+        EngineCapabilityError: if a feature the engine does not support is specified
     """
     unsupported, ignored = _permission_attr_sets(engine)
     if ignored:
@@ -235,28 +243,33 @@ def _validate_permission_for_engine(engine: str, permission: Permission) -> None
             ):
                 continue
             if val != "default":
-                raise NotImplementedError(
-                    f"{engine} engine does not support {attr} != default (got {val!r})"
+                raise EngineCapabilityError(
+                    f"{engine} engine does not support {attr} != default (got {val!r})",
+                    hint=_capability_hint(engine, attr),
                 )
         elif attr == "stream":
             if val:
-                raise NotImplementedError(
-                    f"{engine} engine does not support {attr} (got {val!r})"
+                raise EngineCapabilityError(
+                    f"{engine} engine does not support {attr} (got {val!r})",
+                    hint=_capability_hint(engine, attr),
                 )
         elif attr == "output_format":
             if val != "text":
-                raise NotImplementedError(
-                    f"{engine} engine does not support {attr} != 'text' (got {val!r})"
+                raise EngineCapabilityError(
+                    f"{engine} engine does not support {attr} != 'text' (got {val!r})",
+                    hint=_capability_hint(engine, attr),
                 )
         elif attr == "sandbox":
             # "off" is truthy, so the generic `elif val` would reject it. Compare explicitly.
             if val != "off":
-                raise NotImplementedError(
-                    f"{engine} engine does not support {attr} != 'off' (got {val!r})"
+                raise EngineCapabilityError(
+                    f"{engine} engine does not support {attr} != 'off' (got {val!r})",
+                    hint=_capability_hint(engine, attr),
                 )
         elif val:
-            raise NotImplementedError(
-                f"{engine} engine does not support {attr} (got {val!r})"
+            raise EngineCapabilityError(
+                f"{engine} engine does not support {attr} (got {val!r})",
+                hint=_capability_hint(engine, attr),
             )
 
 
@@ -629,8 +642,9 @@ def _call_once(
     if resume_session_id:
         unsupported, ignored = _permission_attr_sets(engine)
         if "resume" in (unsupported - ignored):
-            raise NotImplementedError(
-                f"{engine} engine does not support resume (got {resume_session_id!r})"
+            raise EngineCapabilityError(
+                f"{engine} engine does not support resume (got {resume_session_id!r})",
+                hint=_capability_hint(engine, "resume"),
             )
     resolved_model = validate_engine_model(engine, model)
     resolved_isolation = _resolve_isolation(isolation)
@@ -829,7 +843,11 @@ def call(
     ``resume_binds_workspace``, callers must ensure ``cwd`` matches the prior run.
     """
     if not route:
-        raise ValueError("route must not be empty")
+        raise ConfigError(
+            "route must not be empty",
+            code="LLM_ROUTE_EMPTY",
+            hint="pass at least one (engine, model) pair in route",
+        )
 
     tags = dict(additional_tags or {})
     attempts = 0

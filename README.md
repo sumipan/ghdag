@@ -317,7 +317,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
 | `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |
-| `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
+| `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision` |
@@ -452,11 +452,11 @@ Presets live in `PERMISSIONS`. Workflow YAML names a preset in `permission`; ste
 | `dangerous_full_access` | `permission_mode="bypassPermissions"` |
 | `readonly_observe` | `sandbox="readonly"` (claude: `--permission-mode plan`; cursor: `--sandbox enabled`); `disallowed_tools=("Edit", "NotebookEdit")` |
 
-Engines do not all honour every field; `supports_capability(engine, capability)` reports what an engine supports. gemini supports none of the tool, sandbox, resume, stream and Web search fields, and `call` raises `NotImplementedError` for a non-default value an engine cannot honour.
+Engines do not all honour every field; `supports_capability(engine, capability)` reports what an engine supports. gemini supports none of the tool, sandbox, resume, stream and Web search fields, and `call` raises `EngineCapabilityError` (a `NotImplementedError`, code `ENGINE_CAPABILITY_UNSUPPORTED`) for a non-default value an engine cannot honour.
 
 `web_search=True` asks for Web search in an engine-neutral way: claude gets the Web tools on its allow-list, codex gets `--search`, and cursor uses its built-in Web tools with no extra flag.
 
-With `sandbox="container"`, the commands written to `exec.jsonl` wrap the claude / cursor / codex CLI in a `docker run` prefix built by `container_prefix`. Only the worktree (`"$PWD"`, mounted at `/work`), `container_mounts` and the variables named in `container_env` reach the container. `ghdag.llm.call` and the `shell` engine reject the container sandbox with `ValueError`. No preset uses it; derive one with `dataclasses.replace`.
+With `sandbox="container"`, the commands written to `exec.jsonl` wrap the claude / cursor / codex CLI in a `docker run` prefix built by `container_prefix`. Only the worktree (`"$PWD"`, mounted at `/work`), `container_mounts` and the variables named in `container_env` reach the container. `ghdag.llm.call` and `build_llm_cmd` reject the container sandbox with `ConfigError` (code `SANDBOX_CONTAINER_UNSUPPORTED`, still a `ValueError`), and so does the `shell` engine. No preset uses it; derive one with `dataclasses.replace`.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -1238,6 +1238,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of the fi
 | `NetworkError` | `GitHubApiError` | `GITHUB_NETWORK` | 4 | `ghdag.core.exceptions` | Timeout, DNS or connection failure |
 | `RunnerLockedError` | `GhdagError`, `BlockingIOError` | `RUNNER_LOCKED` | 1 | `ghdag.core.exceptions` | Another runner holds the queue lock (`<queue dir>/.ghdag.lock`) |
 | `TaskResultTimeoutError` | `GhdagError`, `TimeoutError` | `TASK_RESULT_TIMEOUT` | 1 | `ghdag.core.exceptions` | `wait_result` timed out before the task's done marker appeared |
+| `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (also `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
 | `LLMParseError` | `GhdagError` | `LLM_OUTPUT_NOT_JSON` | 3 | `ghdag.core.exceptions` | Engine output does not match `output_format`; has `raw`, `reason` |
 | `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
 | `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
@@ -1262,7 +1263,7 @@ Two exceptions of the git sinks are outside the `GhdagError` hierarchy:
 | `OwnershipError` | `ValueError` | `ghdag.vcs.sink` (also `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
 | `ConflictError` | `RuntimeError` | `ghdag.vcs.sink` (also `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
 
-The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy), `NotImplementedError` (a capability the engine does not support) and `RuntimeError` (a git command inside a sink failed).
+The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy) and `RuntimeError` (a git command inside a sink failed).
 
 ### CLI exit codes
 
@@ -1271,7 +1272,7 @@ The public API also raises standard exceptions: `ValueError` (unknown permission
 | 0 | Success |
 | 1 | Operational failure (for example `RecoverError`, a trigger that dispatched nothing, a burst found by `audit-query --burst-detect`) |
 | 2 | CLI usage (`CliUsageError`, argparse errors) |
-| 3 | Configuration or input validation (`ConfigError` and its subclasses) |
+| 3 | Configuration or input validation (`ConfigError` and its subclasses, `EngineCapabilityError`) |
 | 4 | GitHub API errors (`GitHubApiError` and its subclasses) |
 
 `ghdag llm` is the exception: it exits with the engine's own code (see [Behavior notes](#behavior-notes)).
@@ -1293,6 +1294,9 @@ Some errors use a base exception type with a more specific `code`:
 | `STATUS_HANDLER_WORKFLOW_REQUIRED` | `CliUsageError` | 2 | `ghdag status --issue` without both `--handler` and `--workflow` |
 | `STATUS_INPUT_INVALID` | `ConfigError` | 3 | `issue_status()` without both `handler` and `workflow` |
 | `TASK_QUEUE_INPUT_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine` |
+| `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
+| `ENGINE_INPUT_MODE_INVALID` | `ConfigError` | 3 | `render_exec_command` with an `EngineSpec` whose `input_mode` is unknown |
+| `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
 | `TASK_RESULT_TIMEOUT` | `TaskResultTimeoutError` | 1 | `wait_result` timed out before the task's done marker appeared |
 | `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |

@@ -18,6 +18,7 @@ from ghdag.llm._config import load_engine_models
 from ghdag.llm.adapters.failure_classification import classify_common_failure
 from ghdag.llm.engines import (
     ENGINE_DEFAULTS,
+    EngineCapabilityError,
     EngineModelError,
     LLMResult,
     call,
@@ -35,6 +36,7 @@ __all__ = [
     "ENGINE_SPECS",
     "EngineError",
     "EngineErrorKind",
+    "EngineCapabilityError",
     "EngineModelError",
     "EngineOutputAdapter",
     "EngineSpec",

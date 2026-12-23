@@ -306,7 +306,11 @@ def render_exec_command(
         return " ".join(parts)
 
     if spec.input_mode not in {InputMode.STDIN, InputMode.STDIN_NDJSON}:
-        raise ValueError(f"Unknown input_mode: {spec.input_mode!r}")
+        raise ConfigError(
+            f"Unknown input_mode: {spec.input_mode!r}",
+            code="ENGINE_INPUT_MODE_INVALID",
+            hint="set EngineSpec.input_mode to InputMode.STDIN, InputMode.STDIN_NDJSON or InputMode.ARGV",
+        )
 
     pre_args = _capability_pre_subcommand_args(spec, permission)
     if in_container:
@@ -453,13 +457,15 @@ def build_llm_cmd(
         Command list for subprocess
 
     Raises:
-        ValueError: permission.sandbox == "container" (only render_exec_command wraps
+        ConfigError: permission.sandbox == "container" (only render_exec_command wraps
             commands in a container).
     """
     if permission.sandbox == "container":
-        raise ValueError(
+        raise ConfigError(
             "sandbox='container' is not supported by build_llm_cmd; "
-            "use render_exec_command"
+            "use render_exec_command",
+            code="SANDBOX_CONTAINER_UNSUPPORTED",
+            hint="use render_exec_command for sandbox='container', or set sandbox to 'off' or 'readonly'",
         )
     spec = ENGINE_SPECS.get(engine)
     cli = spec.cli if spec else engine
