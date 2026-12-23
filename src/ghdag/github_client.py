@@ -30,6 +30,7 @@ from ghdag.core.exceptions import (
     ConfigError,
     GhdagError,
     GitHubApiError,
+    GitHubGraphQLError,
     NetworkError,
     PermissionDeniedError,
     RateLimitError,
@@ -1070,7 +1071,11 @@ class GitHubClient:
         )
         node_id = pr.get("node_id")
         if not node_id:
-            raise RuntimeError(f"PR #{number}: node_id not found")
+            raise GitHubGraphQLError(
+                f"PR #{number}: node_id not found",
+                code="GITHUB_NODE_ID_MISSING",
+                hint=f"check that PR #{number} exists in {owner}/{repo_name} and the token can read it",
+            )
         mutation = """
         mutation($id: ID!) {
           markPullRequestReadyForReview(input: {pullRequestId: $id}) {
@@ -1091,7 +1096,7 @@ class GitHubClient:
         with urllib.request.urlopen(req, timeout=60) as resp:
             result = json.loads(resp.read().decode())
         if result.get("errors"):
-            raise RuntimeError(f"GraphQL error: {result['errors']}")
+            raise GitHubGraphQLError(f"GraphQL error: {result['errors']}", status_code=200)
 
     def graphql(self, query: str, variables: dict | None = None) -> dict:
         """POST a GraphQL query and return its ``data`` dict.

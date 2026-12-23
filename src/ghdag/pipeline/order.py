@@ -6,7 +6,7 @@ import hashlib
 import string
 from pathlib import Path
 
-from ghdag.core.exceptions import ConfigError
+from ghdag.core.exceptions import ConfigError, InputFileNotFoundError
 from ghdag.core.ports.order import OrderBuilder
 
 __all__ = ["OrderBuilder", "InlineOrderBuilder", "TemplateOrderBuilder", "TemplateVariableError"]
@@ -84,6 +84,12 @@ class TemplateOrderBuilder:
         """
         self._template_dir = Path(template_dir)
 
+    def _template_missing(self, step_id: str, template_path: Path) -> InputFileNotFoundError:
+        return InputFileNotFoundError(
+            f"template file not found: {template_path}",
+            hint=f"create {step_id}.md in template_dir {self._template_dir}",
+        )
+
     def build_order(self, step_id: str, context: dict[str, str]) -> str:
         """Read template_dir/{step_id}.md and render context with string.Template.
 
@@ -93,14 +99,12 @@ class TemplateOrderBuilder:
         Returns:
             rendered order body (string)
         Raises:
-            FileNotFoundError: template_dir/{step_id}.md does not exist
+            InputFileNotFoundError (a FileNotFoundError): template_dir/{step_id}.md does not exist
             ValueError: a template variable is missing from context, or invalid $ syntax
         """
         template_path = self._template_dir / f"{step_id}.md"
         if not template_path.exists():
-            raise FileNotFoundError(
-                f"template file not found: {template_path}"
-            )
+            raise self._template_missing(step_id, template_path)
         tmpl = string.Template(template_path.read_text(encoding="utf-8"))
         _check_missing_vars(tmpl, context, str(template_path))
         try:
@@ -120,11 +124,9 @@ class TemplateOrderBuilder:
         Returns:
             64-character lowercase hex string
         Raises:
-            FileNotFoundError: template_dir/{step_id}.md does not exist
+            InputFileNotFoundError (a FileNotFoundError): template_dir/{step_id}.md does not exist
         """
         template_path = self._template_dir / f"{step_id}.md"
         if not template_path.exists():
-            raise FileNotFoundError(
-                f"template file not found: {template_path}"
-            )
+            raise self._template_missing(step_id, template_path)
         return hashlib.sha256(template_path.read_bytes()).hexdigest()

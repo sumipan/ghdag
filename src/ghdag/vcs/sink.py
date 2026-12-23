@@ -24,6 +24,7 @@ from ghdag.io.audit import append_audit_record, now_ts
 __all__ = [
     "CommitResult",
     "ConflictError",
+    "GitCommandError",
     "GitSink",
     "NullSink",
     "OwnershipError",
@@ -53,6 +54,13 @@ class OwnershipError(GhdagError, ValueError):
     """A path is outside ``allow_prefixes`` or the subject does not start with ``<owner>(``."""
 
     code = "VCS_OWNERSHIP"
+
+
+class GitCommandError(GhdagError, RuntimeError):
+    """A git command run by the sink failed."""
+
+    code = "GIT_COMMAND_FAILED"
+    exit_code = 1
 
 
 class ConflictError(GhdagError, RuntimeError):
@@ -309,8 +317,9 @@ class GitSink:
             text=True,
         )
         if check and proc.returncode != 0:
-            raise RuntimeError(
-                f"git {' '.join(args[:2])} failed ({proc.returncode}): {_first_line(proc.stderr)}"
+            raise GitCommandError(
+                f"git {' '.join(args[:2])} failed ({proc.returncode}): {_first_line(proc.stderr)}",
+                hint=f"run 'git {' '.join(args)}' in {self.repo_root} to see the full stderr",
             )
         return proc
 
@@ -375,7 +384,10 @@ class GitSink:
     def _handle_rebase_failure(self, upstream: str, rebase: subprocess.CompletedProcess[str]) -> None:
         if self._git("rebase", "--abort", check=False).returncode != 0:
             # No rebase in progress: the rebase refused to start (not a content conflict).
-            raise RuntimeError(f"git rebase failed: {_first_line(rebase.stderr or rebase.stdout)}")
+            raise GitCommandError(
+                f"git rebase failed: {_first_line(rebase.stderr or rebase.stdout)}",
+                hint=f"run 'git rebase {upstream}' in {self.repo_root} to see the full stderr",
+            )
         changed = self._git("diff", "--name-only", f"{upstream}...HEAD").stdout.split()
         inbox = self.repo_root / "inbox"
         stamp = datetime.now().strftime("%Y%m%dT%H%M%S")

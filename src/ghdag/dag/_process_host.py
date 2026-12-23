@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+from ghdag.core.exceptions import ConfigError
 from ghdag.dag._nodes import NodeSpec
 
 logger = logging.getLogger(__name__)
@@ -49,11 +50,13 @@ class PushError:
     unreachable: bool
 
 
-class NodeInputError(ValueError):
+class NodeInputError(ConfigError):
+    code = "NODE_INPUT_INVALID"
+
     def __init__(self, path: str, reason: str) -> None:
         self.path = path
         self.reason = reason
-        super().__init__(reason)
+        super().__init__(reason, hint=f"check the node input file {path}")
 
 
 def _resolve_against(path_str: str, base_dir: str) -> str:

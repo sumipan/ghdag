@@ -148,6 +148,26 @@ class EngineCapabilityError(GhdagError, NotImplementedError):
     exit_code = 3
 
 
+class InputFileNotFoundError(GhdagError, FileNotFoundError):
+    """A required input file (note, template) does not exist."""
+
+    code = "INPUT_FILE_NOT_FOUND"
+    exit_code = 3
+
+
+class ForgeCapabilityError(GhdagError, NotImplementedError):
+    """The forge backend does not support the requested operation."""
+
+    code = "FORGE_CAPABILITY_UNSUPPORTED"
+    exit_code = 3
+
+
+class GitHubGraphQLError(GitHubApiError, RuntimeError):
+    """A GitHub GraphQL call failed or returned an ``errors`` field."""
+
+    code = "GITHUB_GRAPHQL_ERROR"
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 

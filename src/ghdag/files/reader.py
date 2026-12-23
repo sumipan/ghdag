@@ -6,6 +6,7 @@ from typing import Any
 
 import yaml
 
+from ghdag.core.exceptions import InputFileNotFoundError
 from ghdag.core.models.files import MdFile, PathTraversalError
 
 _FRONTMATTER_RE = re.compile(r"^---\n(.*?)^---\n?", re.DOTALL | re.MULTILINE)
@@ -26,7 +27,10 @@ def md_read(path: str, *, repo_root: Path | None = None) -> MdFile:
     if not resolved.is_relative_to(root.resolve()):
         raise PathTraversalError(f"Path traversal detected: {path}")
     if not resolved.exists():
-        raise FileNotFoundError(f"File not found: {resolved}")
+        raise InputFileNotFoundError(
+            f"File not found: {resolved}",
+            hint=f"expected {resolved}; relative paths resolve against repo_root (or the current directory)",
+        )
     raw = resolved.read_text(encoding="utf-8")
     frontmatter: dict[str, Any] = {}
     content = raw

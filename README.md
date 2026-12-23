@@ -323,7 +323,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `issue_status`, `read_exclusive_gate` |
 | `ghdag.tool` | `ToolDef` |
-| `ghdag.vcs` | `CommitResult`, `ConflictError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
+| `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
 | `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag` |
 
 `ghdag.io` exports submodules: use `ghdag.io.queue.QueueTaskStore`, `ghdag.io.done.done_failure_class`, and so on.
@@ -917,7 +917,7 @@ Every Python module under `src/ghdag/`.
 | `vcs/__init__.py` | Git sink public API |
 | `vcs/factory.py` | `get_sink` / `git_enabled` |
 | `vcs/local.py` | `LocalGitSink.create`: throwaway remote plus clone |
-| `vcs/sink.py` | `GitSink`, `NullSink`, `CommitResult` (`OwnershipError`, `ConflictError`) |
+| `vcs/sink.py` | `GitSink`, `NullSink`, `CommitResult` (`OwnershipError`, `ConflictError`, `GitCommandError`) |
 | `workflow/__init__.py` | Workflow public API |
 | `workflow/conditional_step.py` | Conditional engine step helper (`python -m`) |
 | `workflow/dispatcher.py` | `WorkflowDispatcher`: polling and dispatch (`ContextHookError`) |
@@ -1224,7 +1224,7 @@ Bundled JSON Schemas describe the file formats. `ghdag schema list` prints the n
 
 ## Error Reference
 
-Every exception type defined in ghdag. `except GhdagError` catches all of the first table. Each type has a default `code` and `exit_code`; `GhdagError.to_dict()` returns `code`, `message`, `hint` and `exit_code`.
+Every exception type defined in ghdag. `except GhdagError` catches all of them. Each type has a default `code` and `exit_code`; `GhdagError.to_dict()` returns `code`, `message`, `hint` and `exit_code`.
 
 | Exception | Parent(s) | Code | Exit | Defined in | Raised when |
 |---|---|---|---|---|---|
@@ -1239,6 +1239,9 @@ Every exception type defined in ghdag. `except GhdagError` catches all of the fi
 | `RunnerLockedError` | `GhdagError`, `BlockingIOError` | `RUNNER_LOCKED` | 1 | `ghdag.core.exceptions` | Another runner holds the queue lock (`<queue dir>/.ghdag.lock`) |
 | `TaskResultTimeoutError` | `GhdagError`, `TimeoutError` | `TASK_RESULT_TIMEOUT` | 1 | `ghdag.core.exceptions` | `wait_result` timed out before the task's done marker appeared |
 | `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (also `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
+| `InputFileNotFoundError` | `GhdagError`, `FileNotFoundError` | `INPUT_FILE_NOT_FOUND` | 3 | `ghdag.core.exceptions` | `md_read` / `md_append` target or `TemplateOrderBuilder` template (`<step_id>.md`) does not exist |
+| `ForgeCapabilityError` | `GhdagError`, `NotImplementedError` | `FORGE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` | The forge backend does not support the operation (`LocalForge.graphql`) |
+| `GitHubGraphQLError` | `GitHubApiError`, `RuntimeError` | `GITHUB_GRAPHQL_ERROR` | 4 | `ghdag.core.exceptions` | `GitHubClient.pr_ready` got a GraphQL `errors` response, or the PR has no `node_id` (code `GITHUB_NODE_ID_MISSING`) |
 | `LLMParseError` | `GhdagError` | `LLM_OUTPUT_NOT_JSON` | 3 | `ghdag.core.exceptions` | Engine output does not match `output_format`; has `raw`, `reason` |
 | `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
 | `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
@@ -1255,15 +1258,12 @@ Every exception type defined in ghdag. `except GhdagError` catches all of the fi
 | `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation or duplicate |
 | `PathTraversalError` | `GhdagError`, `ValueError` | `PATH_TRAVERSAL` | 3 | `ghdag.core.models.files` | A Markdown path escapes the repository root |
 | `AppendRecoverError` | `GhdagError`, `ValueError` | `APPEND_RECOVER_FAILED` | 1 | `ghdag.files.append` | `md_append` cannot recover a partial append |
+| `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
+| `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
+| `ConflictError` | `GhdagError`, `RuntimeError` | `VCS_CONFLICT` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
+| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A git command inside a sink failed, or a rebase refused to start |
 
-Two exceptions of the git sinks are outside the `GhdagError` hierarchy:
-
-| Exception | Parent(s) | Defined in | Raised when |
-|---|---|---|---|
-| `OwnershipError` | `ValueError` | `ghdag.vcs.sink` (also `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
-| `ConflictError` | `RuntimeError` | `ghdag.vcs.sink` (also `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
-
-The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy) and `RuntimeError` (a git command inside a sink failed).
+The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy).
 
 ### CLI exit codes
 
@@ -1272,7 +1272,7 @@ The public API also raises standard exceptions: `ValueError` (unknown permission
 | 0 | Success |
 | 1 | Operational failure (for example `RecoverError`, a trigger that dispatched nothing, a burst found by `audit-query --burst-detect`) |
 | 2 | CLI usage (`CliUsageError`, argparse errors) |
-| 3 | Configuration or input validation (`ConfigError` and its subclasses, `EngineCapabilityError`) |
+| 3 | Configuration or input validation (`ConfigError` and its subclasses such as `NodeInputError`, `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`) |
 | 4 | GitHub API errors (`GitHubApiError` and its subclasses) |
 
 `ghdag llm` is the exception: it exits with the engine's own code (see [Behavior notes](#behavior-notes)).
