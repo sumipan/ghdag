@@ -61,7 +61,7 @@ Module entry points ([Module entry points](README.md#module-entry-points)):
 - Workflow handler `context_hook`: shell printing JSON merged into template variables ([Workflow YAML](README.md#workflow-yaml), schema `context-hook-output`)
 - `OrderBuilder` on `TaskQueue`: custom order file generation ([Public API](README.md#public-api))
 - `register_engine` with `engine_modules` in `.ghdag/config.yml`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
-- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT`: GitHub or `local` forge ([Architecture](README.md#architecture))
+- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT` (or `forge` / `forge_root` in `.ghdag/config.yml`): GitHub or `local` forge ([Architecture](README.md#architecture))
 - `.ghdag/language.yml`: UI strings and state labels ([Language pack](README.md#language-pack-languageyml))
 - `ghdag quota drain` / `ghdag quota resume`: pause new launches per engine without stopping the runner
 - Workflow layout: one `<dir>/<folder>/workflow.yml` per workflow; order templates receive `${workflow_dir}` ([Workflow YAML](README.md#workflow-yaml))

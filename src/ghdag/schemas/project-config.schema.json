@@ -54,6 +54,24 @@
         "pattern": "^[A-Za-z_][\\w.]*:[A-Za-z_]\\w*$"
       },
       "description": "module:callable hooks invoked after each LLM candidate attempt."
+    },
+    "forge": {
+      "type": "string",
+      "enum": ["github", "local"],
+      "description": "Forge backend (github or local). GHDAG_FORGE wins when set."
+    },
+    "forge_root": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Data directory for LocalForge. GHDAG_FORGE_ROOT wins when set."
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^/\\s]+/[^/\\s]+$"
+      },
+      "description": "GitHub repositories as owner/repo strings. GITHUB_REPOSITORIES wins when set."
     }
   },
   "examples": [

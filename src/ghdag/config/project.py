@@ -24,6 +24,9 @@ PROJECT_CONFIG_KEYS: frozenset[str] = frozenset(
         "redact",
         "vcs",
         "call_observers",
+        "forge",
+        "forge_root",
+        "repositories",
     }
 )
 
@@ -50,6 +53,9 @@ class ProjectConfig:
     redact: Path | None = None
     vcs: Path | None = None
     call_observers: tuple[str, ...] = ()
+    forge: str | None = None
+    forge_root: Path | None = None
+    repositories: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,9 @@ class Settings:
     etag_cache: str | None
     audit_path: str | None
     call_observers: tuple[str, ...] = ()
+    forge: str | None = None
+    forge_root: str | None = None
+    repositories: tuple[str, ...] = ()
 
 
 def load_project_config(root: Path | None = None) -> ProjectConfig:
@@ -123,6 +132,11 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
             data, "vcs", base, project_dir, config_path, named_file=_NAMED_FILE_BY_KEY["vcs"]
         ),
         call_observers=_parse_call_observers(data, config_path),
+        forge=_parse_forge(data, config_path),
+        forge_root=_parse_optional_path(
+            data, "forge_root", base, project_dir, config_path, named_file=None
+        ),
+        repositories=_parse_repositories(data, config_path),
     )
 
 
@@ -142,6 +156,9 @@ def resolve_settings(root: Path | None = None) -> Settings:
         etag_cache=_optional_str(project.etag_cache),
         audit_path=_optional_str(project.audit_path),
         call_observers=project.call_observers,
+        forge=project.forge,
+        forge_root=_optional_str(project.forge_root),
+        repositories=project.repositories,
     )
 
 
@@ -205,6 +222,46 @@ def _parse_call_observers(data: dict, config_path: Path) -> tuple[str, ...]:
                 hint='use "<module>:<callable>"',
             )
         result.append(item)
+    return tuple(result)
+
+
+def _parse_optional_str(data: dict, key: str, config_path: Path) -> str | None:
+    if key not in data:
+        return None
+    value = data[key]
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(
+            f"{config_path}: config.{key} must be a non-empty string",
+            code="PROJECT_CONFIG_TYPE",
+            hint="check the expected type for this key",
+        )
+    return value.strip()
+
+
+def _parse_forge(data: dict, config_path: Path) -> str | None:
+    raw = _parse_optional_str(data, "forge", config_path)
+    return None if raw is None else raw.lower()
+
+
+def _parse_repositories(data: dict, config_path: Path) -> tuple[str, ...]:
+    items = _parse_string_list(data, "repositories", config_path)
+    result: list[str] = []
+    for index, item in enumerate(items):
+        stripped = item.strip()
+        if "/" not in stripped:
+            raise ConfigError(
+                f"{config_path}: config.repositories[{index}] must be owner/repo, got {item!r}",
+                code="PROJECT_CONFIG_INVALID",
+                hint='use "owner/repo"',
+            )
+        owner, name = (part.strip() for part in stripped.split("/", 1))
+        if not owner or not name:
+            raise ConfigError(
+                f"{config_path}: config.repositories[{index}] must be owner/repo, got {item!r}",
+                code="PROJECT_CONFIG_INVALID",
+                hint='use "owner/repo"',
+            )
+        result.append(f"{owner}/{name}")
     return tuple(result)
 
 

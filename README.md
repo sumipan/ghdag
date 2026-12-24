@@ -512,7 +512,7 @@ ghdag stays small on purpose: intake, execution and recording are fixed, and you
 | Handler context | workflow `context_hook` | Shell that prints JSON (schema `context-hook-output`) merged into template variables before enqueue |
 | Order text | `OrderBuilder` on `TaskQueue` | Replace or augment how step templates become order files |
 | Engines | `register_engine` and `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from an importable module listed in the project settings |
-| Issue backend | `GHDAG_FORGE` | `github` (default) or `local` with `GHDAG_FORGE_ROOT` |
+| Issue backend | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` | `github` (default) or `local` with `GHDAG_FORGE_ROOT` or `forge_root` |
 | UI strings and state labels | `.ghdag/language.yml` | YAML language pack loaded at process start |
 | Capacity / pause | `ghdag quota drain` / `ghdag quota resume` | Stop or allow new launches per engine without stopping the runner |
 
@@ -729,21 +729,21 @@ Domain failures return `isError: true` with `structuredContent` shaped like `Ghd
 
 ### GitHub client and forges
 
-`get_forge()` picks the Issue / PR backend from `GHDAG_FORGE`:
+`get_forge()` picks the Issue / PR backend from `GHDAG_FORGE`, or from `forge` in `.ghdag/config.yml` when the variable is unset:
 
-| `GHDAG_FORGE` | Backend | Requirement |
+| `GHDAG_FORGE` / `forge` | Backend | Requirement |
 |---|---|---|
-| unset / `github` | `GitHubClient` | A token and `GITHUB_REPOSITORIES` |
-| `local` | `LocalForge` | `GHDAG_FORGE_ROOT`, a git checkout; Issues and PRs are JSON files under `<root>/.forge/` |
+| unset / `github` | `GitHubClient` | A token and `GITHUB_REPOSITORIES` or `repositories` |
+| `local` | `LocalForge` | `GHDAG_FORGE_ROOT` or `forge_root`, a git checkout; Issues and PRs are JSON files under `<root>/.forge/` |
 
-Any other value, or `local` without `GHDAG_FORGE_ROOT`, raises `ConfigError`.
+Any other value, or `local` without `GHDAG_FORGE_ROOT` or `forge_root`, raises `ConfigError`.
 
 `GitHubClient` is a `urllib`-based REST / GraphQL client:
 
 | Feature | Behavior |
 |---|---|
 | Authentication | `token` argument, else `GITHUB_TOKEN`, else `GH_TOKEN`; `AuthError` when none is set |
-| Repository | `repo` argument, else the first entry of `GITHUB_REPOSITORIES`; `GhdagError` when neither is set |
+| Repository | `repo` argument, else the first entry of `GITHUB_REPOSITORIES` or `repositories`; `GhdagError` when neither is set |
 | Pagination | List calls follow `Link: rel="next"` to the end |
 | ETag cache | Conditional requests (`If-None-Match`, 304) are cached in memory. With `etag_cache_path` or `etag_cache` in `.ghdag/config.yml`, entries are also stored one file per entry in that directory, shared across processes and pruned oldest-first above 256 MiB |
 | Rate limits | On a rate-limit 403 the client sleeps until the reset and retries once, if the wait is at most `rate_limit_max_wait_sec` (argument, else `900`); otherwise it raises `RateLimitError(reset_at=...)`. `0` means never sleep |
@@ -948,7 +948,7 @@ Project settings live in files under `.ghdag/` in the **working directory of the
 
 `ghdag run` starts tasks in the parent of the directory that holds `exec.jsonl`, so a `ghdag` command run inside a task reads the `.ghdag/` of that directory.
 
-Paths in the settings are resolved against the working directory (not against `.ghdag/`), and `~` is expanded. Precedence is: explicit CLI options and API arguments, then `.ghdag/`, then the built-in defaults. Moved environment variables are not read at all (see [Moved environment variables](#moved-environment-variables)).
+Paths in the settings are resolved against the working directory (not against `.ghdag/`), and `~` is expanded. Precedence is: explicit CLI options and API arguments, then `.ghdag/`, then the built-in defaults. Moved environment variables are not read at all (see [Moved environment variables](#moved-environment-variables)). For `forge`, `forge_root` and `repositories`, the environment variables `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES` win over `.ghdag/config.yml` when set.
 
 | File | Decides | When it is missing |
 |---|---|---|
@@ -971,6 +971,9 @@ Paths in the settings are resolved against the working directory (not against `.
 | `language` | path | `.ghdag/language.yml` | Use only to keep the language pack elsewhere |
 | `redact` | path | `.ghdag/redact.txt` | Use only to keep the redact patterns elsewhere |
 | `vcs` | path | `.ghdag/vcs.yml` | Use only to keep the VCS sink config elsewhere |
+| `forge` | string | `github` | Issue backend: `github` or `local`; overridden by `GHDAG_FORGE` when set |
+| `forge_root` | path | none | Data directory for `LocalForge`; overridden by `GHDAG_FORGE_ROOT` when set |
+| `repositories` | list of `owner/repo` strings | `[]` | GitHub repositories; the first entry is the default; overridden by `GITHUB_REPOSITORIES` when set |
 
 ```yaml
 # .ghdag/config.yml
@@ -984,7 +987,7 @@ These raise `ConfigError` (exit code 3):
 
 - `PROJECT_CONFIG_UNKNOWN_KEY`: `config.yml` has a key not listed above.
 - `PROJECT_CONFIG_TYPE`: a value has the wrong type (for example a path that is not a non-empty string).
-- `PROJECT_CONFIG_INVALID`: `config.yml` is not valid YAML, its top level is not a mapping, or a `call_observers` entry is not `module:callable`.
+- `PROJECT_CONFIG_INVALID`: `config.yml` is not valid YAML, its top level is not a mapping, a `call_observers` entry is not `module:callable`, or a `repositories` entry is not `owner/repo`.
 - `PROJECT_FILE_RENAMED`: `.ghdag/redact.yml` exists and `config.yml` has no `redact` key; rename it to `redact.txt`.
 
 A `models` path that points at a missing file is not an error: the lookup silently moves on to `./llm-models.yml` and then to no restriction.
@@ -1019,9 +1022,9 @@ The variables ghdag still reads. Explicit CLI options and API arguments win over
 |---|---|---|---|
 | `GITHUB_TOKEN` | none | `config.env.github_token` | GitHub token; required by the GitHub forge |
 | `GH_TOKEN` | none | `config.env.github_token` | Fallback when `GITHUB_TOKEN` is unset |
-| `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; the first entry is the default repository, and `ghdag watch` polls all of them |
-| `GHDAG_FORGE` | `github` | `forge.get_forge` | Forge backend: `github` or `local` |
-| `GHDAG_FORGE_ROOT` | none | `forge.get_forge` | Data root of `LocalForge`; required when `GHDAG_FORGE=local` |
+| `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; when unset, `repositories` in `.ghdag/config.yml` is used; the first entry is the default repository, and `ghdag watch` polls all of them |
+| `GHDAG_FORGE` | `github` | `forge.get_forge` | Forge backend: `github` or `local`; when unset, `forge` in `.ghdag/config.yml` is used |
+| `GHDAG_FORGE_ROOT` | none | `forge.get_forge` | Data root of `LocalForge`; when unset, `forge_root` in `.ghdag/config.yml` is used; required when the backend is `local` |
 | `GHDAG_EXEC_JSONL` | `jobs/exec.jsonl` | `cli.commands.status` | Default `--exec-jsonl` of `ghdag status` |
 | `CODEX_HOME` | `~/.codex` | `config.env.codex_home` | Directory of the codex configuration |
 
@@ -1295,8 +1298,8 @@ Some errors use a base exception type with a more specific `code`:
 
 | Code | Exception | Exit | Raised when |
 |---|---|---|---|
-| `FORGE_UNKNOWN` | `ConfigError` | 3 | `GHDAG_FORGE` is neither `github` nor `local` |
-| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `GHDAG_FORGE=local` without `GHDAG_FORGE_ROOT` |
+| `FORGE_UNKNOWN` | `ConfigError` | 3 | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
+| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `GHDAG_FORGE_ROOT` or `forge_root` in `.ghdag/config.yml` |
 | `SCHEMA_UNKNOWN` | `ConfigError` | 3 | `ghdag schema show` with an unknown name |
 | `MCP_ARGUMENT_INVALID` | `ConfigError` | 3 | An MCP `tools/call` with unknown keys, invalid types or conflicting shapes; a `ghdag_read` path that `--read-path` does not allow |
 | `WORKFLOWS_DIR_NOT_FOUND` | `CliUsageError` | 2 | `ghdag validate`, `ghdag watch` or `ghdag trigger` when the workflows directory does not exist |

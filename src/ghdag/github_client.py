@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from ghdag.config.env import github_repositories_raw, github_token
-from ghdag.config.project import resolve_settings
+from ghdag.config.project import load_project_config, resolve_settings
 from ghdag.core.exceptions import (
     AuthError,
     ConfigError,
@@ -114,9 +114,16 @@ def _resolve_token(token: str | None = None) -> str:
     return value
 
 
-def _resolve_repos() -> list[tuple[str, str]]:
-    """Resolve GITHUB_REPOSITORIES (comma-separated owner/repo list)."""
+def _repositories_raw() -> str:
     raw = github_repositories_raw()
+    if raw and raw.strip():
+        return raw
+    return ",".join(load_project_config().repositories)
+
+
+def _resolve_repos() -> list[tuple[str, str]]:
+    """Resolve GITHUB_REPOSITORIES or ``repositories`` in config (comma-separated owner/repo list)."""
+    raw = _repositories_raw()
     repos: list[tuple[str, str]] = []
     for part in raw.split(","):
         part = part.strip()
@@ -127,7 +134,7 @@ def _resolve_repos() -> list[tuple[str, str]]:
             repos.append((owner, repo))
     if not repos:
         raise EnvironmentError(
-            "GITHUB_REPOSITORIES environment variable is required "
+            "GITHUB_REPOSITORIES or repositories in .ghdag/config.yml is required "
             "(comma-separated 'owner/repo' list)"
         )
     return repos
@@ -156,7 +163,7 @@ def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
         owner, name = (p.strip() for p in repo.split("/", 1))
         return owner, name
 
-    raw = github_repositories_raw().strip()
+    raw = _repositories_raw().strip()
     if raw:
         first = raw.split(",")[0].strip()
         if "/" in first:
@@ -165,8 +172,9 @@ def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
                 return owner, name
 
     raise GhdagError(
-        "GITHUB_REPOSITORIES is not set and no repo was specified. "
-        "Pass repo='owner/repo' or set GITHUB_REPOSITORIES."
+        "GITHUB_REPOSITORIES is not set, repositories is not set in .ghdag/config.yml, "
+        "and no repo was specified. Pass repo='owner/repo' or set GITHUB_REPOSITORIES "
+        "or repositories."
     )
 
 
