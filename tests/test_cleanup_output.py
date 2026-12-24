@@ -1,7 +1,3 @@
-"""Cleanup library output is captured in CleanupResult; CLI prints it."""
-
-from __future__ import annotations
-
 import json
 import logging
 import os
@@ -15,6 +11,7 @@ from ghdag.cleanup.orchestrator import cleanup_queue
 from ghdag.cli.main import main
 from ghdag.core.vocabulary import DONE_SUCCESS
 
+ORPHAN, DEAD = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "11111111-2222-3333-4444-555555555555"
 KEY = "wf:h:7"
 
 @pytest.fixture(autouse=True)
@@ -23,7 +20,7 @@ def _drop_root_log_handlers():
     logging.basicConfig(handlers=[logging.NullHandler()], force=True)
 
 
-def _layout(tmp_path: Path, via_cli: bool) -> tuple[Path, Path]:
+def _layout(tmp_path: Path, via_cli: bool):
     if via_cli:
         root = tmp_path / "repo"
         root.mkdir()
@@ -34,36 +31,47 @@ def _layout(tmp_path: Path, via_cli: bool) -> tuple[Path, Path]:
     return q, q
 
 
-def _seed_done(queue_dir: Path) -> tuple[str, dict]:
-    step_uuid = str(uuid_mod.uuid4())
-    result = queue_dir / f"20260101000000-shell-result-{step_uuid}.md"
-    record = {"uuid": step_uuid, "command": "true", "depends": [], "result_path": str(result), "idempotency_key": KEY}
+def _seed(queue_dir: Path, orphan: bool):
+    done = queue_dir / "done"
+    done.mkdir(parents=True, exist_ok=True)
+    if orphan:
+        rf = queue_dir / f"20260101000000-shell-result-{ORPHAN}.md"
+        rf.write_text("orphan\n", encoding="utf-8")
+        os.utime(rf, (time.time() - 864000,) * 2)
+        dead = str(queue_dir / "missing.md")
+        rows = (
+            {"uuid": ORPHAN, "command": "true", "depends": [], "result_path": str(rf), "idempotency_key": KEY},
+            {"uuid": DEAD, "command": "true", "depends": [], "result_path": dead, "idempotency_key": KEY},
+        )
+        (queue_dir / "exec.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        return [
+            f"[cleanup] ORPHAN detected: uuid={ORPHAN}, files=['result'], age=10d (use --auto-repair to fix)",
+            f"[cleanup] DEAD_ENTRY detected: uuid={DEAD} (use --auto-repair to fix)",
+        ]
+    uid = str(uuid_mod.uuid4())
+    rp = queue_dir / f"20260101000000-shell-result-{uid}.md"
+    rec = {"uuid": uid, "command": "true", "depends": [], "result_path": str(rp), "idempotency_key": KEY}
     ts = time.time() - 2 * 86400
-    result.write_text("done\n", encoding="utf-8")
-    os.utime(result, (ts, ts))
-    (queue_dir / "exec.jsonl").write_text(json.dumps(record) + "\n", encoding="utf-8")
-    done_dir = queue_dir / "done"
-    done_dir.mkdir(parents=True, exist_ok=True)
-    (done_dir / step_uuid).write_text(DONE_SUCCESS, encoding="utf-8")
-    return step_uuid, record
+    rp.write_text("done\n", encoding="utf-8")
+    os.utime(rp, (ts, ts))
+    (queue_dir / "exec.jsonl").write_text(json.dumps(rec) + "\n", encoding="utf-8")
+    (done / uid).write_text(DONE_SUCCESS, encoding="utf-8")
+    return [f"[dry] archive done: {rp.name} → {queue_dir / 'archive' / '2026-01' / rp.name}", f"[dry] prune exec entry: {json.dumps(rec)[:80]}", f"[dry] remove jobs/done: {uid}"]
 
 
-@pytest.mark.parametrize("via_cli", [False, True])
-def test_dry_run_actions(tmp_path: Path, capsys: pytest.CaptureFixture, via_cli: bool) -> None:
-    queue_dir, root = _layout(tmp_path, via_cli)
-    step_uuid, record = _seed_done(queue_dir)
-    result_path = queue_dir / f"20260101000000-shell-result-{step_uuid}.md"
-    dest = queue_dir / "archive" / "2026-01" / result_path.name
-    dry_lines = [
-        f"[dry] archive done: {result_path.name} → {dest}",
-        f"[dry] prune exec entry: {json.dumps(record)[:80]}",
-        f"[dry] remove jobs/done: {step_uuid}",
-    ]
+@pytest.mark.parametrize(("via_cli", "orphan"), [(False, False), (True, False), (False, True), (True, True)])
+def test_cleanup_output(tmp_path: Path, capsys, via_cli: bool, orphan: bool):
+    q, root = _layout(tmp_path, via_cli)
+    want = _seed(q, orphan)
+    lib = {"auto_repair": False} if orphan else {"dry_run": True}
     if via_cli:
-        main(["cleanup", str(root), "--dry-run"])
+        main(["cleanup", str(root)] + ([] if orphan else ["--dry-run"]))
         out, err = capsys.readouterr()
-        assert out.splitlines() == [*dry_lines, "cleanup: archived done=1, extras=0 [dry-run]"] and err == ""
+        if orphan:
+            assert err.splitlines() == want and out.splitlines() == ["cleanup: archived done=0, extras=0 | detected: orphan=1, dead=1 (use --auto-repair to fix)"]
+        else:
+            assert out.splitlines() == [*want, "cleanup: archived done=1, extras=0 [dry-run]"] and err == ""
     else:
-        result = cleanup_queue(queue_dir, queue_dir / "archive", queue_dir / "done", queue_dir / "exec.jsonl", cutoff_days=1, orphan_days=7, dry_run=True)
-        out, err = capsys.readouterr()
-        assert out == "" and err == "" and result.actions == dry_lines
+        res = cleanup_queue(q, q / "archive", q / "done", q / "exec.jsonl", cutoff_days=1, orphan_days=7, **lib)
+        assert capsys.readouterr() == ("", "")
+        assert (res.detections == want and res.detected_orphan == res.detected_dead == 1) if orphan else res.actions == want
