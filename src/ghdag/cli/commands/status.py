@@ -8,7 +8,6 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
-from ghdag.config import env
 from ghdag.core.exceptions import CliUsageError
 
 
@@ -23,11 +22,7 @@ def cmd_status(args) -> None:
             hint="example: ghdag status --running",
         )
 
-    exec_jsonl = Path(
-        args.exec_jsonl
-        or env.ghdag_exec_jsonl()
-        or "jobs/exec.jsonl"
-    ).resolve()
+    exec_jsonl = Path(args.exec_jsonl or "jobs/exec.jsonl").resolve()
     queue_dir = exec_jsonl.parent
     queue_state_dir = queue_dir
     done_dir = Path(args.done_dir).resolve() if args.done_dir else queue_state_dir / "done"
@@ -145,7 +140,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         default=None,
         dest="exec_jsonl",
         metavar="PATH",
-        help="Path to exec.jsonl (default: $GHDAG_EXEC_JSONL or jobs/exec.jsonl)",
+        help="Path to exec.jsonl (default: jobs/exec.jsonl)",
     )
     status_parser.add_argument(
         "--state-dir",

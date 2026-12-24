@@ -25,7 +25,6 @@ __all__ = [
     "resolve_runtime_paths",
     "ghdag_forge",
     "ghdag_forge_root",
-    "ghdag_exec_jsonl",
     "ghdag_quota_view",
     "ghdag_task_records",
     "codex_home",
@@ -50,6 +49,7 @@ MOVED_ENV: dict[str, str] = {
     "GHDAG_STATE_DIR": (
         "removed; state lives next to exec.jsonl, pass --state-dir to the command"
     ),
+    "GHDAG_EXEC_JSONL": "ghdag status --exec-jsonl (default jobs/exec.jsonl)",
     "GHDAG_RUN_RECORDER": "ghdag run --no-recorder",
     "GHDAG_ENGINE_ISOLATION": "removed; pass isolation=True to the engine call",
 }
@@ -125,11 +125,6 @@ def ghdag_forge() -> str | None:
 def ghdag_forge_root() -> str | None:
     """Return raw ``GHDAG_FORGE_ROOT`` if set."""
     return os.environ.get("GHDAG_FORGE_ROOT")
-
-
-def ghdag_exec_jsonl() -> str | None:
-    """Return raw ``GHDAG_EXEC_JSONL`` if set."""
-    return os.environ.get("GHDAG_EXEC_JSONL")
 
 
 def ghdag_quota_view() -> str | None:

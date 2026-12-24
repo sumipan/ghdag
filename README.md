@@ -253,7 +253,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default); `--no-recorder` (do not install the built-in audit / metrics recorder that is used when `--hooks` is omitted) |
 | `watch` | `workflows_dir`; `--interval-sec SEC` (`30`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--state-dir PATH` (`<exec.jsonl parent's parent>/.pipeline-state`) |
 | `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch`; `--reason TEXT`; `--state-dir PATH` (as `watch`) |
-| `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`$GHDAG_EXEC_JSONL` or `jobs/exec.jsonl`); `--state-dir PATH` (`.pipeline-state`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
+| `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--state-dir PATH` (`.pipeline-state`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
 | `validate` | `workflows_dir` |
 | `llm` | `[prompt]` (stdin when omitted); `--engine` / `-e` (`claude`); `--model` / `-m` (engine default); `--timeout-sec SEC` (no limit); `--permission {text_only,json_only,web_research,dangerous_full_access,readonly_observe}`; `--stdin` (also pipe stdin to the engine); `--list-engines`; `--list-models`; `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`; no audit when unset); `--correlation-id ID`; `--request-id ID` |
 | `mcp` | `--repo-root PATH` (`.`); `--exec-jsonl PATH` (`jobs/exec.jsonl` under the repo root); `--state-dir PATH` (derived as for `watch`); `--read-path PATH` (repeatable; repo-relative allowlist for `ghdag_read`) |
@@ -1008,6 +1008,7 @@ These variables are no longer read. If any of them is set, even to an empty stri
 | `GHDAG_ETAG_CACHE` | `etag_cache` in `.ghdag/config.yml` |
 | `GHDAG_AUDIT_PATH` | `audit_path` in `.ghdag/config.yml` |
 | `GHDAG_STATE_DIR` | No `.ghdag/` setting. State lives next to `exec.jsonl`; pass `--state-dir` to each command to move it |
+| `GHDAG_EXEC_JSONL` | `ghdag status --exec-jsonl` (default `jobs/exec.jsonl`) |
 | `GHDAG_RUN_RECORDER` | `ghdag run --no-recorder` (replaces `GHDAG_RUN_RECORDER=0`) |
 | `GHDAG_ENGINE_ISOLATION` | Pass `isolation=True` to the engine call |
 
@@ -1026,7 +1027,6 @@ The variables ghdag still reads. Explicit CLI options and API arguments win over
 | `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; when unset, `repositories` in `.ghdag/config.yml` is used; the first entry is the default repository, and `ghdag watch` polls all of them |
 | `GHDAG_FORGE` | `github` | `forge.get_forge` | Forge backend: `github` or `local`; when unset, `forge` in `.ghdag/config.yml` is used |
 | `GHDAG_FORGE_ROOT` | none | `forge.get_forge` | Data root of `LocalForge`; when unset, `forge_root` in `.ghdag/config.yml` is used; required when the backend is `local` |
-| `GHDAG_EXEC_JSONL` | `jobs/exec.jsonl` | `cli.commands.status` | Default `--exec-jsonl` of `ghdag status` |
 | `CODEX_HOME` | `~/.codex` | `config.env.codex_home` | Directory of the codex configuration |
 
 ### Task environment
