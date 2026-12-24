@@ -1386,7 +1386,7 @@ What typically remains after tasks finish:
 
 Audit and metrics files are ordinary append-only logs. Lines are not chained with hashes or signatures.
 
-When a record cannot be written (`OSError`, including rotation failure), ghdag emits a `logging` record at level WARNING (message starting `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`) and continues the run. The logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.files.writer` and `ghdag.files.promote`. Gaps in the audit trail are possible. Operators who cannot tolerate missing records should watch their configured log handlers (and disk space) for those warnings. Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
+When a record cannot be written (`OSError`, including rotation failure), ghdag emits a `logging` record at level WARNING (message starting `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`) and continues the run. The logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.files.writer`, `ghdag.files.promote` and `ghdag.metrics.recorder` (metrics write failures log a WARNING; a failure to write `<output>.errors.log` logs an ERROR). Gaps in the audit trail are possible. Operators who cannot tolerate missing records should watch their configured log handlers (and disk space) for those warnings. Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
 
 ### Retention
 
