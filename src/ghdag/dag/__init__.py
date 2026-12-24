@@ -27,6 +27,7 @@ from ._util import (
     pipeline_status_from_reply_block,
 )
 from .audit_hooks import AuditHooks
+from .cancel import request_cancel
 from .engine import DagEngine
 from .fanout import FanOutSpec, parse_fanout_spec
 from .hooks import DagHooks
@@ -64,5 +65,6 @@ __all__ = [
     "plan_recover",
     "REPLY_BLOCK_INFO",
     "ReplyBlockError",
+    "request_cancel",
     "running_uuids_from_queue_dir",
 ]

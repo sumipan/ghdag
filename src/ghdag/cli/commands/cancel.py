@@ -6,28 +6,14 @@ import argparse
 from pathlib import Path
 from typing import cast
 
-from ghdag.core.exceptions import GhdagError
-from ghdag.status import read_exclusive_gate
+from ghdag.dag import request_cancel
 
 
 def cmd_cancel(args) -> None:
     """ghdag dag cancel: create the jobs/cancel/<uuid> control file (does not touch processes)."""
     uuid = args.uuid.strip()
     queue_dir = Path(args.state_dir or "jobs").resolve()
-    running_path = queue_dir / "running" / f"{uuid}.json"
-    if not running_path.is_file():
-        gate = read_exclusive_gate(queue_dir)
-        if gate != (uuid, "waiting"):
-            raise GhdagError(
-                f"not running: {uuid}",
-                code="TASK_NOT_RUNNING",
-                hint="list running tasks with: ghdag status --running",
-            )
-
-    cancel_dir = queue_dir / "cancel"
-    cancel_dir.mkdir(parents=True, exist_ok=True)
-    cancel_path = cancel_dir / uuid
-    cancel_path.write_text("", encoding="utf-8")
+    request_cancel(queue_dir, uuid, require_running=True)
     print(f"cancel requested: {uuid}")
 
 

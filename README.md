@@ -312,7 +312,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 |---|---|
 | `ghdag` | `GhdagError` |
 | `ghdag.cli` | `main` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `running_uuids_from_queue_dir` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
 | `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `redact` |
@@ -355,6 +355,7 @@ Execution and inspection:
 | `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; an invalid block raises `ReplyBlockError` |
 | `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; `ok` -> the block code, `rejected` -> `None`, `wait_quota` -> `PIPELINE_WAIT_QUOTA`, `wait_slot` -> `PIPELINE_WAIT_SLOT`, otherwise `<code>_FAILED` (`REPLY_FAILED` without a code) |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
+| `ghdag.dag.request_cancel` | `(queue_dir, uuid, *, require_running=False) -> Path`; writes the empty `cancel/<uuid>` marker without checking state. With `require_running=True` it raises `GhdagError` (`TASK_NOT_RUNNING`) unless the task is running or the waiting exclusive gate, like `ghdag dag cancel` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |
 | `ghdag.status.running_tasks` | `(running_dir) -> list[RunningTask]` |
@@ -555,7 +556,7 @@ The intake side and the execution side never import each other; `import-linter` 
 | `jobs/audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, `ghdag.io.read_latest_rate_limit`, Web UI | Lifecycle events (rotated by size) |
 | `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers) |
 | `running/<uuid>.json` | the runner at launch | `ghdag dag cancel`, `ghdag status --running`, restart adoption | `pgid`, `started_at`; optional `interrupted_at`, `interrupted_reruns`. Removed when the task exits |
-| `cancel/<uuid>` | `ghdag dag cancel`, Web UI | the runner | Empty marker requesting cancellation |
+| `cancel/<uuid>` | `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner | Empty marker requesting cancellation |
 | `events/<uuid>.jsonl` | the runner | Web UI progress | Engine stream events of one task |
 | `stderr/<uuid>/` | the runner | people | Stderr of failed tasks ([details](#reviewing-task-runs)) |
 | `exclusive.json` | the runner | `ghdag status`, MCP | The current [exclusive](#exclusive-tasks) gate |
@@ -863,6 +864,7 @@ Every Python module under `src/ghdag/`.
 | `dag/_process_host.py` | `LocalProcessHost` and `SshProcessHost`: local and SSH subprocess launch, process-group control, and pushing task inputs to a node |
 | `dag/_util.py` | Internal runner helpers |
 | `dag/audit_hooks.py` | `AuditHooks`: `DefaultHooks` plus `audit.jsonl` writes |
+| `dag/cancel.py` | `request_cancel`: writes the `cancel/<uuid>` marker |
 | `dag/circuit_breaker.py` | `CircuitBreakerPolicy`: consecutive-failure breaker |
 | `dag/completion.py` | `decide_completion`: the pure decision of how a finished task is closed |
 | `dag/completion_apply.py` | Applies the decision: done marker, hooks, metrics, promotion |
