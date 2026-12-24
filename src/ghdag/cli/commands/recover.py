@@ -24,7 +24,7 @@ def cmd_recover(args) -> None:
     running_uuids = running_uuids_from_queue_dir(queue_state_dir)
 
     plan = plan_recover(
-        state_dir=args.state_dir or ".pipeline-state",
+        state_dir=args.pipeline_state_dir or ".pipeline-state",
         exec_jsonl_path=str(exec_jsonl_resolved),
         workflow_name=workflow.name,
         handler_name=handler_name,
@@ -132,10 +132,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Workflow name (auto-detected if only one workflow exists)",
     )
     recover_parser.add_argument(
-        "--state-dir",
+        "--pipeline-state-dir",
+        dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: .pipeline-state)",
     )
     recover_parser.add_argument(
         "--keep-results",

@@ -45,8 +45,8 @@ def cmd_mcp(args) -> None:
         exec_jsonl = (repo_root / exec_jsonl).resolve()
     queue_dir = str(exec_jsonl.parent)
 
-    if args.state_dir is not None:
-        state_dir = Path(args.state_dir).resolve()
+    if args.pipeline_state_dir is not None:
+        state_dir = Path(args.pipeline_state_dir).resolve()
     elif exec_jsonl.parent.name == "jobs":
         state_dir = exec_jsonl.parent.parent / ".pipeline-state"
     else:
@@ -93,10 +93,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Path to exec.jsonl (default: <repo-root>/jobs/exec.jsonl)",
     )
     mcp_parser.add_argument(
-        "--state-dir",
+        "--pipeline-state-dir",
+        dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: derived like ghdag watch)",
+        help="Pipeline state directory, the TaskQueue state (default: derived like ghdag watch)",
     )
     mcp_parser.add_argument(
         "--read-path",

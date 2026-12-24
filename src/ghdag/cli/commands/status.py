@@ -31,7 +31,7 @@ def cmd_status(args) -> None:
         if args.running_dir
         else queue_state_dir / "running"
     )
-    state_dir = Path(args.state_dir or ".pipeline-state").resolve()
+    state_dir = Path(args.pipeline_state_dir or ".pipeline-state").resolve()
     audit_path = Path(args.audit_path).resolve() if args.audit_path else None
 
     if args.running and not args.issue_number:
@@ -143,10 +143,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Path to exec.jsonl (default: jobs/exec.jsonl)",
     )
     status_parser.add_argument(
-        "--state-dir",
+        "--pipeline-state-dir",
+        dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: .pipeline-state)",
     )
     status_parser.add_argument(
         "--done-dir",

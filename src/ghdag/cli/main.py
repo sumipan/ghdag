@@ -13,7 +13,16 @@ from ghdag.core.exceptions import CliUsageError, GhdagError
 
 class _GhdagArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
-        raise CliUsageError(message, hint=f"run '{self.prog} --help' for usage")
+        hint = f"run '{self.prog} --help' for usage"
+        prefix = "unrecognized arguments:"
+        if message.startswith(prefix):
+            tokens = message[len(prefix):].split()
+            if any(t == "--state-dir" or t.startswith("--state-dir=") for t in tokens):
+                hint = (
+                    "--state-dir is the queue directory of dag cancel, quota and node; "
+                    "use --pipeline-state-dir for the pipeline state directory"
+                )
+        raise CliUsageError(message, hint=hint)
 
 
 def main(argv: list[str] | None = None) -> None:

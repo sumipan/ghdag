@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - **Breaking:** for a text with a closed reply block followed by an unclosed reply-block fence, `split_reply_block` now returns and removes the closed block (and raises `ReplyBlockError` when it is invalid) instead of returning `(text, None)`; `TaskResult.reply` and `TaskResult.body` change in the same case. `ReplyBlockError` gains a `remainder` attribute (the text without the invalid block, `None` otherwise). Migration: none unless a caller relied on `None` for such a text.
+- **Breaking:** `ghdag watch`, `trigger`, `status`, `mcp` and `dag recover` now take `--pipeline-state-dir` for the pipeline state directory; `--state-dir` is rejected on them with a usage error (exit `2`). Replace `--state-dir` with `--pipeline-state-dir` on those five commands. `--state-dir` keeps meaning the queue directory on `dag cancel`, `quota` and `node`; those commands are unchanged.
 
 ## 0.166.0 - 2026-12-24
 

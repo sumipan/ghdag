@@ -47,7 +47,9 @@ MOVED_ENV: dict[str, str] = {
     "GHDAG_ETAG_CACHE": "etag_cache in .ghdag/config.yml",
     "GHDAG_AUDIT_PATH": "audit_path in .ghdag/config.yml",
     "GHDAG_STATE_DIR": (
-        "removed; state lives next to exec.jsonl, pass --state-dir to the command"
+        "removed; state lives next to exec.jsonl, pass --pipeline-state-dir "
+        "(watch, trigger, status, mcp, dag recover) or --state-dir "
+        "(dag cancel, quota, node) to the command"
     ),
     "GHDAG_EXEC_JSONL": "ghdag status --exec-jsonl (default jobs/exec.jsonl)",
     "GHDAG_RUN_RECORDER": "ghdag run --no-recorder",

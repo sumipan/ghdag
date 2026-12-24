@@ -95,8 +95,8 @@ def cmd_trigger(args) -> None:
     github_client = get_forges()[0]
     exec_jsonl_resolved = Path(args.exec_jsonl).resolve()
     queue_dir = str(exec_jsonl_resolved.parent)
-    if isinstance(args.state_dir, str):
-        state_dir = args.state_dir
+    if isinstance(args.pipeline_state_dir, str):
+        state_dir = args.pipeline_state_dir
     elif exec_jsonl_resolved.parent.name == "jobs":
         state_dir = str(exec_jsonl_resolved.parent.parent / ".pipeline-state")
     else:
@@ -193,10 +193,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Reason for redispatch (recorded in audit.jsonl)",
     )
     trigger_parser.add_argument(
-        "--state-dir",
+        "--pipeline-state-dir",
+        dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
     )
     trigger_parser.set_defaults(func=cmd_trigger)
     return cast(argparse.ArgumentParser, trigger_parser)

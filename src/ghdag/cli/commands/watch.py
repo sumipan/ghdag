@@ -42,8 +42,8 @@ def cmd_watch(args) -> None:
     workflows = list(load_result.loaded.values())
     for wf in workflows:
         wf.polling_interval = args.interval
-    if isinstance(args.state_dir, str):
-        state_dir = args.state_dir
+    if isinstance(args.pipeline_state_dir, str):
+        state_dir = args.pipeline_state_dir
     elif exec_jsonl_resolved.parent.name == "jobs":
         state_dir = str(exec_jsonl_resolved.parent.parent / ".pipeline-state")
     else:
@@ -105,10 +105,11 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Pause dispatch while this file exists (default: disabled)",
     )
     watch_parser.add_argument(
-        "--state-dir",
+        "--pipeline-state-dir",
+        dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
     )
     watch_parser.set_defaults(func=cmd_watch)
     return cast(argparse.ArgumentParser, watch_parser)
