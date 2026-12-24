@@ -1,0 +1,271 @@
+"""Tests for ghdag.io.atomic."""
+
+from __future__ import annotations
+
+import ast
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+import ghdag.io
+import pytest
+from ghdag.io.atomic import (
+    append_jsonl,
+    atomic_write_bytes,
+    atomic_write_json,
+    atomic_write_text,
+    file_lock,
+    read_jsonl,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_SRC = _REPO_ROOT / "src"
+
+
+def test_atomic_write_bytes_text_json_roundtrip(tmp_path: Path) -> None:
+    data = b"hello\xff"
+    target = tmp_path / "bin.dat"
+    atomic_write_bytes(target, data)
+    assert target.read_bytes() == data
+
+    text = "café"
+    text_path = tmp_path / "text.txt"
+    atomic_write_text(text_path, text)
+    assert text_path.read_text(encoding="utf-8") == text
+
+    payload = {"a": 1, "nested": ["x", "y"]}
+    json_path = tmp_path / "data.json"
+    atomic_write_json(json_path, payload)
+    assert json_path.read_text(encoding="utf-8") == json.dumps(payload)
+    assert json.loads(json_path.read_text(encoding="utf-8")) == payload
+
+
+def test_atomic_write_leaves_no_temp_on_failure(tmp_path: Path) -> None:
+    target = tmp_path / "out.bin"
+    with pytest.raises(TypeError):
+        atomic_write_bytes(target, "not bytes")  # type: ignore[arg-type]
+    assert not target.exists()
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_concurrent_atomic_writers_leave_complete_file(tmp_path: Path) -> None:
+    target = tmp_path / "shared.json"
+    payload_a = {"writer": "a", "blob": "A" * 10_000}
+    payload_b = {"writer": "b", "blob": "B" * 10_000}
+    child = r"""
+import json, sys
+from ghdag.io.atomic import atomic_write_json
+path, payload_path, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+payload = json.loads(open(payload_path, encoding="utf-8").read())
+for _ in range(n):
+    atomic_write_json(path, payload)
+"""
+    procs: list[subprocess.Popen[bytes]] = []
+    env = {**os.environ, "PYTHONPATH": str(_SRC)}
+    for payload, name in ((payload_a, "a"), (payload_b, "b")):
+        payload_file = tmp_path / f"payload_{name}.json"
+        payload_file.write_text(json.dumps(payload), encoding="utf-8")
+        procs.append(
+            subprocess.Popen(
+                [sys.executable, "-c", child, str(target), str(payload_file), "50"],
+                cwd=str(_REPO_ROOT),
+                env=env,
+            )
+        )
+    for proc in procs:
+        assert proc.wait(timeout=120) == 0
+    loaded = json.loads(target.read_text(encoding="utf-8"))
+    assert loaded in (payload_a, payload_b)
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_lock_released_after_holder_killed(tmp_path: Path) -> None:
+    lock_path = tmp_path / "test.lock"
+    holder = r"""
+import sys, time
+from ghdag.io.atomic import file_lock
+with file_lock(sys.argv[1]):
+    print("locked", flush=True)
+    time.sleep(3600)
+"""
+    proc = subprocess.Popen(
+        [sys.executable, "-c", holder, str(lock_path)],
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=str(_REPO_ROOT),
+        env={**os.environ, "PYTHONPATH": str(_SRC)},
+    )
+    try:
+        assert proc.stdout is not None
+        line = proc.stdout.readline()
+        assert line.strip() == "locked"
+        fd = os.open(str(lock_path), os.O_RDWR)
+        try:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(fd)
+        proc.send_signal(signal.SIGKILL)
+        proc.wait(timeout=10)
+        with file_lock(lock_path):
+            pass
+        assert lock_path.exists()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+
+
+def test_shared_locks_coexist(tmp_path: Path) -> None:
+    lock_path = tmp_path / "shared.lock"
+    with file_lock(lock_path, exclusive=False):
+        with file_lock(lock_path, exclusive=False):
+            pass
+
+
+def test_append_and_read_jsonl(tmp_path: Path) -> None:
+    path = tmp_path / "log.jsonl"
+    append_jsonl(path, {"n": 1})
+    append_jsonl(path, {"n": 2})
+    records, skipped = read_jsonl(path)
+    assert skipped == 0
+    assert records == [{"n": 1}, {"n": 2}]
+
+
+def test_read_jsonl_skips_broken_line_and_warns(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path = tmp_path / "broken.jsonl"
+    path.write_text(
+        '{"ok": true}\n{broken\n[1]\n\n',
+        encoding="utf-8",
+    )
+    with caplog.at_level("WARNING", logger="ghdag.io.atomic"):
+        records, skipped = read_jsonl(path)
+    assert records == [{"ok": True}]
+    assert skipped == 2
+    warnings = [
+        r
+        for r in caplog.records
+        if r.levelname == "WARNING" and r.name == "ghdag.io.atomic"
+    ]
+    assert len(warnings) == 1
+    assert "2" in warnings[0].getMessage()
+
+
+def test_read_jsonl_missing_file(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    missing = tmp_path / "nope.jsonl"
+    with caplog.at_level("WARNING", logger="ghdag.io.atomic"):
+        records, skipped = read_jsonl(missing)
+    assert records == []
+    assert skipped == 0
+    assert not [r for r in caplog.records if r.name == "ghdag.io.atomic"]
+
+
+def test_io_exports() -> None:
+    helpers = [
+        "atomic_write_bytes",
+        "atomic_write_text",
+        "atomic_write_json",
+        "file_lock",
+        "append_jsonl",
+        "read_jsonl",
+    ]
+    for name in ["atomic", *helpers]:
+        assert name in ghdag.io.__all__
+    assert getattr(ghdag.io, "atomic") is ghdag.io.atomic
+    for name in helpers:
+        assert getattr(ghdag.io, name) is getattr(ghdag.io.atomic, name)
+
+
+def _function_body_calls_name(tree: ast.Module, func_name: str, call_name: str) -> bool:
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == func_name:
+            for child in ast.walk(node):
+                if isinstance(child, ast.Call):
+                    if isinstance(child.func, ast.Name) and child.func.id == call_name:
+                        return True
+                    if isinstance(child.func, ast.Attribute) and child.func.attr == call_name:
+                        return True
+    return False
+
+
+def _function_body_has_forbidden_calls(tree: ast.Module, func_name: str) -> list[str]:
+    forbidden: list[str] = []
+    for node in tree.body:
+        if not isinstance(node, ast.FunctionDef) or node.name != func_name:
+            continue
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Call):
+                continue
+            if isinstance(child.func, ast.Attribute) and child.func.attr in (
+                "replace",
+                "mkstemp",
+            ):
+                if isinstance(child.func.value, ast.Name) and child.func.value.id in (
+                    "os",
+                    "tempfile",
+                    "Path",
+                ):
+                    forbidden.append(child.func.attr)
+            if isinstance(child.func, ast.Name) and child.func.id == "mkstemp":
+                forbidden.append("mkstemp")
+    return forbidden
+
+
+def test_private_helpers_use_public_api() -> None:
+    cases = [
+        (
+            _SRC / "ghdag/llm/session.py",
+            "SessionStore._atomic_write",
+            "_atomic_write",
+            "atomic_write_text",
+        ),
+        (
+            _SRC / "ghdag/dag/_node_state.py",
+            "_atomic_write_json",
+            "_atomic_write_json",
+            "atomic_write_json",
+        ),
+        (
+            _SRC / "ghdag/dag/completion_facts.py",
+            "_atomic_write_bytes",
+            "_atomic_write_bytes",
+            "atomic_write_bytes",
+        ),
+    ]
+    for path, _label, func_name, expected_call in cases:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        if func_name == "_atomic_write":
+            found = False
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef) and node.name == "SessionStore":
+                    for item in node.body:
+                        if isinstance(item, ast.FunctionDef) and item.name == func_name:
+                            found = _function_body_calls_name(
+                                ast.Module(body=[item], type_ignores=[]),
+                                func_name,
+                                expected_call,
+                            )
+            assert found, f"{path}: SessionStore.{func_name} must call {expected_call}"
+            session_tree = tree
+            forbidden: list[str] = []
+            for node in session_tree.body:
+                if isinstance(node, ast.ClassDef) and node.name == "SessionStore":
+                    for item in node.body:
+                        if isinstance(item, ast.FunctionDef) and item.name == func_name:
+                            forbidden = _function_body_has_forbidden_calls(
+                                ast.Module(body=[item], type_ignores=[]),
+                                func_name,
+                            )
+            assert forbidden == []
+        else:
+            assert _function_body_calls_name(tree, func_name, expected_call), (
+                f"{path}: {func_name} must call {expected_call}"
+            )
+            assert _function_body_has_forbidden_calls(tree, func_name) == []

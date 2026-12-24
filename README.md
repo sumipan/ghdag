@@ -315,7 +315,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
-| `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |
+| `ghdag.io` | `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `read_jsonl`, `redact` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
@@ -325,7 +325,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
 | `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag` |
 
-`ghdag.io` exports submodules: use `ghdag.io.queue.QueueTaskStore`, `ghdag.io.done.done_failure_class`, and so on.
+`ghdag.io` exports submodules (`ghdag.io.queue.QueueTaskStore`, `ghdag.io.done.done_failure_class`, and so on) and atomic write, advisory `file_lock`, and JSONL `append_jsonl` / `read_jsonl` helpers.
 
 ### Key signatures
 
@@ -884,6 +884,7 @@ Every Python module under `src/ghdag/`.
 | `forge/local.py` | `LocalForge`: file-backed forge |
 | `io/__init__.py` | Filesystem I/O facade |
 | `io/_rotate.py` | Size-based `audit.jsonl` rotation |
+| `io/atomic.py` | Atomic write, `file_lock`, JSONL append / read |
 | `io/audit.py` | `audit.jsonl` writers |
 | `io/audit_query.py` | Read-only `audit.jsonl` queries |
 | `io/done.py` | Done-marker I/O and `done_failure_class` |

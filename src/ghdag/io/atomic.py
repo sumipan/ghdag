@@ -1,0 +1,112 @@
+"""Atomic file writes, advisory locks, and JSONL helpers."""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import logging
+import os
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "append_jsonl",
+    "atomic_write_bytes",
+    "atomic_write_json",
+    "atomic_write_text",
+    "file_lock",
+    "read_jsonl",
+]
+
+
+def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
+    target = Path(path)
+    fd, tmp = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def atomic_write_text(
+    path: str | os.PathLike[str],
+    text: str,
+    encoding: str = "utf-8",
+) -> None:
+    atomic_write_bytes(path, text.encode(encoding))
+
+
+def atomic_write_json(path: str | os.PathLike[str], payload: object) -> None:
+    atomic_write_text(path, json.dumps(payload))
+
+
+@contextlib.contextmanager
+def file_lock(path: str | os.PathLike[str], *, exclusive: bool = True) -> Iterator[None]:
+    lock_path = os.fspath(path)
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield None
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def append_jsonl(path: str | os.PathLike[str], record: dict) -> None:
+    with open(path, "a", encoding="utf-8") as f:
+        fd = f.fileno()
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+            f.flush()
+            os.fsync(fd)
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def read_jsonl(path: str | os.PathLike[str]) -> tuple[list[dict], int]:
+    file_path = Path(path)
+    if not file_path.is_file():
+        return [], 0
+
+    records: list[dict] = []
+    skipped = 0
+    with open(file_path, encoding="utf-8") as f:
+        fd = f.fileno()
+        fcntl.flock(fd, fcntl.LOCK_SH)
+        try:
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    parsed = json.loads(stripped)
+                except json.JSONDecodeError:
+                    skipped += 1
+                    continue
+                if not isinstance(parsed, dict):
+                    skipped += 1
+                    continue
+                records.append(parsed)
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+    if skipped > 0:
+        logger.warning("skipped %d broken line(s) in %s", skipped, file_path)
+    return records, skipped

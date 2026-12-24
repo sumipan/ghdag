@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,6 +35,7 @@ from ghdag.dag.completion import (
     WaitSlotFact,
 )
 from ghdag.dag.fanout import FanoutError, parse_fanout_spec
+from ghdag.io.atomic import atomic_write_bytes
 from ghdag.dag.launch_gates import _effective_cwd
 from ghdag.dag.models import Task
 from ghdag.llm.adapters import extract_final_text, get_output_adapter
@@ -49,17 +49,7 @@ logger = logging.getLogger(__name__)
 
 def _atomic_write_bytes(path: Path, content: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as tmp_file:
-            tmp_file.write(content)
-            tmp_file.flush()
-            os.fsync(tmp_file.fileno())
-        os.replace(tmp_path, path)
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+    atomic_write_bytes(path, content)
 
 
 def _remove_canonical_final_artifact(result_path: Path) -> None:

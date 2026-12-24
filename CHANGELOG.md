@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Added `ghdag.io.atomic` helpers `atomic_write_bytes`, `atomic_write_text`, `atomic_write_json`, `file_lock`, `append_jsonl` and `read_jsonl`; `SessionStore._atomic_write`, `_node_state._atomic_write_json` and `completion_facts._atomic_write_bytes` now call them (session store and node state writes also `fsync` before replace).
 - Added `ghdag.operations`: a single table of CLI commands and MCP tools; the MCP tool list is built from it; `tools/list` output is unchanged.
 - Added `forge`, `forge_root` and `repositories` to `.ghdag/config.yml` as fallbacks when `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES` are unset; environment variables still win when set.
 - Removed: the `ghdag.workflow.conditional_step` module and its `python -m ghdag.workflow.conditional_step` command, with no replacement; use a workflow step with an explicit `permission` instead.

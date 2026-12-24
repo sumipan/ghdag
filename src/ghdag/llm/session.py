@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import os
-import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from ghdag.io.atomic import atomic_write_text
 
 
 @dataclass(frozen=True)
@@ -110,15 +111,10 @@ class SessionStore:
 
     def _atomic_write(self, key: str, payload: dict) -> None:
         self._store_dir.mkdir(parents=True, exist_ok=True)
-        target = self._record_path(key)
-        fd, tmp = tempfile.mkstemp(dir=self._store_dir, suffix=".tmp")
-        try:
-            with open(fd, "w", encoding="utf-8") as f:
-                f.write(json.dumps(payload, ensure_ascii=False))
-            Path(tmp).replace(target)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_text(
+            self._record_path(key),
+            json.dumps(payload, ensure_ascii=False),
+        )
 
     def _record_path(self, key: str) -> Path:
         return self._store_dir / f"{key}.json"
