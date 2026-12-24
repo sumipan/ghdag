@@ -7,11 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-- `python -m ghdag.workflow.state_machine` and `python -m ghdag.workflow.render` now report failures as `error[<CODE>]: <message>` plus a `  hint:` line on stderr, with no traceback, like the `ghdag` command. `state_machine.main` takes `argv`; a missing or invalid workflow exits `3`, bad arguments exit `2` (`CLI_USAGE`), and a refused transition exits `1`. New codes: `WORKFLOW_TRANSITIONS_MISSING`, `TRANSITION_REFUSED`, `RENDER_TEMPLATE_NOT_FOUND`, `RENDER_TEMPLATE_UNDEFINED_VARIABLE`. The `render` exit codes are unchanged.
+
 ## 0.166.0 - 2026-12-24
 
 ### Added
 
+- `python -m ghdag.workflow.state_machine` and `python -m ghdag.workflow.render` now report failures as `error[<CODE>]: <message>` plus a `  hint:` line on stderr, with no traceback, like the `ghdag` command. `state_machine.main` takes `argv`; a missing or invalid workflow exits `3`, bad arguments exit `2` (`CLI_USAGE`), and a refused transition exits `1`. New codes: `WORKFLOW_TRANSITIONS_MISSING`, `TRANSITION_REFUSED`, `RENDER_TEMPLATE_NOT_FOUND`, `RENDER_TEMPLATE_UNDEFINED_VARIABLE`. The `render` exit codes are unchanged.
 - Added `McpServer` to `ghdag.mcp.__all__` and an `instructions` argument that `initialize` returns when set. A tool that raises a non-`GhdagError` exception now returns an `isError: true` result with code `TOOL_FAILED` instead of JSON-RPC `-32603`; unknown tool names still return `-32602`.
 - Added `get_forges` (`ghdag.forge`), `file_ts` and `write_task_redo_audit` (`ghdag.io.audit`), `extract_final_text` (`ghdag.llm.adapters`), `read_ps` (`ghdag.llm.engines`), `apply_task_reports` and `build_task_view` (`ghdag.quota`), `SCHEMA_NAMES` and `load_schema` (`ghdag.schemas`) and `running_tasks` (`ghdag.status`) to their modules' `__all__`; behavior is unchanged.
 - Added public read helpers for on-disk JSONL artifacts: `ghdag.io.read_audit_records`, `ghdag.io.read_latest_rate_limit` (`RateLimitSnapshot`), `ghdag.metrics.read_metrics_records`, and `ghdag.quota.read_quota_reports` (`QuotaReportLine`). `ghdag.io.append_audit_record` is now exported from `ghdag.io` as well.
