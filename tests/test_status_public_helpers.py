@@ -16,12 +16,12 @@ def test_compute_step_status_reads_done_markers(tmp_path):
     assert compute_step_status("child", tmp_path, depends=["bad"]) == "dep_failed"
 
 
-def test_to_recover_status_coarsens_core_values():
+def test_recover_status_coarsens_core_values():
     assert to_recover_status("deferred") == "pending"
     assert to_recover_status("rejected") == "failed"
 
 
-def test_read_step_records_returns_current_generation(tmp_path):
+def test_step_records_returns_current_generation(tmp_path):
     key = exec_jsonl.build_idempotency_key("wf", "impl", 7, 0)
     exec_path = tmp_path / "exec.jsonl"
     exec_path.write_text(
