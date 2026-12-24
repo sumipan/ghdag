@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from collections.abc import Callable
 from typing import Any
-
-from ghdag.operations import mcp_operations
 
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
@@ -18,6 +16,7 @@ from ghdag.core.models.workflow import StepConfig
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext
 from ghdag.io.done import done_failure_class, interpret_done, read_done_content
+from ghdag.operations import mcp_operations
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.status import issue_status, read_exclusive_gate, running_tasks
