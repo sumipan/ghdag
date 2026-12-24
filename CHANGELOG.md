@@ -7,26 +7,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- Added `ghdag.dag.request_cancel(queue_dir, uuid, *, require_running=False)`, which writes the `cancel/<uuid>` marker; `ghdag dag cancel` now calls it with `require_running=True`, and its output and errors are unchanged.
-- Added a convention test that checks the property names in the bundled workflow-config, reply-block and project-config schemas against the loader key constants.
-- Added bundled schemas `models-file`, `vcs-config`, `nodes-file`, `language-pack` and `quota-gate` (listed by `ghdag schema list`), the key constants `LANGUAGE_PACK_KEYS` (`ghdag.config.language`) and `QUOTA_STATE_KEYS` (`ghdag.quota`), and pairs for the new schemas in the schema-keys convention test.
-
-
-### Changed
-
-- **Breaking:** the models file and the VCS sink config now reject unknown keys. `load_engine_models` raises `ConfigLoadError` (`LLM_MODELS_UNKNOWN_KEY`) for a top-level key other than `engines` (`MODELS_FILE_KEYS` in `ghdag.llm._config`). `get_sink` validates the whole file on every call and raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) for unknown top-level keys or unknown keys in any sink (`VCS_CONFIG_KEYS` / `VCS_SINK_KEYS` in `ghdag.vcs.factory`), and `ConfigError` (`VCS_CONFIG_INVALID`) when `sinks` or a `sinks.<name>` value is not a mapping. Migration: remove or correct the extra keys (check spelling against the README key tables); move data that other tools keep in the same file to a file of their own.
-- **Breaking:** `load_nodes`, `ghdag run --nodes` and `ghdag node drain --nodes` now reject unknown top-level or entry keys in the nodes file with `GhdagError` (`NODES_FILE_UNKNOWN_KEY`); new constants `NODES_FILE_KEYS` / `NODE_KEYS` in `ghdag.dag._nodes`. Migration: remove or correct the extra keys (check spelling against the README key table).
-- **Breaking:** `TaskResult.outcome` is now a `TaskOutcome` (a `StrEnum`, exported from `ghdag.pipeline` and `ghdag.io.done`), and `interpret_done` returns `TaskOutcome | None`. `TaskResult` built with an unknown outcome string now raises `ConfigError` (`TASK_OUTCOME_INVALID`); a valid string is converted to the member. Migration: keep comparing with the same string values, or switch to `TaskOutcome` members. Use `str(result.outcome)` before YAML output or `type(...) is str` checks.
-
-
-### Removed
-
-- **Breaking:** `./llm-models.yml` is no longer read; when it exists and no models file is configured under `.ghdag/`, `load_engine_models` raises `ConfigError` (`LLM_MODELS_FILE_MOVED`). A `models` key in `.ghdag/config.yml` that points at a missing file now raises `ConfigLoadError` (`LLM_MODELS_CONFIG_INVALID`) instead of falling back. Migration: move the file to `.ghdag/models.yml` (or set `models` in `.ghdag/config.yml`), and fix or delete a `models` key that points at a missing file.
-- **Breaking:** `default_check_rejected` is no longer exported from `ghdag.dag`, and `write_task_exit_audit` and `TemplateOrderBuilder` are no longer exported from `ghdag.pipeline`. `from ghdag.dag import default_check_rejected`, `from ghdag.pipeline import write_task_exit_audit` and `from ghdag.pipeline import TemplateOrderBuilder` now fail. Use `InlineOrderBuilder` or `ghdag.pipeline.llm_pipeline.build_order_builders` for order builders; the two helper functions have no replacement. The definitions are unchanged.
-
-
 ## 0.166.0 - 2026-12-24
 
 ### Added
@@ -44,9 +24,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added `ghdag.core.command.build_permission_flags(engine, permission, dangerously_skip_permissions)`, which returns the permission flags `build_llm_cmd` adds for an engine and raises `ConfigError` (`ENGINE_UNKNOWN`) for an engine that is not registered. `_build_claude_flags`, `_build_codex_flags` and `_build_cursor_flags` are no longer in the `__all__` of `ghdag.core.command` or `ghdag.llm.engines`, and `ghdag.llm.engines` no longer imports them.
 - Added `SECURITY.md`, which explains how to report a vulnerability privately; README links to it.
 - A test suite is included again under `tests/`, and `TESTING.md` describes what the tests pin.
+- Added `ghdag.dag.request_cancel(queue_dir, uuid, *, require_running=False)`, which writes the `cancel/<uuid>` marker; `ghdag dag cancel` now calls it with `require_running=True`, and its output and errors are unchanged.
+- Added a convention test that checks the property names in the bundled workflow-config, reply-block and project-config schemas against the loader key constants.
+- Added bundled schemas `models-file`, `vcs-config`, `nodes-file`, `language-pack` and `quota-gate` (listed by `ghdag schema list`), the key constants `LANGUAGE_PACK_KEYS` (`ghdag.config.language`) and `QUOTA_STATE_KEYS` (`ghdag.quota`), and pairs for the new schemas in the schema-keys convention test.
 
 ### Changed
 
+- **Breaking:** the models file and the VCS sink config now reject unknown keys. `load_engine_models` raises `ConfigLoadError` (`LLM_MODELS_UNKNOWN_KEY`) for a top-level key other than `engines` (`MODELS_FILE_KEYS` in `ghdag.llm._config`). `get_sink` validates the whole file on every call and raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) for unknown top-level keys or unknown keys in any sink (`VCS_CONFIG_KEYS` / `VCS_SINK_KEYS` in `ghdag.vcs.factory`), and `ConfigError` (`VCS_CONFIG_INVALID`) when `sinks` or a `sinks.<name>` value is not a mapping. Migration: remove or correct the extra keys (check spelling against the README key tables); move data that other tools keep in the same file to a file of their own.
+- **Breaking:** `load_nodes`, `ghdag run --nodes` and `ghdag node drain --nodes` now reject unknown top-level or entry keys in the nodes file with `GhdagError` (`NODES_FILE_UNKNOWN_KEY`); new constants `NODES_FILE_KEYS` / `NODE_KEYS` in `ghdag.dag._nodes`. Migration: remove or correct the extra keys (check spelling against the README key table).
+- **Breaking:** `TaskResult.outcome` is now a `TaskOutcome` (a `StrEnum`, exported from `ghdag.pipeline` and `ghdag.io.done`), and `interpret_done` returns `TaskOutcome | None`. `TaskResult` built with an unknown outcome string now raises `ConfigError` (`TASK_OUTCOME_INVALID`); a valid string is converted to the member. Migration: keep comparing with the same string values, or switch to `TaskOutcome` members. Use `str(result.outcome)` before YAML output or `type(...) is str` checks.
 - Internal writers, locks, and JSONL appends now use the `ghdag.io.atomic` helpers (temp files are fsynced and named `.<name>.<random>.tmp`; audit appends now take a lock), with no public API change.
 - Previously silent `except` paths in `GitHubClient` ETag cache handling and post-merge branch deletion now emit log records on `ghdag.github_client`: a failed removal of an oversized ETag cache entry and a failed post-merge branch deletion are WARNING records; failed ETag temp-file cleanup and failed cache-entry touch are DEBUG records. Behavior is otherwise unchanged.
 - Queue cleanup no longer calls `print()` from library code. `cleanup_queue` returns per-line `actions` and `detections` on `CleanupResult`; optional `actions` arguments on `exec_jsonl.prune`, `redo_state.remove_stale_states`, `QueueArchiver.archive_files`, `OrphanDetector.sweep` and `ExecJsonlPruner.prune` collect the same lines without printing. `ghdag cleanup` prints those lists before the summary line.
@@ -68,6 +54,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **Breaking:** `./llm-models.yml` is no longer read; when it exists and no models file is configured under `.ghdag/`, `load_engine_models` raises `ConfigError` (`LLM_MODELS_FILE_MOVED`). A `models` key in `.ghdag/config.yml` that points at a missing file now raises `ConfigLoadError` (`LLM_MODELS_CONFIG_INVALID`) instead of falling back. Migration: move the file to `.ghdag/models.yml` (or set `models` in `.ghdag/config.yml`), and fix or delete a `models` key that points at a missing file.
+- **Breaking:** `default_check_rejected` is no longer exported from `ghdag.dag`, and `write_task_exit_audit` and `TemplateOrderBuilder` are no longer exported from `ghdag.pipeline`. `from ghdag.dag import default_check_rejected`, `from ghdag.pipeline import write_task_exit_audit` and `from ghdag.pipeline import TemplateOrderBuilder` now fail. Use `InlineOrderBuilder` or `ghdag.pipeline.llm_pipeline.build_order_builders` for order builders; the two helper functions have no replacement. The definitions are unchanged.
 - the `ghdag.workflow.conditional_step` module and its `python -m ghdag.workflow.conditional_step` command, with no replacement; use a workflow step with an explicit `permission` instead.
 - `GHDAG_EXEC_JSONL` is no longer read; if it is set, every `ghdag` command stops with `ENV_MOVED`. Pass `ghdag status --exec-jsonl` instead of the variable. The public helper `ghdag.config.env.ghdag_exec_jsonl` was removed without a replacement.
 
