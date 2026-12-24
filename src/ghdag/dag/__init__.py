@@ -22,7 +22,6 @@ from ._node_state import (
 from ._nodes import load_nodes
 from ._util import (
     WaitQuotaSignal,
-    default_check_rejected,
     parse_wait_quota_signal,
     pipeline_status_from_reply_block,
 )
@@ -52,7 +51,6 @@ __all__ = [
     "WaitQuotaSignal",
     "audit_node_drain_resumed",
     "audit_node_drain_started",
-    "default_check_rejected",
     "execute_recover",
     "find_reply_block",
     "load_nodes",

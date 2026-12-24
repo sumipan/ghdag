@@ -312,14 +312,14 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 |---|---|
 | `ghdag` | `GhdagError` |
 | `ghdag.cli` | `main` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
 | `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `redact` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage` |
-| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
+| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |

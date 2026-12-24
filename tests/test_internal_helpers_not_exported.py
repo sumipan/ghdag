@@ -1,0 +1,26 @@
+import pytest
+
+import ghdag.dag
+import ghdag.pipeline
+from ghdag.core.models.workflow import WorkflowConfig
+from ghdag.pipeline.llm_pipeline import build_order_builders
+from ghdag.pipeline.order import TemplateOrderBuilder
+
+
+def test_dag_does_not_export_default_check_rejected():
+    assert "default_check_rejected" not in ghdag.dag.__all__
+    assert not hasattr(ghdag.dag, "default_check_rejected")
+
+
+@pytest.mark.parametrize("name", ["write_task_exit_audit", "TemplateOrderBuilder"])
+def test_pipeline_does_not_export_internal_helpers(name):
+    assert name not in ghdag.pipeline.__all__
+    assert not hasattr(ghdag.pipeline, name)
+
+
+def test_build_order_builders_returns_template_builder(tmp_path):
+    (tmp_path / "step.md").write_text("hello $who", encoding="utf-8")
+    wf = WorkflowConfig(name="wf", triggers=[], handlers={}, template_dir=str(tmp_path))
+    builder = build_order_builders([wf])["wf"]
+    assert isinstance(builder, TemplateOrderBuilder)
+    assert builder.build_order("step", {"who": "world"}) == "hello world"
