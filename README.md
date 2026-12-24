@@ -299,7 +299,6 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Unknown arguments and unknown or missing subcommands exit `2` with `error[CLI_USAGE]:` and a `hint:` line. `issue create`, `issue edit` and `pr create` accept `--body-file` |
 | `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it |
 | `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail` (exit `2` on template errors) |
-| `python -m ghdag.workflow.conditional_step [--engine {claude,cursor}] [--model M] TEMPLATE [KEY=VALUE ...]` | Substitute template variables and invoke claude or cursor |
 
 ## Public API
 
@@ -933,7 +932,6 @@ Every Python module under `src/ghdag/`.
 | `vcs/local.py` | `LocalGitSink.create`: throwaway remote plus clone |
 | `vcs/sink.py` | `GitSink`, `NullSink`, `CommitResult` (`OwnershipError`, `ConflictError`, `GitCommandError`) |
 | `workflow/__init__.py` | Workflow public API |
-| `workflow/conditional_step.py` | Conditional engine step helper (`python -m`) |
 | `workflow/dispatcher.py` | `WorkflowDispatcher`: polling and dispatch (`ContextHookError`) |
 | `workflow/loader.py` | Workflow YAML loading and validation (`ValidationError`) |
 | `workflow/render.py` | `render: live` template runner (`python -m`) |

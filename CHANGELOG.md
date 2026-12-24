@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Removed: the `ghdag.workflow.conditional_step` module and its `python -m ghdag.workflow.conditional_step` command, with no replacement; use a workflow step with an explicit `permission` instead.
 - Previously silent `except` paths in `GitHubClient` ETag cache handling and post-merge branch deletion now emit log records on `ghdag.github_client`: a failed removal of an oversized ETag cache entry and a failed post-merge branch deletion are WARNING records; failed ETag temp-file cleanup and failed cache-entry touch are DEBUG records. Behavior is otherwise unchanged.
 - `pipeline_status_from_reply_block` and `PIPELINE_WAIT_SLOT` are now exported from `ghdag.dag`; behavior is unchanged.
 - Queue cleanup no longer calls `print()` from library code. `cleanup_queue` returns per-line `actions` and `detections` on `CleanupResult`; optional `actions` arguments on `exec_jsonl.prune`, `redo_state.remove_stale_states`, `QueueArchiver.archive_files`, `OrphanDetector.sweep` and `ExecJsonlPruner.prune` collect the same lines without printing. `ghdag cleanup` prints those lists before the summary line.

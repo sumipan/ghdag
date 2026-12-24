@@ -54,7 +54,6 @@ Module entry points ([Module entry points](README.md#module-entry-points)):
 - `python -m ghdag.cli.commands.metrics`
 - `python -m ghdag.workflow.state_machine`
 - `python -m ghdag.workflow.render`
-- `python -m ghdag.workflow.conditional_step`
 
 ## Extension points
 
