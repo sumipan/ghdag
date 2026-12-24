@@ -145,7 +145,7 @@ def apply_jq(data: Any, query: str | None) -> Any:
         try:
             return _simple_jq(data, q)
         except (IndexError, KeyError, TypeError, ValueError):
-            pass
+            pass  # The simple evaluator could not handle the query; fall back to the jq binary below.
     jq_bin = shutil.which("jq")
     if not jq_bin:
         raise RuntimeError(f"Complex --jq query requires jq binary: {q!r}")

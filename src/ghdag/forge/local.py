@@ -129,7 +129,7 @@ class LocalForge:
                 try:
                     self._lock_path.unlink()
                 except FileNotFoundError:
-                    pass
+                    pass  # The lock file is already gone, so the lock is released.
 
     @contextlib.contextmanager
     def _comments_lock(self, number: int) -> Iterator[None]:
@@ -157,7 +157,7 @@ class LocalForge:
             try:
                 lock_path.unlink()
             except FileNotFoundError:
-                pass
+                pass  # The lock file is already gone, so the lock is released.
 
     def _rewrite_comment(
         self,

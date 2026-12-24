@@ -75,7 +75,7 @@ def _backoff_sleep(attempt: int, retry_after: str | None = None) -> None:
             time.sleep(min(float(retry_after), 30.0))
             return
         except ValueError:
-            pass
+            pass  # Non-numeric Retry-After falls back to exponential backoff.
     delay = min(_BACKOFF_BASE_SEC * (2**attempt), _BACKOFF_CAP_SEC)
     time.sleep(delay + random.uniform(0, 0.25))
 
@@ -96,14 +96,14 @@ def _rate_limit_wait_seconds(headers: Any, now: float) -> tuple[float, int | Non
                         reset_at = None
                 return wait, reset_at
             except (TypeError, ValueError):
-                pass
+                pass  # Non-numeric Retry-After falls back to X-RateLimit-Reset.
         reset_raw = headers.get("X-RateLimit-Reset")
         if reset_raw is not None:
             try:
                 reset_at = int(reset_raw)
                 return float(reset_at) - now, reset_at
             except (TypeError, ValueError):
-                pass
+                pass  # Non-numeric X-RateLimit-Reset falls back to no wait.
     return 0.0, reset_at
 
 
@@ -217,7 +217,7 @@ class GitHubClient:
                     try:
                         cache_path.unlink()
                     except FileNotFoundError:
-                        pass
+                        pass  # The stale cache file is already gone, which is the goal.
                 try:
                     cache_path.mkdir(parents=True, exist_ok=True)
                 except FileExistsError:
@@ -274,9 +274,11 @@ class GitHubClient:
             try:
                 path.unlink()
             except FileNotFoundError:
-                pass
-            except OSError:
-                pass
+                pass  # No cached entry to drop for an oversized body.
+            except OSError as exc:
+                logger.warning(
+                    "failed to remove oversized ETag cache entry %s: %s", path, exc
+                )
             return
         digest = hashlib.sha256(key.encode()).hexdigest()
         tmp = path.with_name(f".{digest}.tmp.{os.getpid()}")
@@ -287,8 +289,8 @@ class GitHubClient:
             logger.warning("failed to write ETag cache %s: %s", path, exc)
             try:
                 tmp.unlink()
-            except OSError:
-                pass
+            except OSError as exc:
+                logger.debug("failed to remove ETag temp file %s: %s", tmp, exc)
             return
         now = time.time()
         if (
@@ -304,8 +306,8 @@ class GitHubClient:
         path = self._etag_entry_path(url)
         try:
             os.utime(path)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.debug("failed to touch ETag cache entry %s: %s", path, exc)
 
     def _prune_etag_dir(self) -> None:
         if self._etag_cache_dir is None:
@@ -1028,8 +1030,13 @@ class GitHubClient:
                         f"/repos/{owner}/{repo_name}/git/refs/heads/{ref}",
                         repo=repo,
                     )
-                except GitHubApiError:
-                    pass
+                except GitHubApiError as exc:
+                    logger.warning(
+                        "pr_merge #%s: failed to delete branch %s: %s",
+                        number,
+                        ref,
+                        exc,
+                    )
 
     def pr_checks(self, number: int, *, repo: str | None = None) -> list[dict]:
         owner, repo_name = _resolve_repo(repo) if repo else (self._owner, self._repo)
