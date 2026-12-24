@@ -1417,8 +1417,8 @@ When a record cannot be written (`OSError`, including rotation failure), ghdag e
 
 ghdag is pre-1.0 (`0.Y.Z`) and follows SemVer's rule for major version zero: anything may change.
 
-- A `Y` release adds, changes or removes public symbols, CLI options or file formats. Removals and breaking changes are listed under "Removed", "Breaking" or "Changed" in the changelog.
-- A `Z` release contains fixes, internal changes and documentation only.
+- A `Y` release contains incompatible changes: removing or renaming public symbols, CLI options or file format fields, or changing them incompatibly. Removals and breaking changes are listed under "Removed", "Breaking" or "Changed" in the changelog.
+- A `Z` release contains everything else: additions to the public surface (new symbols, CLI options, file format fields), fixes, internal changes and documentation.
 - The public surface is what this README documents: the `__all__` of `ghdag` and of each `ghdag.<package>`, the CLI, the file formats and their bundled schemas, and the environment variables.
 
 Pin an exact tag in production and read [CHANGELOG.md](./CHANGELOG.md) before upgrading.
