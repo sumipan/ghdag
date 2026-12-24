@@ -37,7 +37,8 @@ def test_stdout_line_reader_on_event_failure(tmp_path, caplog, reader, logger_na
 @pytest.mark.parametrize("method", ("terminate_group", "kill_group"))
 def test_signal_missing_group_silent(caplog, method):
     proc = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True, stdout=subprocess.DEVNULL)
-    pgid = os.getpgid(proc.pid); proc.wait()
+    pgid = os.getpgid(proc.pid)
+    proc.wait()
     with caplog.at_level(logging.WARNING):
         getattr(LocalProcessHost(), method)(pgid)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
