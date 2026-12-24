@@ -23,7 +23,7 @@ Intake and execution are separate processes that share nothing but files on disk
 | Platform | POSIX (`fcntl` locks, process groups) |
 | License | MIT (SPDX: `MIT`) |
 
-[llms.txt](./llms.txt) is a short overview for LLM readers. [TESTING.md](./TESTING.md) describes what the tests pin. [CHANGELOG.md](./CHANGELOG.md) lists every release.
+[llms.txt](./llms.txt) is a short overview for LLM readers. [TESTING.md](./TESTING.md) describes what the tests pin. [CHANGELOG.md](./CHANGELOG.md) lists every release. [SECURITY.md](./SECURITY.md) explains how to report a vulnerability privately.
 
 ## Installation
 
