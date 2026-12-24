@@ -1,4 +1,5 @@
 import pytest
+
 from ghdag.config.project import load_project_config
 from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.forge import LocalForge, _forge_kind, get_forge
