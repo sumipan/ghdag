@@ -168,6 +168,18 @@ def test_read_quota_reports(tmp_path):
     assert lines[1].fields["windows"][0]["window_minutes"] == 60
 
 
+def test_read_quota_reports_unparsable_observed_at(tmp_path):
+    reports_path = tmp_path / "reports.jsonl"
+    reports_path.write_text(
+        '{"op":"report","observed_at":"garbage","engine":"claude"}\n',
+        encoding="utf-8",
+    )
+    lines = read_quota_reports(reports_path)
+    assert len(lines) == 1
+    assert lines[0].op == "report"
+    assert lines[0].observed_at is None
+
+
 def test_public_exports() -> None:
     for name in (
         "append_audit_record",

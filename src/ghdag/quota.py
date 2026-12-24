@@ -1300,10 +1300,13 @@ def _is_paused(state: EngineQuotaState, now: datetime) -> bool:
     return now < state.resume_at
 
 
-def _parse_optional_dt(raw: object, field_name: str) -> datetime | None:
+def _parse_optional_dt(raw: object, _field_name: str) -> datetime | None:
     if not isinstance(raw, str) or not raw:
         return None
-    return _parse_dt(raw, field_name)
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError:
+        return None
 
 
 _VIEW_SUFFIX = ".quota-view.json"
