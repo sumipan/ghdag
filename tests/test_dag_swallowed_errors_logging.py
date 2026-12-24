@@ -15,10 +15,6 @@ _READERS = (
     (task_launcher._stdout_line_reader_redacting, "ghdag.dag.task_launcher"),
 )
 
-@pytest.fixture(autouse=True)
-def _no_stale_root_handlers(monkeypatch):
-    monkeypatch.setattr("logging.root.handlers", [])
-
 @pytest.mark.parametrize("reader,logger_name", _READERS)
 def test_stdout_line_reader_on_event_failure(tmp_path, caplog, reader, logger_name):
     seen = []
@@ -38,12 +34,10 @@ def test_stdout_line_reader_on_event_failure(tmp_path, caplog, reader, logger_na
     assert seen == [{"n": 1}, {"n": 2}] and {"n": 1} in parsed and {"n": 2} in parsed
     assert len([r for r in caplog.records if r.name == logger_name and r.levelno == logging.WARNING]) == 1
 
-
 @pytest.mark.parametrize("method", ("terminate_group", "kill_group"))
 def test_signal_missing_group_silent(caplog, method):
     proc = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True, stdout=subprocess.DEVNULL)
-    pgid = os.getpgid(proc.pid)
-    proc.wait()
+    pgid = os.getpgid(proc.pid); proc.wait()
     with caplog.at_level(logging.WARNING):
         getattr(LocalProcessHost(), method)(pgid)
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
