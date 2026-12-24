@@ -11,7 +11,6 @@ import logging
 import os
 import shutil
 import subprocess
-import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -687,10 +686,8 @@ def _call_once(
             Path(home_dir).mkdir(parents=True, exist_ok=True)
             run_kwargs["env"] = {**os.environ, env_name: home_dir}
         else:
-            print(
-                f"warning: {engine} isolation skipped "
-                f"(auth.json missing at {auth_path})",
-                file=sys.stderr,
+            logger.warning(
+                "%s isolation skipped (auth.json missing at %s)", engine, auth_path
             )
     try:
         if spec is not None and spec.stall_guard:

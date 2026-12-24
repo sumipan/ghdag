@@ -11,10 +11,10 @@ import hashlib
 import http.client
 import io
 import json
+import logging
 import os
 import random
 import re
-import sys
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +36,8 @@ from ghdag.core.exceptions import (
     RateLimitError,
 )
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS, ForgePort
+
+logger = logging.getLogger(__name__)
 
 # rel="next" in the GitHub Link header (observed 2026-09-10):
 #   <https://api.github.com/repositories/.../issues?per_page=1&...&page=2>; rel="next"
@@ -225,10 +227,8 @@ class GitHubClient:
                     raise OSError(f"{cache_path} is not a directory")
                 self._etag_cache_dir = cache_path
             except OSError as exc:
-                print(
-                    f"ghdag: failed to initialize ETag cache directory "
-                    f"{cache_path}: {exc}",
-                    file=sys.stderr,
+                logger.warning(
+                    "failed to initialize ETag cache directory %s: %s", cache_path, exc
                 )
 
     def _etag_disk_key(self, url: str) -> str:
@@ -267,7 +267,7 @@ class GitHubClient:
         try:
             payload = json.dumps(entry).encode("utf-8")
         except (TypeError, ValueError) as exc:
-            print(f"ghdag: failed to serialize ETag cache entry: {exc}", file=sys.stderr)
+            logger.warning("failed to serialize ETag cache entry: %s", exc)
             return
         path = self._etag_entry_path(url)
         if len(payload) > _ETAG_ENTRY_MAX_BYTES:
@@ -284,7 +284,7 @@ class GitHubClient:
             tmp.write_bytes(payload)
             os.replace(tmp, path)
         except (OSError, TypeError, ValueError) as exc:
-            print(f"ghdag: failed to write ETag cache {path}: {exc}", file=sys.stderr)
+            logger.warning("failed to write ETag cache %s: %s", path, exc)
             try:
                 tmp.unlink()
             except OSError:
@@ -898,10 +898,12 @@ class GitHubClient:
         changed_files = p_changed_files if isinstance(p_changed_files, int) else len(files)
 
         if isinstance(p_changed_files, int) and len(files) != p_changed_files:
-            print(
-                f"WARN: ghdag pr_get #{number}: fetched {len(files)} files"
-                f" but changed_files={p_changed_files} (files list may be truncated)",
-                file=sys.stderr,
+            logger.warning(
+                "pr_get #%s: fetched %d files but changed_files=%d"
+                " (files list may be truncated)",
+                number,
+                len(files),
+                p_changed_files,
             )
 
         merged_at = p.get("merged_at")
