@@ -22,8 +22,8 @@ from ._node_state import (
     audit_node_drain_resumed,
     audit_node_drain_started,
 )
-from ._process_host import ENV_TASK_UUID
 from ._nodes import load_nodes, pick_node
+from ._process_host import ENV_TASK_UUID
 from ._util import (
     WaitQuotaSignal,
     parse_wait_quota_signal,
