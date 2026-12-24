@@ -10,6 +10,7 @@ from ghdag.core.vocabulary import (
     DONE_SUCCESS,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
+    PIPELINE_WAIT_SLOT,
     REPLY_BLOCK_INFO,
 )
 
@@ -19,7 +20,12 @@ from ._node_state import (
     audit_node_drain_started,
 )
 from ._nodes import load_nodes
-from ._util import WaitQuotaSignal, default_check_rejected, parse_wait_quota_signal
+from ._util import (
+    WaitQuotaSignal,
+    default_check_rejected,
+    parse_wait_quota_signal,
+    pipeline_status_from_reply_block,
+)
 from .audit_hooks import AuditHooks
 from .engine import DagEngine
 from .fanout import FanOutSpec, parse_fanout_spec
@@ -40,6 +46,7 @@ __all__ = [
     "FanOutSpec",
     "NodeState",
     "PIPELINE_WAIT_QUOTA",
+    "PIPELINE_WAIT_SLOT",
     "Task",
     "WaitQuotaSignal",
     "audit_node_drain_resumed",
@@ -52,6 +59,7 @@ __all__ = [
     "parse_fanout_spec",
     "parse_reply_block",
     "parse_wait_quota_signal",
+    "pipeline_status_from_reply_block",
     "PIPELINE_REPLY_BLOCK_FAILED",
     "plan_recover",
     "REPLY_BLOCK_INFO",

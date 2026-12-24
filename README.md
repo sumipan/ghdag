@@ -313,7 +313,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 |---|---|
 | `ghdag` | `GhdagError` |
 | `ghdag.cli` | `main` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
 | `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |
@@ -353,6 +353,7 @@ Execution and inspection:
 | `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TaskResultTimeoutError` (a `TimeoutError`) after `timeout` seconds |
 | `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker |
 | `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; an invalid block raises `ReplyBlockError` |
+| `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; `ok` -> the block code, `rejected` -> `None`, `wait_quota` -> `PIPELINE_WAIT_QUOTA`, `wait_slot` -> `PIPELINE_WAIT_SLOT`, otherwise `<code>_FAILED` (`REPLY_FAILED` without a code) |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |

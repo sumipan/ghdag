@@ -66,7 +66,14 @@ def _parse_reply(content: str) -> ReplyBlock | ReplyBlockError | None:
         return exc
 
 
-def _pipeline_status_from_block(block: ReplyBlock) -> str | None:
+def pipeline_status_from_reply_block(block: ReplyBlock) -> str | None:
+    """Map a parsed reply block to the pipeline status value.
+
+    ``ok`` -> ``block.code`` (may be ``None``); ``rejected`` -> ``None``;
+    ``wait_quota`` -> ``PIPELINE_WAIT_QUOTA``; ``wait_slot`` -> ``PIPELINE_WAIT_SLOT``;
+    any other status -> ``block.code`` or ``REPLY`` when ``code`` is ``None``,
+    with ``_FAILED`` appended unless the code already ends in ``_FAILED``.
+    """
     if block.status == "ok":
         return block.code
     if block.status == "rejected":
@@ -81,6 +88,9 @@ def _pipeline_status_from_block(block: ReplyBlock) -> str | None:
     return f"{code}_FAILED"
 
 
+_pipeline_status_from_block = pipeline_status_from_reply_block
+
+
 def check_pipeline_status(result_path: str) -> str | None:
     """Read result file; return status derived from a reply block when present."""
     try:
@@ -91,7 +101,7 @@ def check_pipeline_status(result_path: str) -> str | None:
     if isinstance(parsed, ReplyBlockError):
         return PIPELINE_REPLY_BLOCK_FAILED
     if isinstance(parsed, ReplyBlock):
-        return _pipeline_status_from_block(parsed)
+        return pipeline_status_from_reply_block(parsed)
     return None
 
 
