@@ -32,8 +32,34 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest --cov=ghdag || test $? -eq 5
       - run: mypy
+  min-deps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - id: floor
+        run: |
+          python - <<'PY'
+          import os, re, sys, tomllib
+          with open("pyproject.toml", "rb") as f:
+              deps = tomllib.load(f)["project"]["dependencies"]
+          pattern = re.compile(r"^pyyaml>=([0-9][0-9A-Za-z.]*)$", re.IGNORECASE)
+          found = [m.group(1) for d in deps if (m := pattern.match(d.strip()))]
+          if len(found) != 1:
+              sys.exit(f"expected exactly one pyyaml>= entry, found {len(found)}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"version={found[0]}\n")
+          PY
+      - run: pip install -e ".[dev]" "pyyaml==${{ steps.floor.outputs.version }}"
+      - env:
+          FLOOR: ${{ steps.floor.outputs.version }}
+        run: |
+          python -c 'import importlib.metadata as m, os, sys; v = m.version("PyYAML"); f = os.environ["FLOOR"]; sys.exit(0 if v == f else f"installed PyYAML {v} != floor {f}")'
+      - run: pytest || test $? -eq 5
   ok:
-    needs: [lint, test]
+    needs: [lint, test, min-deps]
     if: always()
     runs-on: ubuntu-latest
     steps:

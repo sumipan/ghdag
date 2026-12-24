@@ -51,7 +51,7 @@ pip install -e ".[dev]"
 | Item | Value |
 |---|---|
 | Console script | `ghdag` -> `ghdag.cli:main` (also `python -m ghdag`) |
-| Runtime dependencies | `pyyaml>=6.0` |
+| Runtime dependencies | `pyyaml>=6.0.3` |
 | `dev` extra | `pytest>=7.0.0`, `pytest-timeout>=2.3.1`, `pytest-cov>=4.0.0`, `mypy>=1.10.0`, `ruff>=0.4.0`, `import-linter>=2.0`, `types-PyYAML>=6.0`, `jsonschema>=4.0` |
 | Package data | `ghdag/py.typed`, `ghdag/ui/static/*` |
 
