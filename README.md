@@ -794,8 +794,6 @@ Every Python module under `src/ghdag/`.
 | `maintenance.py` | Validation and repair of `exec.jsonl` and done markers |
 | `quota.py` | `QuotaGate`: engine pauses, drain mode, per-engine limits, launch admission |
 | `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
-| `audit/__init__.py` | Package marker |
-| `audit/span.py` | `emit_span` / `make_span_id` latency span writer |
 | `cleanup/__init__.py` | `CleanupResult` (`actions`, `detections` stdout/stderr line lists), `file_timestamp` |
 | `cleanup/archiver.py` | `QueueArchiver`: moves order / result / stderr files to `<archive>/YYYY-MM/` |
 | `cleanup/link_rewriter.py` | `LinkRewriter`: rewrites wiki links in queue files to archived paths |
@@ -810,6 +808,7 @@ Every Python module under `src/ghdag/`.
 | `cli/commands/cleanup.py` | `ghdag cleanup` |
 | `cli/commands/llm.py` | `ghdag llm` |
 | `cli/commands/mcp.py` | `ghdag mcp` |
+| `cli/commands/metrics.py` | `python -m ghdag.cli.commands.metrics`: summarizes `metrics.jsonl` (module entry, not a `ghdag` subcommand) |
 | `cli/commands/node.py` | `ghdag node` subcommands |
 | `cli/commands/quota.py` | `ghdag quota` subcommands |
 | `cli/commands/recover.py` | `ghdag dag recover` |
@@ -848,6 +847,8 @@ Every Python module under `src/ghdag/`.
 | `core/ports/quota.py` | `QuotaAdmissionPort` and `QuotaCallPort` Protocols |
 | `dag/__init__.py` | Runner public API |
 | `dag/_node_groups.py` | `NodeGroups`: persistent node-group bindings (`node-groups.json`) |
+| `dag/_node_launch.py` | `NodeLaunch`, `NodePrep`: node-specific steps around a task launch |
+| `dag/_node_records.py` | Forwards task records from node and local runs to controller hooks (`forward_task_records`) |
 | `dag/_node_state.py` | `NodeState`: drained and unreachable nodes (`node-drain.json`, `node-unreachable.json`) and their audit events |
 | `dag/_nodes.py` | `NodeSpec`, `load_nodes`, `pick_node`, `NodesFile` (reload on change): execution node definitions from YAML |
 | `dag/_process_host.py` | `LocalProcessHost` and `SshProcessHost`: local and SSH subprocess launch, process-group control, and pushing task inputs to a node |
@@ -864,8 +865,11 @@ Every Python module under `src/ghdag/`.
 | `dag/hooks.py` | `DefaultHooks` and the `DagHooks` re-export |
 | `dag/launch_gates.py` | Pre-launch gate chain (`run_gates`): engine quarantine, quota waits, node picking (`NodeGate`), route admission |
 | `dag/models.py` | `Task` / `DagConfig` re-export and the internal process record |
+| `dag/orphans.py` | `OrphanAdopter`: adopts or closes tasks left in `running/` after a runner restart |
 | `dag/parser.py` | `parse_jsonl` for `exec.jsonl` |
 | `dag/recover.py` | `plan_recover` / `execute_recover` (`RecoverError`) |
+| `dag/redo_manager.py` | `RedoManager`: runs a check step's redo range again after a `rejected` reply |
+| `dag/repair_turn.py` | Repair-turn preparation for reply-block and fan-out contract violations (`prepare_repair_turn`) |
 | `dag/task_launcher.py` | `TaskLauncher`: process launch, streaming, completion, orphan adoption |
 | `files/__init__.py` | Markdown file operations API |
 | `files/append.py` | `md_append`: idempotent section append (`AppendRecoverError`) |
@@ -884,12 +888,16 @@ Every Python module under `src/ghdag/`.
 | `io/exec_jsonl.py` | `exec.jsonl` read / append / validate / repair (`DuplicateTaskError`) |
 | `io/queue.py` | `QueueTask`, `QueueTaskStore`: queue directory scan |
 | `io/redact.py` | Secret redaction for audit records and task events |
+| `io/redo_state.py` | Redo state files, attempt numbers and protected uuids |
+| `io/task_counts.py` | `TaskCounts`: per-task repair and interrupted-rerun counters (`task-counts/<uuid>.json`) |
 | `llm/__init__.py` | One-shot engine call API |
 | `llm/_config.py` | Models file loading (`ConfigLoadError`) |
-| `llm/_constants.py` | `DEFAULT_ENGINE_MODELS` |
-| `llm/compaction.py` | Resume-session handoff summary compaction (JSON output mode) |
 | `llm/engines.py` | `call`, `LLMResult`, the model allow-list, `supports_capability` (`EngineModelError`) |
 | `llm/json_extract.py` | JSON extraction from engine stdout |
+| `llm/ndjson_prompt.py` | `wrap_prompt`: wraps prompt text as one NDJSON user event for stream-json stdin |
+| `llm/observers.py` | Call observers run after each LLM candidate attempt (`CallObservation`, `notify_call_observers`) |
+| `llm/quota_probe.py` | `probe_quota_windows`: one-shot CLI probe for quota usage windows (`QuotaProbeUnsupportedError`) |
+| `llm/registry.py` | `register_engine`, `load_engine_modules`: engine registration and module loading |
 | `llm/session.py` | `SessionRecord`, `SessionStore` |
 | `llm/adapters/__init__.py` | `get_output_adapter` |
 | `llm/adapters/claude_json.py` | claude JSON / stream-json output adapter |
@@ -904,7 +912,6 @@ Every Python module under `src/ghdag/`.
 | `metrics/parsers.py` | Engine / model detection and token count parsing |
 | `metrics/recorder.py` | `MetricsRecorder`: locked JSONL append |
 | `pipeline/__init__.py` | Intake public API |
-| `pipeline/config.py` | `resolve_models` (`ModelValidationError`; internal models module) |
 | `pipeline/llm_pipeline.py` | `build_order_builders`, `validate_depends` (`DependencyError`) |
 | `pipeline/order.py` | Order builders (`TemplateVariableError`) |
 | `pipeline/state.py` | Idempotency key and front matter helpers |
@@ -931,7 +938,6 @@ Every Python module under `src/ghdag/`.
 | `workflow/loader.py` | Workflow YAML loading and validation (`ValidationError`) |
 | `workflow/render.py` | `render: live` template runner (`python -m`) |
 | `workflow/state_machine.py` | Label transition state machine (`python -m`) |
-| `workflow/typecheck.py` | Static skill I/O type check across steps |
 
 ## Configuration
 
