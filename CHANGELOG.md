@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The runtime PyYAML floor is now `pyyaml>=6.0.3`, the first release with a Linux wheel for Python 3.14. CI gains a `min-deps` job that installs that exact floor and runs the tests.
+### Added
+
+- `ghdag.workflow.trigger` and `TriggerResult`: a public API that dispatches one workflow handler once, with the same behaviour as `ghdag trigger`. It prints nothing and raises on errors. `.ghdag/` settings and `context_hook` resolve from the working directory at call time. `ghdag trigger` now calls it; its output and flags are unchanged.
 
 ### Removed
 

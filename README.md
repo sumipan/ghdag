@@ -325,7 +325,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
-| `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag`, `collect_workflows`, `load_workflow_file` |
+| `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag`, `collect_workflows`, `load_workflow_file`, `trigger`, `TriggerResult` |
 
 `ghdag.io` exports submodules (`ghdag.io.queue.QueueTaskStore`, `ghdag.io.done.done_failure_class`, and so on), atomic write, advisory `file_lock`, JSONL `append_jsonl` / `read_jsonl` helpers, `append_audit_record` for `audit.jsonl`, and `read_audit_records` / `read_latest_rate_limit` for reading it.
 
@@ -337,6 +337,7 @@ Intake:
 |---|---|
 | `ghdag.workflow.load_workflows` | `(directory) -> list[WorkflowConfig]` |
 | `ghdag.workflow.WorkflowDispatcher` | `(workflows, github_client, task_queue, queue_dir="queue", pause_file=None, workflows_dir=None)`; `github_client` is one `GitHubIssuePort` or a list of them |
+| `ghdag.workflow.trigger` | `(issue_number, handler, *, workflows_dir, exec_jsonl_path, workflow=None, state_dir=None, redispatch=False, reason=None, forge=None) -> TriggerResult`; dispatches one handler once, like `ghdag trigger`. `TriggerResult` has `status` (`dispatched`, `skipped` or `reset`), `reason` (`str \| None`), `exec_line_count`, `handler` and `workflow`. It prints nothing to stdout and never exits; errors raise `GhdagError` subclasses. `.ghdag/` settings and the handler's `context_hook` resolve from the working directory at call time |
 | `ghdag.pipeline.TaskQueue` | `(state_dir, exec_jsonl_path, *, queue_dir="queue", order_builder=None, order_builders=None, timezone=None)`; `timezone` is the IANA name used for order / result file name timestamps (`None` = machine local time). Also `TaskQueue.from_repo_root(repo_root, **kwargs)` |
 | `TaskQueue.enqueue` | `(steps, base_context, *, idempotency_key=None, audit_context, metadata=None, order_builder=None) -> list[str]`; returns the task UUIDs |
 | `TaskQueue.enqueue_records` | `(records, audit_context=None) -> None`; appends pre-built exec records |
@@ -962,6 +963,7 @@ Every Python module under `src/ghdag/`.
 | `vcs/sink.py` | `GitSink`, `NullSink`, `CommitResult` (`OwnershipError`, `ConflictError`, `GitCommandError`) |
 | `workflow/__init__.py` | Workflow public API |
 | `workflow/dispatcher.py` | `WorkflowDispatcher`: polling and dispatch (`ContextHookError`) |
+| `workflow/oneshot.py` | One-shot trigger API (`trigger`, `TriggerResult`) |
 | `workflow/loader.py` | Workflow YAML loading and validation (`ValidationError`) |
 | `workflow/render.py` | `render: live` template runner (`python -m`) |
 | `workflow/state_machine.py` | Label transition state machine (`python -m`) |
