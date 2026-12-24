@@ -712,6 +712,8 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 | `ghdag_status` | `uuids` (1 to 100, optional `include_result`) **or** `issue` + `handler` + `workflow` | `{"tasks": [...]}` with `pending` / `running` / `success` / `failed`, or the Issue run snapshot |
 | `ghdag_read` | `path` (repo-relative; must be allowed by `--read-path`) | `{"path", "content", "truncated", "reason"}`; read-only, capped at 64 KiB |
 
+The tool list and the reasons why other CLI commands are not exposed are kept in `src/ghdag/operations.py`.
+
 Domain failures return `isError: true` with `structuredContent` shaped like `GhdagError.to_dict()`. Unknown tool names return JSON-RPC error `-32602`. The accepted engines and permissions are listed as enums in the `tools/list` schemas.
 
 ```json
@@ -791,6 +793,7 @@ Every Python module under `src/ghdag/`.
 | `github_cli.py` | `gh`-style CLI over `get_forge()` |
 | `github_client.py` | `GitHubClient`: REST / GraphQL client with ETag cache, pagination and rate-limit handling |
 | `maintenance.py` | Validation and repair of `exec.jsonl` and done markers |
+| `operations.py` | `Operation`, `OPERATIONS`, `mcp_operations`: CLI command and MCP tool table |
 | `quota.py` | `QuotaGate`: engine pauses, drain mode, per-engine limits, launch admission |
 | `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
 | `cleanup/__init__.py` | `CleanupResult` (`actions`, `detections` stdout/stderr line lists), `file_timestamp` |

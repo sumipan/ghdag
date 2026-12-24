@@ -6,7 +6,10 @@ import json
 import uuid
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from collections.abc import Callable
 from typing import Any
+
+from ghdag.operations import mcp_operations
 
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
@@ -21,11 +24,7 @@ from ghdag.status import issue_status, read_exclusive_gate, running_tasks
 
 MAX_READ_BYTES = 65536
 
-TOOL_NAMES: tuple[str, ...] = (
-    "ghdag_enqueue",
-    "ghdag_status",
-    "ghdag_read",
-)
+TOOL_NAMES: tuple[str, ...] = tuple(op.mcp_tool for op in mcp_operations())
 
 _ENQUEUE_KEYS = frozenset({"steps", "correlation_id"})
 _DAG_STEP_KEYS = frozenset(
@@ -234,22 +233,19 @@ def _validate_mcp_depends(steps: list[StepConfig]) -> None:
         )
 
 
+_SCHEMA_BUILDERS: dict[str, Callable[[], dict[str, Any]]] = {
+    "enqueue": _enqueue_schema,
+    "status": _status_schema,
+    "read": _read_schema,
+}
+
 _TOOL_SPECS: list[dict[str, Any]] = [
     {
-        "name": "ghdag_enqueue",
-        "description": "Enqueue one or more dependent steps through TaskQueue.enqueue",
-        "inputSchema": _enqueue_schema(),
-    },
-    {
-        "name": "ghdag_status",
-        "description": "Read task status by uuid or Issue handler workflow",
-        "inputSchema": _status_schema(),
-    },
-    {
-        "name": "ghdag_read",
-        "description": "Read a repo file listed by ghdag mcp --read-path",
-        "inputSchema": _read_schema(),
-    },
+        "name": op.mcp_tool,
+        "description": op.mcp_description,
+        "inputSchema": _SCHEMA_BUILDERS[op.name](),
+    }
+    for op in mcp_operations()
 ]
 
 
@@ -277,13 +273,15 @@ class McpToolRegistry:
     def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
         if arguments is None:
             arguments = {}
-        if name == "ghdag_enqueue":
-            return self._enqueue(arguments)
-        if name == "ghdag_status":
-            return self._status(arguments)
-        if name == "ghdag_read":
-            return self._read(arguments)
-        raise KeyError(name)
+        operation = next((op for op in mcp_operations() if op.mcp_tool == name), None)
+        if operation is None:
+            raise KeyError(name)
+        handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "enqueue": self._enqueue,
+            "status": self._status,
+            "read": self._read,
+        }
+        return handlers[operation.name](arguments)
 
     def _mcp_invalid(self, hint: str) -> ConfigError:
         return ConfigError(
