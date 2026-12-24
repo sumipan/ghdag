@@ -98,6 +98,7 @@ Bundled JSON Schemas describe the file formats. List or print with `ghdag schema
 
 - `ghdag mcp`: stdio JSON-RPC server on the repo queue ([MCP server](README.md#mcp-server))
 - Tools: `ghdag_enqueue`, `ghdag_status`, `ghdag_read` (same enqueue path as `ghdag watch`)
+- `McpServer` is importable from `ghdag.mcp` for custom tool registries
 
 ## Optional
 

@@ -10,7 +10,7 @@ from typing import cast
 
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import ConfigError
-from ghdag.mcp.server import McpServer
+from ghdag.mcp import McpServer
 from ghdag.mcp.tools import McpRuntime, McpToolRegistry
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue

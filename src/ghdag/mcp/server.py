@@ -39,10 +39,12 @@ class McpServer:
         *,
         name: str = "ghdag",
         version: str = _PKG_VERSION,
+        instructions: str | None = None,
     ) -> None:
         self._tools = tools
         self._name = name
         self._version = version
+        self._instructions = instructions
 
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
         """Handle one JSON-RPC request dict. Returns None for notifications."""
@@ -125,14 +127,14 @@ class McpServer:
 
     def _handle_initialize(self, msg_id: Any, params: dict[str, Any]) -> dict[str, Any]:
         protocol = self._negotiate_protocol_version(params.get("protocolVersion"))
-        return self._result(
-            msg_id,
-            {
-                "protocolVersion": protocol,
-                "capabilities": {"tools": {}},
-                "serverInfo": {"name": self._name, "version": self._version},
-            },
-        )
+        result: dict[str, Any] = {
+            "protocolVersion": protocol,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": self._name, "version": self._version},
+        }
+        if self._instructions is not None:
+            result["instructions"] = self._instructions
+        return self._result(msg_id, result)
 
     def _handle_tools_list(self, msg_id: Any) -> dict[str, Any]:
         tools = self._tools.list_tools()
@@ -152,22 +154,17 @@ class McpServer:
         try:
             structured = self._tools.call_tool(name, arguments)
         except GhdagError as exc:
-            text = f"error[{exc.code}]: {exc.message}"
-            if exc.hint:
-                text += f"\nhint: {exc.hint}"
-            return self._result(
-                msg_id,
-                {
-                    "content": [{"type": "text", "text": text}],
-                    "structuredContent": exc.to_dict(),
-                    "isError": True,
-                },
+            return self._tool_error_result(
+                msg_id, exc.code, exc.message, exc.hint, exc.to_dict()
             )
-        except KeyError:
-            return self._error(msg_id, -32602, f"Unknown tool: {name}")
+        except KeyError as exc:
+            if exc.args == (name,):
+                return self._error(msg_id, -32602, f"Unknown tool: {name}")
+            logger.exception("Tool %s failed", name)
+            return self._tool_failed(msg_id, exc)
         except Exception as exc:
             logger.exception("Tool %s failed", name)
-            return self._error(msg_id, -32603, str(exc))
+            return self._tool_failed(msg_id, exc)
 
         payload = json.dumps(structured, ensure_ascii=False)
         return self._result(
@@ -176,6 +173,36 @@ class McpServer:
                 "content": [{"type": "text", "text": payload}],
                 "structuredContent": structured,
                 "isError": False,
+            },
+        )
+
+    def _tool_failed(self, msg_id: Any, exc: Exception) -> dict[str, Any]:
+        message = f"{type(exc).__name__}: {exc}"
+        return self._tool_error_result(
+            msg_id,
+            "TOOL_FAILED",
+            message,
+            None,
+            {"code": "TOOL_FAILED", "message": message, "hint": None, "exit_code": 1},
+        )
+
+    def _tool_error_result(
+        self,
+        msg_id: Any,
+        code: str,
+        message: str,
+        hint: str | None,
+        structured: dict[str, Any],
+    ) -> dict[str, Any]:
+        text = f"error[{code}]: {message}"
+        if hint:
+            text += f"\nhint: {hint}"
+        return self._result(
+            msg_id,
+            {
+                "content": [{"type": "text", "text": text}],
+                "structuredContent": structured,
+                "isError": True,
             },
         )
 

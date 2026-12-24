@@ -1,3 +1,5 @@
 """ghdag MCP stdio server (JSON-RPC tools for queue operations)."""
 
-__all__: list[str] = []
+from ghdag.mcp.server import McpServer
+
+__all__ = ["McpServer"]

@@ -317,6 +317,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
 | `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `redact` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
+| `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
@@ -366,6 +367,7 @@ Execution and inspection:
 | `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, then appends one JSON line |
 | `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological order across rotated files |
 | `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
+| `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` needs `list_tools()` and `call_tool(name, arguments)`; `instructions` is returned by `initialize` when set |
 | `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
 | `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
 
@@ -719,7 +721,7 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 
 The tool list and the reasons why other CLI commands are not exposed are kept in `src/ghdag/operations.py`.
 
-Domain failures return `isError: true` with `structuredContent` shaped like `GhdagError.to_dict()`. Unknown tool names return JSON-RPC error `-32602`. The accepted engines and permissions are listed as enums in the `tools/list` schemas.
+Domain failures return `isError: true` with `structuredContent` shaped like `GhdagError.to_dict()`. Other exceptions raised by a tool return `isError: true` with code `TOOL_FAILED`. Unknown tool names return JSON-RPC error `-32602`. The accepted engines and permissions are listed as enums in the `tools/list` schemas.
 
 ```json
 {
@@ -913,7 +915,7 @@ Every Python module under `src/ghdag/`.
 | `llm/adapters/codex_jsonl.py` | codex JSONL stream helpers |
 | `llm/adapters/cursor_stream.py` | cursor stream-json adapter and `RetriableError:` classification |
 | `llm/adapters/failure_classification.py` | Shared failure classification (`classify_common_failure`, `looks_like_question`) |
-| `mcp/__init__.py` | Package marker |
+| `mcp/__init__.py` | `McpServer` export |
 | `mcp/server.py` | JSON-RPC 2.0 stdio server |
 | `mcp/tools.py` | `ghdag_enqueue` / `ghdag_status` / `ghdag_read` handlers |
 | `metrics/__init__.py` | Metrics exports |
