@@ -8,6 +8,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 __all__ = [
     "RateLimitSnapshot",
@@ -99,9 +100,9 @@ def _parse_rate_limit_row(rec: dict) -> RateLimitSnapshot | None:
     cid = rec.get("correlation_id")
     correlation_id = cid if isinstance(cid, str) else None
     return RateLimitSnapshot(
-        remaining=remaining,
-        limit=limit,
-        reset=reset,
+        remaining=cast(int, remaining),
+        limit=cast(int, limit),
+        reset=cast(int, reset),
         used=used,
         observed_at=observed_at,
         correlation_id=correlation_id,
