@@ -11,8 +11,18 @@ from ghdag.core.models.workflow import (
     TRIGGER_KEYS,
     WORKFLOW_KEYS,
 )
+from ghdag.config.language import (
+    LANGUAGE_PACK_KEYS,
+    STATE_IDS,
+    UI_KEYS,
+    _QUESTION_SUFFIXES_KEYS,
+)
 from ghdag.core.reply_block import _ALLOWED_KEYS
+from ghdag.dag._nodes import NODE_KEYS, NODES_FILE_KEYS
+from ghdag.llm._config import MODELS_FILE_KEYS
+from ghdag.quota import QUOTA_STATE_KEYS
 from ghdag.schemas import load_schema
+from ghdag.vcs.factory import VCS_CONFIG_KEYS, VCS_SINK_KEYS
 
 _PAIRS = [
     ("workflow-config", (), WORKFLOW_KEYS),
@@ -23,6 +33,16 @@ _PAIRS = [
     ("workflow-config", ("$defs", "nonterminal_closed"), NONTERMINAL_CLOSED_KEYS),
     ("reply-block", (), _ALLOWED_KEYS),
     ("project-config", (), PROJECT_CONFIG_KEYS),
+    ("models-file", (), MODELS_FILE_KEYS),
+    ("vcs-config", (), VCS_CONFIG_KEYS),
+    ("vcs-config", ("$defs", "sink"), VCS_SINK_KEYS),
+    ("nodes-file", (), NODES_FILE_KEYS),
+    ("nodes-file", ("$defs", "node"), NODE_KEYS),
+    ("language-pack", (), LANGUAGE_PACK_KEYS),
+    ("language-pack", ("properties", "state_labels"), STATE_IDS),
+    ("language-pack", ("properties", "ui"), UI_KEYS),
+    ("language-pack", ("properties", "question_suffixes"), _QUESTION_SUFFIXES_KEYS),
+    ("quota-gate", (), QUOTA_STATE_KEYS),
 ]
 
 

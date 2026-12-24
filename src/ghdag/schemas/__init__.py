@@ -16,6 +16,11 @@ SCHEMA_NAMES: tuple[str, ...] = (
     "context-hook-output",
     "reply-block",
     "project-config",
+    "models-file",
+    "vcs-config",
+    "nodes-file",
+    "language-pack",
+    "quota-gate",
 )
 
 

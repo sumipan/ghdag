@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/vcs-config.schema.json",
+  "title": "ghdag VCS sink config",
+  "description": "Git sink settings in .ghdag/vcs.yml. Unknown keys at the top level or in a sink are rejected by the loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "sinks": {
+      "type": "object",
+      "description": "Sink name -> sink settings.",
+      "additionalProperties": {
+        "$ref": "#/$defs/sink"
+      }
+    },
+    "audit_path": {
+      "type": "string",
+      "description": "Audit log path; defaults to audit_path in .ghdag/config.yml."
+    }
+  },
+  "$defs": {
+    "sink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repo_root",
+        "branch",
+        "owner",
+        "allow_prefixes"
+      ],
+      "properties": {
+        "repo_root": {
+          "type": "string",
+          "description": "Repository working tree."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Branch to rebase onto and push."
+        },
+        "owner": {
+          "type": "string",
+          "description": "Required commit subject prefix <owner>(."
+        },
+        "allow_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Path prefixes the sink may commit."
+        },
+        "remote": {
+          "type": "string",
+          "description": "Remote name (default origin)."
+        },
+        "push": {
+          "type": "string",
+          "pattern": "^(immediate|manual|debounce:[0-9]+(\\.[0-9]+)?)$",
+          "description": "Push policy: immediate, manual or debounce:<sec> (default immediate)."
+        },
+        "layer": {
+          "type": "string",
+          "description": "Value of the Layer: trailer (default owner)."
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "audit_path": "jobs/audit.jsonl",
+      "sinks": {
+        "notes": {
+          "repo_root": "/path/to/repo",
+          "branch": "main",
+          "owner": "host",
+          "allow_prefixes": [
+            "notes/"
+          ],
+          "push": "debounce:60"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/nodes-file.schema.json",
+  "title": "ghdag nodes file",
+  "description": "Execution nodes for ghdag run --nodes. Cross-field rules stay with the loader: ssh and workdir are required unless local is true (and not allowed with it), at most one node may be local, node names are unique, at least one label needs a value >= 1, and unavailable_engines and session are not allowed on a local node.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "nodes"
+  ],
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "labels"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "labels": {
+          "type": "object",
+          "description": "Label -> tasks with that label the node runs at once.",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "ssh": {
+          "type": "string",
+          "description": "ssh destination (required unless local)."
+        },
+        "workdir": {
+          "type": "string",
+          "description": "Directory on the node that tasks run in (required unless local)."
+        },
+        "max_parallel": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "local": {
+          "type": "boolean"
+        },
+        "spill": {
+          "type": "boolean"
+        },
+        "unavailable_engines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session": {
+          "const": "gui"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "nodes": [
+        {
+          "name": "controller",
+          "local": true,
+          "labels": {
+            "review": 2
+          }
+        },
+        {
+          "name": "build-a",
+          "ssh": "build-a.example.internal",
+          "workdir": "/srv/ghdag",
+          "labels": {
+            "impl": 2,
+            "review": 1
+          },
+          "max_parallel": 2
+        }
+      ]
+    }
+  ]
+}

@@ -82,6 +82,7 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
 _QUESTION_SUFFIXES = "question_suffixes"
 _QUESTION_SUFFIXES_KEYS: tuple[str, ...] = ("extra",)
 _OPTIONAL_SECTIONS: tuple[str, ...] = (_QUESTION_SUFFIXES,)
+LANGUAGE_PACK_KEYS: tuple[str, ...] = (*_SECTIONS, *_OPTIONAL_SECTIONS)
 _README_HINT = "see 'Language pack (language.yml)' in the README"
 _INVALID_HINT = (
     "provide a YAML mapping with required sections 'state_labels' and 'ui' "
@@ -149,13 +150,13 @@ def _validate(data: Any, source: Path) -> LanguagePack:
     unknown: list[str] = []
     missing_top = [k for k in _SECTIONS if k not in data]
     extra_top = sorted(
-        str(k) for k in data if k not in _SECTIONS and k not in _OPTIONAL_SECTIONS
+        str(k) for k in data if k not in LANGUAGE_PACK_KEYS
     )
     if missing_top:
         problems.append(f"missing top-level keys: {', '.join(missing_top)}")
     if extra_top:
         problems.append(f"unknown top-level keys: {', '.join(extra_top)}")
-        unknown.append(f"top level: {', '.join((*_SECTIONS, *_OPTIONAL_SECTIONS))}")
+        unknown.append(f"top level: {', '.join(LANGUAGE_PACK_KEYS)}")
 
     sections: dict[str, dict[str, str]] = {}
     for name, expected in _SECTIONS.items():

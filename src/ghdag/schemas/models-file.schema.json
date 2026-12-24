@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/models-file.schema.json",
+  "title": "ghdag models file",
+  "description": "Engine -> allowed-model lists in .ghdag/models.yml. Engine names under engines are open; unknown top-level keys are rejected by the loader.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "engines"
+  ],
+  "properties": {
+    "engines": {
+      "type": "object",
+      "description": "Engine name -> list of allowed model IDs; an empty list leaves the engine unrestricted.",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "engines": {
+        "claude": [
+          "claude-sonnet-4-6"
+        ],
+        "codex": [
+          "gpt-5.5"
+        ],
+        "cursor": [
+          "auto"
+        ]
+      }
+    }
+  ]
+}

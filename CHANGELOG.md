@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Added `ghdag.dag.request_cancel(queue_dir, uuid, *, require_running=False)`, which writes the `cancel/<uuid>` marker; `ghdag dag cancel` now calls it with `require_running=True`, and its output and errors are unchanged.
 - Added a convention test that checks the property names in the bundled workflow-config, reply-block and project-config schemas against the loader key constants.
+- Added bundled schemas `models-file`, `vcs-config`, `nodes-file`, `language-pack` and `quota-gate` (listed by `ghdag schema list`), the key constants `LANGUAGE_PACK_KEYS` (`ghdag.config.language`) and `QUOTA_STATE_KEYS` (`ghdag.quota`), and pairs for the new schemas in the schema-keys convention test.
 
 
 ### Changed

@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/quota-gate.schema.json",
+  "title": "ghdag quota state",
+  "description": "State file quota-gate.json written by QuotaGate. Unknown top-level keys are not rejected: the loader accepts and drops a legacy deferred_tasks key.",
+  "type": "object",
+  "required": [
+    "schema_version"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "engines": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/engine"
+      }
+    },
+    "draining_engines": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/drain"
+      }
+    },
+    "running_tasks": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/running_task"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "Engine -> max concurrent tasks.",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/usage"
+      }
+    },
+    "auth_strikes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "$defs": {
+    "engine": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "available",
+            "paused"
+          ]
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "resume_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "override_until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "budget",
+            "failure",
+            "manual",
+            "drain"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "until": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "set_by": {
+          "type": "string"
+        },
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "available": {
+          "type": "boolean"
+        }
+      }
+    },
+    "drain": {
+      "type": "object",
+      "properties": {
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "running_task": {
+      "type": "object",
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "observed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO 8601 timestamp."
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "window_minutes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "used_percent": {
+                "type": "number"
+              },
+              "resets_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 8601 timestamp."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "engines": {
+        "claude": {
+          "status": "paused",
+          "observed_at": "2026-01-01T00:00:00+00:00",
+          "resume_at": "2026-01-01T05:00:00+00:00",
+          "reason": "rate limit",
+          "override_until": null,
+          "sources": [
+            {
+              "kind": "failure",
+              "reason": "rate limit",
+              "until": "2026-01-01T05:00:00+00:00",
+              "set_by": "ghdag",
+              "observed_at": "2026-01-01T00:00:00+00:00",
+              "available": false
+            }
+          ]
+        }
+      },
+      "draining_engines": {},
+      "running_tasks": {
+        "0b1c": {
+          "engine": "claude",
+          "started_at": "2026-01-01T00:00:00+00:00"
+        }
+      },
+      "limits": {
+        "claude": 2
+      },
+      "usage": {
+        "claude": {
+          "observed_at": "2026-01-01T00:00:00+00:00",
+          "windows": [
+            {
+              "window_minutes": 300,
+              "used_percent": 42.5,
+              "resets_at": "2026-01-01T05:00:00+00:00"
+            }
+          ]
+        }
+      },
+      "auth_strikes": {
+        "codex": 1
+      }
+    }
+  ]
+}

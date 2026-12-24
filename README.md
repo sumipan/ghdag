@@ -605,7 +605,7 @@ The intake side and the execution side never import each other; `import-linter` 
 
 ### Execution nodes
 
-Some steps can run on a machine other than the one running `ghdag run`. Pass a nodes file with `ghdag run --nodes PATH`; without it every task runs locally.
+Some steps can run on a machine other than the one running `ghdag run`. Pass a nodes file with `ghdag run --nodes PATH`; without it every task runs locally. The bundled schema `nodes-file` describes the file; the rules that span fields stay with the loader.
 
 ```yaml
 nodes:
@@ -1180,11 +1180,11 @@ engines:
     - auto
 ```
 
-The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. Any top-level key other than `engines` raises `ConfigLoadError` with code `LLM_MODELS_UNKNOWN_KEY` (engine names under `engines` stay open). `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted.
+The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. Any top-level key other than `engines` raises `ConfigLoadError` with code `LLM_MODELS_UNKNOWN_KEY` (engine names under `engines` stay open). `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted. The bundled schema `models-file` describes the document.
 
 ### VCS sink config (`vcs.yml`)
 
-Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a `sinks` or `sinks.<name>` value that is not a mapping, a missing `sinks.<name>` or a sink missing a required key raises `ConfigError` (`VCS_CONFIG_INVALID`). Unknown top-level keys (allowed: `sinks`, `audit_path`) and unknown keys in any sink raise `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) on every `get_sink` call, whichever sink is requested.
+Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a `sinks` or `sinks.<name>` value that is not a mapping, a missing `sinks.<name>` or a sink missing a required key raises `ConfigError` (`VCS_CONFIG_INVALID`). Unknown top-level keys (allowed: `sinks`, `audit_path`) and unknown keys in any sink raise `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) on every `get_sink` call, whichever sink is requested. The bundled schema `vcs-config` describes the document.
 
 ```yaml
 audit_path: jobs/audit.jsonl        # optional; defaults to audit_path in .ghdag/config.yml
@@ -1209,7 +1209,7 @@ sinks:
 
 ### Quota state (`quota-gate.json`)
 
-Written by `QuotaGate` and by `ghdag quota`. Top-level keys: `engines`, `draining_engines`, `running_tasks`, and optionally `limits` and `usage`.
+Written by `QuotaGate` and by `ghdag quota`. Top-level keys: `schema_version` (always `1`), `engines`, `draining_engines`, `running_tasks`, and optionally `limits`, `usage` and `auth_strikes`. The bundled schema `quota-gate` describes the document.
 
 An engine is unavailable while it is draining or while any active pause source says so. Each `engines.<name>` entry keeps a `sources` list; a source has a `kind` (`budget`, `failure`, `manual` or `drain`), `reason`, `until`, `set_by`, `observed_at` and `available`. `QuotaGate.report(kind=...)` adds or updates the source of that kind. `ghdag quota report` always records a `failure` source.
 
@@ -1217,7 +1217,7 @@ An engine is unavailable while it is draining or while any active pause source s
 
 ### Language pack (`language.yml`)
 
-State labels, Web UI strings and extra question suffixes come from a language pack. ghdag ships English only; put a YAML file at `.ghdag/language.yml` (or name it with the `language` key of `.ghdag/config.yml`) to replace it. CLI, log and exception messages are not part of the pack.
+State labels, Web UI strings and extra question suffixes come from a language pack. ghdag ships English only; put a YAML file at `.ghdag/language.yml` (or name it with the `language` key of `.ghdag/config.yml`) to replace it. CLI, log and exception messages are not part of the pack. The bundled schema `language-pack` describes the document.
 
 ```yaml
 state_labels:
@@ -1263,6 +1263,11 @@ Bundled JSON Schemas describe the file formats. `ghdag schema list` prints the n
 | `issue-status` | The output of `ghdag status --issue ... --json` |
 | `context-hook-output` | The stdout of a handler `context_hook` |
 | `project-config` | `.ghdag/config.yml` |
+| `models-file` | `.ghdag/models.yml` |
+| `vcs-config` | `.ghdag/vcs.yml` |
+| `nodes-file` | The `ghdag run --nodes` file |
+| `language-pack` | `.ghdag/language.yml` |
+| `quota-gate` | `quota-gate.json` |
 
 ## Error Reference
 

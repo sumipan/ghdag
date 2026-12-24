@@ -93,6 +93,11 @@ Bundled JSON Schemas describe the file formats. List or print with `ghdag schema
 - [issue-status](src/ghdag/schemas/issue-status.schema.json)
 - [context-hook-output](src/ghdag/schemas/context-hook-output.schema.json)
 - [project-config](src/ghdag/schemas/project-config.schema.json)
+- [models-file](src/ghdag/schemas/models-file.schema.json)
+- [vcs-config](src/ghdag/schemas/vcs-config.schema.json)
+- [nodes-file](src/ghdag/schemas/nodes-file.schema.json)
+- [language-pack](src/ghdag/schemas/language-pack.schema.json)
+- [quota-gate](src/ghdag/schemas/quota-gate.schema.json)
 
 ## MCP
 

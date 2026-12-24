@@ -1,0 +1,189 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sumipan/ghdag/schemas/language-pack.schema.json",
+  "title": "ghdag language pack",
+  "description": "State labels, UI strings and extra question suffixes in .ghdag/language.yml. Every key of state_labels and ui is required.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "state_labels",
+    "ui"
+  ],
+  "properties": {
+    "state_labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pending_deps",
+        "pending_run",
+        "running",
+        "deferred",
+        "ok",
+        "fail",
+        "rejected",
+        "empty",
+        "engine_error",
+        "unknown"
+      ],
+      "properties": {
+        "pending_deps": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pending_run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "running": {
+          "type": "string",
+          "minLength": 1
+        },
+        "deferred": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ok": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fail": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rejected": {
+          "type": "string",
+          "minLength": 1
+        },
+        "empty": {
+          "type": "string",
+          "minLength": 1
+        },
+        "engine_error": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unknown": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "page_size_option",
+        "tab_tasks",
+        "tab_bursts",
+        "col_time_tree",
+        "col_state",
+        "col_engine_model",
+        "col_label",
+        "empty_tasks",
+        "col_count",
+        "col_last_seen",
+        "empty_bursts",
+        "confirm_stop"
+      ],
+      "properties": {
+        "page_size_option": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tab_tasks": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tab_bursts": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_time_tree": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_state": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_engine_model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "empty_tasks": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_count": {
+          "type": "string",
+          "minLength": 1
+        },
+        "col_last_seen": {
+          "type": "string",
+          "minLength": 1
+        },
+        "empty_bursts": {
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm_stop": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "question_suffixes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "extra"
+      ],
+      "properties": {
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "state_labels": {
+        "pending_deps": "Pending (waiting on deps)",
+        "pending_run": "Pending (ready)",
+        "running": "Running",
+        "deferred": "Deferred",
+        "ok": "Done (success)",
+        "fail": "Done (failed)",
+        "rejected": "Done (REJECTED)",
+        "empty": "Done (EMPTY_RESULT)",
+        "engine_error": "Done (ENGINE_ERROR)",
+        "unknown": "Done (other)"
+      },
+      "ui": {
+        "page_size_option": "{n} rows",
+        "tab_tasks": "Tasks",
+        "tab_bursts": "Bursts",
+        "col_time_tree": "Time / Tree",
+        "col_state": "State",
+        "col_engine_model": "Engine / Model",
+        "col_label": "Label",
+        "empty_tasks": "No tasks",
+        "col_count": "Count",
+        "col_last_seen": "Last seen",
+        "empty_bursts": "No burst data",
+        "confirm_stop": "Force-stop the agent process?"
+      },
+      "question_suffixes": {
+        "extra": []
+      }
+    }
+  ]
+}

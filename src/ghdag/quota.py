@@ -20,6 +20,18 @@ QuotaStatus = Literal["available", "paused"]
 AdmissionPhase = Literal["enqueue", "launch", "runtime"]
 PauseKind = Literal["budget", "failure", "manual", "drain"]
 
+# Top-level keys QuotaGate writes to the state file.
+QUOTA_STATE_KEYS: frozenset[str] = frozenset(
+    {
+        "schema_version",
+        "engines",
+        "draining_engines",
+        "running_tasks",
+        "limits",
+        "usage",
+        "auth_strikes",
+    }
+)
 _PAUSE_KIND_ORDER: tuple[PauseKind, ...] = ("budget", "failure", "manual", "drain")
 _DEFAULT_REPORT_KIND: PauseKind = "failure"
 _QUOTA_STATE_CORRUPT_HINT = (
