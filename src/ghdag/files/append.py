@@ -5,8 +5,8 @@ import re
 from pathlib import Path
 
 from ghdag.core.exceptions import GhdagError, InputFileNotFoundError
-from ghdag.io.atomic import file_lock
 from ghdag.core.models.files import AppendResult, AppendStatus, PathTraversalError
+from ghdag.io.atomic import file_lock
 
 _NEXT_HEADING_RE = re.compile(r"^#{1,6}\s+")
 

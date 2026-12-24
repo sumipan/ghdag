@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Optional
 
 from ghdag.core.models.metrics import FailureClass
-from ghdag.io.atomic import file_lock
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -31,6 +30,7 @@ from ghdag.core.vocabulary import (
     DONE_TIMEOUT,
     DONE_UNKNOWN_FAILURE,
 )
+from ghdag.io.atomic import file_lock
 
 logger = logging.getLogger(__name__)
 
