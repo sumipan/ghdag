@@ -87,4 +87,4 @@ def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
     return _load_output_adapter(spec.output_adapter)
 
 
-__all__ = ["EngineOutputAdapter", "get_output_adapter"]
+__all__ = ["EngineOutputAdapter", "get_output_adapter", "extract_final_text"]

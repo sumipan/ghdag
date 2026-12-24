@@ -17,6 +17,7 @@ __all__ = [
     "GitHubClient",
     "LocalForge",
     "get_forge",
+    "get_forges",
 ]
 
 

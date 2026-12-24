@@ -35,6 +35,7 @@ __all__ = [
     "read_exclusive_gate",
     "read_step_records",
     "to_recover_status",
+    "running_tasks",
 ]
 
 # Canonical English statuses returned by compute_step_status (pipeline maps to JP).

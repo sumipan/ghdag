@@ -1612,5 +1612,7 @@ __all__ = [
     "QuotaSnapshot",
     "read_quota_reports",
     "task_quota",
+    "apply_task_reports",
+    "build_task_view",
 ]
 

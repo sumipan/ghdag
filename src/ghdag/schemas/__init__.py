@@ -31,4 +31,4 @@ def load_schema(name: str) -> dict[Any, Any]:
     return cast(dict[Any, Any], json.loads(path.read_text(encoding="utf-8")))
 
 
-__all__: list[str] = []
+__all__: list[str] = ["SCHEMA_NAMES", "load_schema"]

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import ghdag.io
 import ghdag.metrics
 import ghdag.quota
+import ghdag.status
 from ghdag.core.models.metrics import QuotaWindow, TaskMetrics
 from ghdag.io import _rotate
 from ghdag.io.audit import write_rate_limit_audit
@@ -189,5 +190,6 @@ def test_public_exports() -> None:
     ):
         assert name in ghdag.io.__all__
     assert "read_metrics_records" in ghdag.metrics.__all__
+    assert "running_tasks" in ghdag.status.__all__
     for name in ("QuotaReportLine", "read_quota_reports"):
         assert name in ghdag.quota.__all__

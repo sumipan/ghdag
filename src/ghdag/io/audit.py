@@ -41,6 +41,8 @@ __all__ = [
     "_MAX_AUDIT_BYTES",
     "_do_rotate",
     "_maybe_rotate",
+    "file_ts",
+    "write_task_redo_audit",
 ]
 
 

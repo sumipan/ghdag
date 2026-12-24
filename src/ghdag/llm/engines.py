@@ -71,6 +71,7 @@ __all__ = [
     "ENGINE_DEFAULTS",
     "TIMEOUT_RETURNCODE",
     "supports_capability",
+    "read_ps",
 ]
 
 
