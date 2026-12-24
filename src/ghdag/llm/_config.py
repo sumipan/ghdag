@@ -12,6 +12,8 @@ from ghdag.core.exceptions import ConfigError, GhdagError
 
 _MOVED_MODELS_FILE = "llm-models.yml"
 
+MODELS_FILE_KEYS: frozenset[str] = frozenset({"engines"})
+
 
 class ConfigLoadError(GhdagError, ValueError):
     """Raised when the engine config file has an invalid structure."""
@@ -39,7 +41,7 @@ def load_engine_models(
     Raises:
         ConfigLoadError: config_path specified but does not exist, the file
             cannot be read, is not valid YAML, or has an invalid structure
-            (missing engines key, wrong types, etc.); or the models key of
+            (missing engines key, unknown top-level key, wrong types, etc.); or the models key of
             .ghdag/config.yml points at a file that does not exist
         ConfigError: (code LLM_MODELS_FILE_MOVED) a models file named
             like the old working-directory one exists in cwd and no models
@@ -96,6 +98,14 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
         raise ConfigLoadError(
             f"Invalid config structure: {path}\n"
             f"Top-level 'engines' key is required."
+        )
+
+    unknown = sorted(str(k) for k in data if k not in MODELS_FILE_KEYS)
+    if unknown:
+        raise ConfigLoadError(
+            f"{path}: unknown top-level key(s): {', '.join(unknown)}",
+            code="LLM_MODELS_UNKNOWN_KEY",
+            hint="allowed top-level keys: " + ", ".join(sorted(MODELS_FILE_KEYS)),
         )
 
     engines = data["engines"]

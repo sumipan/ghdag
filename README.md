@@ -784,7 +784,7 @@ A sink commits a fixed set of path prefixes on behalf of one owner. `GitSink.com
 | Conflicts | A rebase conflict saves the local versions under `<repo_root>/inbox/`, resets to the remote, and raises `ConflictError` (`inbox_paths`) |
 | Leftover rebase | Before staging, `commit()` and `flush()` look for a `rebase-merge/` or `rebase-apply/` directory left by an interrupted run. Without unmerged paths it is cleared with `git rebase --quit` (HEAD, index and working tree are kept), its autostash stays in the stash list and is not applied, and the result has `recovered_rebase=True` and `autostash_ref=<stash commit SHA>` (restore with `git stash apply <sha>`). With unmerged paths the sink raises `GitCommandError` naming the directory and the paths, and changes nothing |
 | Audit | With an audit path, writes `vcs_commit`, `vcs_skipped` or `vcs_conflict` events; each record includes `recovered_rebase` and `autostash_ref` |
-| `get_sink(name)` | Returns a `NullSink` when `.ghdag/` has no [`vcs`](#vcs-sink-config-vcsyml) file; raises `ConfigError` (`VCS_CONFIG_INVALID`) when the config has no `sinks.<name>` |
+| `get_sink(name)` | Returns a `NullSink` when `.ghdag/` has no [`vcs`](#vcs-sink-config-vcsyml) file; raises `ConfigError` (`VCS_CONFIG_INVALID`) when the config has no `sinks.<name>`, and `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) when the file has an unknown top-level or sink key |
 
 ### Web UI
 
@@ -918,7 +918,7 @@ Every Python module under `src/ghdag/`.
 | `io/redo_state.py` | Redo state files, attempt numbers and protected uuids |
 | `io/task_counts.py` | `TaskCounts`: per-task repair and interrupted-rerun counters (`task-counts/<uuid>.json`) |
 | `llm/__init__.py` | One-shot engine call API |
-| `llm/_config.py` | Models file loading (`ConfigLoadError`) |
+| `llm/_config.py` | Models file loading (`ConfigLoadError`); `MODELS_FILE_KEYS` |
 | `llm/engines.py` | `call`, `LLMResult`, the model allow-list, `supports_capability` (`EngineModelError`) |
 | `llm/json_extract.py` | JSON extraction from engine stdout |
 | `llm/ndjson_prompt.py` | `wrap_prompt`: wraps prompt text as one NDJSON user event for stream-json stdin |
@@ -956,7 +956,7 @@ Every Python module under `src/ghdag/`.
 | `ui/monitor.py` | Display rows built from queue files |
 | `ui/server.py` | HTTP + SSE server (`run_server`) |
 | `vcs/__init__.py` | Git sink public API |
-| `vcs/factory.py` | `get_sink` / `git_enabled` |
+| `vcs/factory.py` | `get_sink` / `git_enabled`; `VCS_CONFIG_KEYS` / `VCS_SINK_KEYS` |
 | `vcs/local.py` | `LocalGitSink.create`: throwaway remote plus clone |
 | `vcs/sink.py` | `GitSink`, `NullSink`, `CommitResult` (`OwnershipError`, `ConflictError`, `GitCommandError`) |
 | `workflow/__init__.py` | Workflow public API |
@@ -1180,11 +1180,11 @@ engines:
     - auto
 ```
 
-The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted.
+The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. Any top-level key other than `engines` raises `ConfigLoadError` with code `LLM_MODELS_UNKNOWN_KEY` (engine names under `engines` stay open). `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted.
 
 ### VCS sink config (`vcs.yml`)
 
-Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a missing `sinks.<name>` or an invalid sink key raises `ConfigError` (`VCS_CONFIG_INVALID`).
+Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a `sinks` or `sinks.<name>` value that is not a mapping, a missing `sinks.<name>` or a sink missing a required key raises `ConfigError` (`VCS_CONFIG_INVALID`). Unknown top-level keys (allowed: `sinks`, `audit_path`) and unknown keys in any sink raise `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) on every `get_sink` call, whichever sink is requested.
 
 ```yaml
 audit_path: jobs/audit.jsonl        # optional; defaults to audit_path in .ghdag/config.yml
@@ -1292,7 +1292,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 | `ModelValidationError` | `GhdagError` | `STEP_MODEL_INVALID` | 3 | `ghdag.pipeline.config` | Invalid model configuration |
 | `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` | An append would duplicate an active task UUID or idempotency key |
 | `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (also `ghdag.llm`) | Unknown engine, or model not in the allow-list |
-| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
+| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID`, `LLM_MODELS_UNKNOWN_KEY` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
 | `AdapterNotFoundError` | `GhdagError`, `ValueError` | `ADAPTER_NOT_FOUND` | 3 | `ghdag.core.command` | No command adapter for an engine name |
 | `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` | Invalid reply block in an engine result |
 | `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
@@ -1369,7 +1369,9 @@ Some errors use a base exception type with a more specific `code`:
 | `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` has an unknown key |
 | `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured under `.ghdag/`; move it to `.ghdag/models.yml` |
 | `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
-| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, lacks `sinks.<name>`, or has an invalid sink key |
+| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, has a `sinks` or `sinks.<name>` value that is not a mapping, lacks `sinks.<name>`, or a sink lacks a required key |
+| `VCS_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | The VCS sink config has a top-level key other than `sinks` / `audit_path`, or a sink key not in the key table; the hint lists the allowed keys |
+| `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
 | `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
 | `ENGINE_MODULE_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported |
 | `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A `call_observers` entry cannot be imported or is not callable |

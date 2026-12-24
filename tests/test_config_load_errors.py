@@ -1,8 +1,9 @@
-import logging, pytest, ghdag.llm.engines
+import inspect, logging, pytest, ghdag.llm.engines
 from ghdag.cli.main import main
 from ghdag.core.exceptions import ConfigError
 from ghdag.llm._config import ConfigLoadError, load_engine_models
-from ghdag.vcs.factory import _load_config
+from ghdag.vcs.factory import VCS_SINK_KEYS, _load_config, get_sink
+from ghdag.vcs.sink import GitSink, NullSink
 def _raises(exc_type, code, fn, path, chained=True):
     with pytest.raises(exc_type) as ei: fn(path)
     assert ei.value.code == code and str(path) in ei.value.hint and (ei.value.__cause__ is not None) == chained
@@ -54,3 +55,42 @@ def test_list_models_moved_file_and_missing_path(tmp_path, monkeypatch, capsys):
         _project(tmp_path, monkeypatch); setup()
         with pytest.raises(SystemExit) as se: main(["llm", "--list-models", "--engine", "claude"])
         assert se.value.code == 3 and f"error[{code}]:" in (e := capsys.readouterr().err) and "hint:" in e and "Traceback" not in e
+
+
+def _vcs(tmp_path, monkeypatch, text):
+    monkeypatch.chdir(tmp_path); (tmp_path / ".ghdag").mkdir(exist_ok=True)
+    if text is not None: (tmp_path / ".ghdag" / "vcs.yml").write_text(text)
+_SINK = "  {n}:\n    repo_root: {r}\n    branch: main\n    owner: o\n    allow_prefixes: [x/]\n"
+def _sink(tmp_path, n, extra=""): return _SINK.format(n=n, r=tmp_path) + extra
+def test_vcs_sink_keys_match_git_sink_signature():
+    params = set(inspect.signature(GitSink.__init__).parameters) - {"self", "name", "audit_path"}
+    assert VCS_SINK_KEYS == params
+def test_models_unknown_top_level_key(tmp_path):
+    (p := tmp_path / "m.yml").write_text("engines:\n  claude: [opus]\nextra: 1\n")
+    with pytest.raises(ConfigLoadError) as ei: load_engine_models(p)
+    assert ei.value.code == "LLM_MODELS_UNKNOWN_KEY" and "extra" in str(ei.value) and "engines" in ei.value.hint
+def test_models_custom_engine_name_allowed(tmp_path):
+    (p := tmp_path / "m.yml").write_text("engines:\n  mine: [a]\n")
+    assert load_engine_models(p) == {"mine": ["a"]}
+def test_vcs_unknown_top_level_key(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + "audit_paht: x\n")
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_UNKNOWN_KEY" and "audit_paht" in str(ei.value)
+def test_vcs_unknown_key_in_other_sink(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + _sink(tmp_path, "b", "    pussh: manual\n"))
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_UNKNOWN_KEY" and "sinks.b.pussh" in str(ei.value) and "push" in ei.value.hint
+def test_vcs_sink_not_mapping(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + "  b: [1]\n")
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_INVALID" and "sinks.b" in str(ei.value)
+def test_vcs_sinks_not_mapping(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks: [1]\n")
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_INVALID"
+def test_vcs_valid_config_returns_git_sink(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "audit_path: audit.jsonl\nsinks:\n" + _sink(tmp_path, "a", "    remote: origin\n    push: manual\n    layer: l\n"))
+    assert isinstance(get_sink("a"), GitSink)
+def test_vcs_no_config_returns_null_sink(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, None)
+    assert isinstance(get_sink("a"), NullSink)
