@@ -7,10 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.167.0 - 2026-12-24
+
 ### Changed
 
 - **Breaking:** for a text with a closed reply block followed by an unclosed reply-block fence, `split_reply_block` now returns and removes the closed block (and raises `ReplyBlockError` when it is invalid) instead of returning `(text, None)`; `TaskResult.reply` and `TaskResult.body` change in the same case. `ReplyBlockError` gains a `remainder` attribute (the text without the invalid block, `None` otherwise). Migration: none unless a caller relied on `None` for such a text.
 - **Breaking:** `ghdag watch`, `trigger`, `status`, `mcp` and `dag recover` now take `--pipeline-state-dir` for the pipeline state directory; `--state-dir` is rejected on them with a usage error (exit `2`). Replace `--state-dir` with `--pipeline-state-dir` on those five commands. `--state-dir` keeps meaning the queue directory on `dag cancel`, `quota` and `node`; those commands are unchanged.
+
 ### Added
 
 - Added package-level exports for helpers that were only importable from deep modules; each is the same object as before and the deep paths still work. `ghdag.io`: `interpret_done`, `is_done`, `mark_done`, `read_done_content`, `DuplicateTaskError`, `check_idempotency`, `extract_uuid`, `parse_idempotency_key`, `append_exec_records`, `write_rate_limit_audit`, `QUEUE_FILE_RE`. `ghdag.config`: `ghdag_task_records`, `resolve_runtime_paths`, `load_project_config`, `resolve_settings`, `LanguagePack`, `STATE_IDS`, `UI_KEYS`, `get_language_pack`, `load_language_pack`. `ghdag.dag`: `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `pick_node`. `ghdag.pipeline`: `build_permission_flags`, `render_exec_command`. `ghdag.workflow`: `collect_workflows`, `load_workflow_file`. `ghdag.llm`: `looks_like_question`, `reconstruct_assistant_turns`. `ghdag.io.append_exec_records` is the package name of `ghdag.io.exec_jsonl.append`.
