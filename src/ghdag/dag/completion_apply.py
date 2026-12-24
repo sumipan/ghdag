@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -33,6 +31,7 @@ from ghdag.dag.launch_gates import QuotaWaitingGate
 from ghdag.dag.models import DagConfig, Task
 from ghdag.dag.redo_manager import RedoManager
 from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
+from ghdag.io.atomic import atomic_write_bytes
 from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import redact_text
@@ -119,14 +118,7 @@ def _persist_failure_stderr(
         while dest_path.exists():
             suffix += 1
             dest_path = dest_dir / f"{stem}-{suffix}.log"
-        fd, tmp = tempfile.mkstemp(dir=dest_dir, prefix=".tmp-", suffix=".log")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(payload)
-            os.replace(tmp, dest_path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_bytes(dest_path, payload)
         return dest_path.relative_to(queue_dir).as_posix()
     except OSError as exc:
         logger.warning(

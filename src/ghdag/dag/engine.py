@@ -18,6 +18,7 @@ from ghdag.core.vocabulary import (
     DONE_SKIPPED_BY_UPSTREAM,
 )
 from ghdag.io import exec_jsonl
+from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
 from ghdag.io.done import (
     load_done_from_dir,
@@ -418,9 +419,7 @@ class DagEngine:
         if content == self._exclusive_state_written and path.is_file():
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(content, encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_text(path, content)
         self._exclusive_state_written = content
 
     def _drain_only_exclusive_running(self) -> bool:

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -22,6 +21,7 @@ from ghdag.dag._nodes import NodeSpec, add_counts, pick_node
 from ghdag.dag._process_host import _STDIN_REDIR_RE
 from ghdag.dag.engine_quarantine import EngineQuarantine
 from ghdag.dag.models import Task
+from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit
 from ghdag.llm.quota_probe import QuotaProbeResult, exhausted_resume_at
 from ghdag.llm.session import SessionStore
@@ -337,16 +337,7 @@ class QuotaWaitingGate:
         payload: dict[str, object] = {"engines": list(state.engines)}
         if state.wait_kind != "quota":
             payload["wait_kind"] = state.wait_kind
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_text(path, json.dumps(payload))
 
     def _remove_waiting_file(self, uuid: str) -> None:
         path = self._waiting_path(uuid)

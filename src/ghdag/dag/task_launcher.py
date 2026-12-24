@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import subprocess
-import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -30,6 +29,7 @@ from ghdag.core.vocabulary import (
     DONE_RESUME_UNAVAILABLE_PREFIX,
     DONE_UNKNOWN_FAILURE,
 )
+from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import append_audit_record, now_ts
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import init_redact_patterns, redact_text
@@ -1162,14 +1162,7 @@ class TaskLauncher:
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 data["interrupted_at"] = now_iso
-                fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-                try:
-                    with os.fdopen(fd, "w", encoding="utf-8") as f:
-                        json.dump(data, f)
-                    os.replace(tmp, path)
-                except BaseException:
-                    Path(tmp).unlink(missing_ok=True)
-                    raise
+                atomic_write_text(path, json.dumps(data))
                 recorded.append(uuid)
             except Exception:
                 logger.warning(
@@ -1218,14 +1211,7 @@ class TaskLauncher:
         }
         if node is not None:
             payload["node"] = node
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_text(path, json.dumps(payload))
 
     def _cleanup_control_files(self, uuid: str) -> None:
         for path in (self._running_path(uuid), self._cancel_path(uuid)):

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +12,7 @@ from ghdag.core.command import get_command_adapter
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_FANOUT_CHILD_FAILED, FANOUT_SEPARATOR
+from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import file_ts
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.exec_jsonl import DuplicateTaskError
@@ -227,16 +226,7 @@ class FanOutManager:
             "children": sorted(child_uuids),
             "metrics": self._metrics_to_dict(metrics),
         }
-        fd, tmp = tempfile.mkstemp(
-            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(payload, f)
-            os.replace(tmp, path)
-        except BaseException:
-            Path(tmp).unlink(missing_ok=True)
-            raise
+        atomic_write_text(path, json.dumps(payload))
 
     def _remove_fanout_pending(self, parent_uuid: str) -> None:
         path = self._fanout_pending_path(parent_uuid)
