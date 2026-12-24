@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from ghdag.config.env import pending_env_denied_count
 from ghdag.core.models.metrics import FailureClass
 from ghdag.io._rotate import _MAX_AUDIT_BYTES, _do_rotate, _maybe_rotate
+from ghdag.io.atomic import append_jsonl
 from ghdag.io.redact import redact_json_value
 
 logger = logging.getLogger(__name__)
@@ -85,8 +86,7 @@ def append_audit_record(audit_path: Path, record: dict) -> None:
     """
     _maybe_rotate(audit_path)
     safe = _redact_audit_record(record)
-    with open(audit_path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(safe, ensure_ascii=False) + "\n")
+    append_jsonl(audit_path, safe)
 
 
 @dataclass

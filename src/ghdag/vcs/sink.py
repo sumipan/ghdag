@@ -7,7 +7,6 @@ the paths it is given. All sinks sharing a repository serialize through an
 
 from __future__ import annotations
 
-import fcntl
 import os
 import socket
 import subprocess
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.io.audit import append_audit_record, now_ts
+from ghdag.io.atomic import file_lock
 
 __all__ = [
     "CommitResult",
@@ -395,12 +395,8 @@ class GitSink:
     @contextmanager
     def _locked(self) -> Iterator[None]:
         lock_path = self._common_dir() / _LOCK_NAME
-        with open(lock_path, "a") as fh:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                fcntl.flock(fh, fcntl.LOCK_UN)
+        with file_lock(lock_path):
+            yield
 
     def _trailer_block(self, trailers: Mapping[str, str]) -> str:
         lines = [f"Layer: {self.layer}", f"Host: {self._host}"]

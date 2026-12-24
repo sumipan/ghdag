@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import traceback
@@ -12,6 +11,7 @@ from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.io.audit import epoch_ts
+from ghdag.io.atomic import append_jsonl
 
 logger = logging.getLogger(__name__)
 
@@ -126,13 +126,7 @@ class MetricsRecorder:
     def append_record(self, record: dict) -> None:
         """Append one pre-built JSON object as a line (same locking as :meth:`record`)."""
         try:
-            line = json.dumps(record, ensure_ascii=False) + "\n"
-            with open(self._output_path, "a", encoding="utf-8") as f:
-                fcntl.flock(f, fcntl.LOCK_EX)
-                try:
-                    f.write(line)
-                finally:
-                    fcntl.flock(f, fcntl.LOCK_UN)
+            append_jsonl(self._output_path, record)
         except Exception as exc:
             self._report_failure(
                 f"MetricsRecorder: failed to append record to {self._output_path}: {exc}",
@@ -173,10 +167,4 @@ class MetricsRecorder:
             record["correlation_id"] = metrics.correlation_id
         if metrics.additional_tags is not None:
             record.update(metrics.additional_tags)
-        line = json.dumps(record, ensure_ascii=False) + "\n"
-        with open(self._output_path, "a", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                f.write(line)
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        append_jsonl(self._output_path, record)

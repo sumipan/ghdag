@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import contextlib
 import logging
-import os
-import tempfile
 from pathlib import Path
 
 from ghdag.config.project import resolve_settings
 from ghdag.core.models.files import PathTraversalError, WriteResult
 from ghdag.io.audit import append_audit_record, now_ts
+from ghdag.io.atomic import atomic_write_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -54,22 +52,7 @@ def md_write(
     encoded = content.encode("utf-8")
     bytes_written = len(encoded)
 
-    # Atomic replace: concurrent writers never leave a torn (concatenated) file.
-    # Parent must already exist (matches prior open()-based FileNotFoundError).
-    parent = resolved.parent
-    fd, tmp = tempfile.mkstemp(dir=str(parent), suffix=".tmp")
-    try:
-        os.write(fd, encoded)
-        os.fsync(fd)
-        os.close(fd)
-        fd = -1
-        os.replace(tmp, str(resolved))
-    except BaseException:
-        if fd >= 0:
-            os.close(fd)
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
+    atomic_write_bytes(resolved, encoded)
 
     audit_kwargs: dict[str, str] = {}
     if source is not None:
