@@ -28,6 +28,18 @@ _SENSITIVE_RE = re.compile(
     r"|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
     r"|(?:sk-[A-Za-z0-9]{10,}|ghp_[A-Za-z0-9]{20,})"
 )
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _git_untracked_paths() -> set[str]:
+    porcelain = subprocess.run(
+        ["git", "status", "--porcelain"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=_REPO_ROOT,
+    ).stdout
+    return {line[3:].strip() for line in porcelain.splitlines() if line.startswith("??")}
 
 
 def _load_fixture(name: str) -> tuple[int, bytes, bytes]:
@@ -42,6 +54,14 @@ def _load_fixture(name: str) -> tuple[int, bytes, bytes]:
     combined = match.group(1) + match.group(2)
     assert _SENSITIVE_RE.search(combined) is None
     return exit_code, match.group(1).encode("utf-8"), match.group(2).encode("utf-8")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def fixture_files_leave_git_clean() -> None:
+    untracked_before = _git_untracked_paths()
+    yield
+    new_untracked = _git_untracked_paths() - untracked_before
+    assert not new_untracked, "\n".join(sorted(new_untracked))
 
 
 @pytest.fixture(scope="module")
@@ -93,17 +113,3 @@ def test_truncated_fixture(adapter: CursorStreamAdapter) -> None:
     assert adapter.extract_error(stdout, stderr) is None
     assert classify_common_failure("cursor", stdout, stderr, returncode=returncode) is None
     assert returncode != 0
-
-
-def test_fixture_files_leave_git_clean(tmp_path: Path) -> None:
-    scratch = tmp_path / "scratch.txt"
-    scratch.write_text("ok", encoding="utf-8")
-    assert scratch.read_text(encoding="utf-8") == "ok"
-    porcelain = subprocess.run(
-        ["git", "status", "--porcelain"],
-        check=True,
-        capture_output=True,
-        text=True,
-        cwd=Path(__file__).resolve().parents[1],
-    ).stdout
-    assert not porcelain.strip(), porcelain
