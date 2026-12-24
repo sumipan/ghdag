@@ -297,8 +297,8 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | Command | Purpose |
 |---|---|
 | `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Unknown arguments and unknown or missing subcommands exit `2` with `error[CLI_USAGE]:` and a `hint:` line. `issue create`, `issue edit` and `pr create` accept `--body-file` |
-| `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it |
-| `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail` (exit `2` on template errors) |
+| `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it. Exits `0`, `1` (`TRANSITION_REFUSED`), `2` (`CLI_USAGE`), `3` (missing or invalid workflow, no `transitions`), or the `exit_code` of a forge `GhdagError`; errors print `error[<CODE>]:` and a `hint:` line |
+| `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail` Exits `0`, `2` (usage and template errors, printed as `error[<CODE>]:` and a `hint:` line), otherwise the bash exit code |
 
 ## Public API
 
@@ -1308,6 +1308,10 @@ Some errors use a base exception type with a more specific `code`:
 |---|---|---|---|
 | `FORGE_UNKNOWN` | `ConfigError` | 3 | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
 | `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `GHDAG_FORGE_ROOT` or `forge_root` in `.ghdag/config.yml` |
+| `WORKFLOW_TRANSITIONS_MISSING` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` with a workflow that has no `transitions` |
+| `TRANSITION_REFUSED` | `GhdagError` | 1 | `python -m ghdag.workflow.state_machine` when the transition is refused or the label is not applied |
+| `RENDER_TEMPLATE_NOT_FOUND` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a template file that does not exist |
+| `RENDER_TEMPLATE_UNDEFINED_VARIABLE` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a template variable that is not passed as `key=value` |
 | `SCHEMA_UNKNOWN` | `ConfigError` | 3 | `ghdag schema show` with an unknown name |
 | `MCP_ARGUMENT_INVALID` | `ConfigError` | 3 | An MCP `tools/call` with unknown keys, invalid types or conflicting shapes; a `ghdag_read` path that `--read-path` does not allow |
 | `WORKFLOWS_DIR_NOT_FOUND` | `CliUsageError` | 2 | `ghdag validate`, `ghdag watch` or `ghdag trigger` when the workflows directory does not exist |

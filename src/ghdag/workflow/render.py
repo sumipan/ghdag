@@ -21,6 +21,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from ghdag.core.exceptions import CliUsageError
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,19 +61,42 @@ def build_live_trampoline(template_path: Path | str, context: dict[str, str]) ->
     return " ".join(shlex.quote(p) for p in parts)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = list(sys.argv[1:] if argv is None else argv)
-    if not args:
-        print(__doc__, file=sys.stderr)
-        return 2
+_USAGE = "python -m ghdag.workflow.render <template_path> [key=value ...]"
 
+
+def _prepare(args: list[str]) -> tuple[Path, dict[str, str], str, str]:
+    if not args:
+        raise CliUsageError("a template path is required", hint=f"usage: {_USAGE}")
     template_path = Path(args[0])
     try:
         context = parse_context(args[1:])
         body, digest = render_template(template_path, context)
-    except (ValueError, KeyError, FileNotFoundError) as exc:
-        print(f"[ghdag.workflow.render] ERROR: {exc}", file=sys.stderr)
-        return 2
+    except ValueError as exc:
+        raise CliUsageError(str(exc), hint=f"usage: {_USAGE}") from exc
+    except FileNotFoundError as exc:
+        raise CliUsageError(
+            str(exc),
+            code="RENDER_TEMPLATE_NOT_FOUND",
+            hint=f"check the template path: {template_path}",
+        ) from exc
+    except KeyError as exc:
+        raise CliUsageError(
+            str(exc.args[0]),
+            code="RENDER_TEMPLATE_UNDEFINED_VARIABLE",
+            hint="pass every template variable as key=value",
+        ) from exc
+    return template_path, context, body, digest
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    try:
+        template_path, context, body, digest = _prepare(args)
+    except CliUsageError as exc:
+        print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
+        if exc.hint:
+            print(f"  hint: {exc.hint}", file=sys.stderr)
+        return type(exc).exit_code
 
     print(
         f"[ghdag.workflow.render] live-render template={template_path} template_sha={digest}",

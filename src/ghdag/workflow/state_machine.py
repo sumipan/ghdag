@@ -8,7 +8,14 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import NoReturn
 
+from ghdag.core.exceptions import (
+    CliUsageError,
+    ConfigError,
+    GhdagError,
+    InputFileNotFoundError,
+)
 from ghdag.core.ports.forge import ForgePort
 from ghdag.forge import get_forge
 from ghdag.workflow.loader import load_workflow_file
@@ -98,11 +105,17 @@ def transition(
         )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Config-driven label transition state machine"
+class _UsageParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        raise CliUsageError(message, hint=f"run '{self.prog} --help' for usage")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = _UsageParser(
+        prog="python -m ghdag.workflow.state_machine",
+        description="Config-driven label transition state machine",
     )
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", parser_class=_UsageParser)
 
     transition_parser = subparsers.add_parser("transition", help="Transition issue labels")
     transition_parser.add_argument(
@@ -110,24 +123,38 @@ def main() -> int:
     )
     transition_parser.add_argument("issue_number", type=int)
     transition_parser.add_argument("target_label")
+    return parser
 
-    args = parser.parse_args()
+
+def _print_error(exc: GhdagError) -> None:
+    print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
+    if exc.hint:
+        print(f"  hint: {exc.hint}", file=sys.stderr)
+
+
+def _run(argv: list[str]) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
     if args.command != "transition":
-        parser.print_usage(sys.stderr)
-        return 1
+        raise CliUsageError(
+            "a subcommand is required",
+            hint=f"run '{parser.prog} --help' for usage",
+        )
 
     workflow_path = Path(args.workflow)
     if not workflow_path.exists():
-        print(f"Workflow file not found: {workflow_path}", file=sys.stderr)
-        return 1
+        raise InputFileNotFoundError(
+            f"workflow file not found: {workflow_path}",
+            hint=f"check the --workflow path: {workflow_path}",
+        )
 
     config = load_workflow_file(workflow_path)
     if config.transitions is None:
-        print(
-            f"Workflow {config.name} does not define transitions",
-            file=sys.stderr,
+        raise ConfigError(
+            f"workflow {config.name} does not define transitions",
+            code="WORKFLOW_TRANSITIONS_MISSING",
+            hint=f"add a `transitions:` mapping to {workflow_path}",
         )
-        return 1
 
     try:
         transition(
@@ -136,11 +163,25 @@ def main() -> int:
             config.transitions,
             config.reset_label,
         )
-        print(f"#{args.issue_number}: transitioned to {args.target_label}")
-        return 0
+    except GhdagError:
+        raise
     except (ValueError, RuntimeError) as e:
-        print(str(e), file=sys.stderr)
-        return 1
+        raise GhdagError(
+            str(e),
+            code="TRANSITION_REFUSED",
+            hint="check the issue's current phase label and the workflow's transitions",
+        ) from e
+    print(f"#{args.issue_number}: transitioned to {args.target_label}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    effective = sys.argv[1:] if argv is None else argv
+    try:
+        return _run(list(effective))
+    except GhdagError as exc:
+        _print_error(exc)
+        return type(exc).exit_code
 
 
 if __name__ == "__main__":
