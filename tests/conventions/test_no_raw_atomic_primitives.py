@@ -9,6 +9,11 @@ _EXCEPTIONS: dict[str, str] = {
     "src/ghdag/dag/engine.py": "non-blocking lifetime runner lock",
     "src/ghdag/dag/redo_manager.py": "rename of an existing result file to its archive name",
     "src/ghdag/dag/recover.py": "rename of an existing result file to its archive name",
+    "src/ghdag/files/append.py": "in-place markdown append under an exclusive lock",
+    "src/ghdag/io/done.py": "done marker rewrite under an exclusive lock",
+    "src/ghdag/io/exec_jsonl.py": "exec.jsonl updates and tail reads under flock",
+    "src/ghdag/pipeline/task_queue.py": "generation counter replace and order writes under flock",
+    "src/ghdag/quota.py": "quota state replace and lock-file flock",
 }
 
 
