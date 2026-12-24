@@ -629,9 +629,12 @@ nodes:
 | `labels` | Required. Label -> number of tasks with that label the node runs at once (integer >= 0). At least one label needs a value >= 1; a label with `0` is never picked |
 | `max_parallel` | Optional integer >= 1: tasks the node runs at once across all labels. Defaults to the sum of the `labels` values |
 | `local` | Optional. `true` means the machine running `ghdag run`; tasks picked for it run as local subprocesses. At most one node per file, and not together with `ssh` / `workdir` |
+| `spill` | Optional bool. A spill node is picked only after non-spill candidates |
+| `unavailable_engines` | Optional list of registered engine names the node cannot run; not allowed on a local node |
+| `session` | Optional, only `gui`; not allowed on a local node |
 | `ssh` / `workdir` | Required unless `local: true`: the `ssh` destination and the directory on the node that tasks run in |
 
-Any error in the file raises `GhdagError` with `code="NODES_FILE_INVALID"` and a hint describing the expected file or entry shape. A step opts in with `node_label` and, optionally, `node_group` ([Workflow YAML](#workflow-yaml)); both accept `${...}` template variables, are expanded at enqueue, and are inherited by fan-out children.
+Unknown top-level or entry keys raise `GhdagError` with `code="NODES_FILE_UNKNOWN_KEY"` (the hint lists the allowed keys); any other error raises `code="NODES_FILE_INVALID"` with a hint describing the expected file or entry shape. A step opts in with `node_label` and, optionally, `node_group` ([Workflow YAML](#workflow-yaml)); both accept `${...}` template variables, are expanded at enqueue, and are inherited by fan-out children.
 
 ```yaml
 steps:
@@ -872,7 +875,7 @@ Every Python module under `src/ghdag/`.
 | `dag/_node_launch.py` | `NodeLaunch`, `NodePrep`: node-specific steps around a task launch |
 | `dag/_node_records.py` | Forwards task records from node and local runs to controller hooks (`forward_task_records`) |
 | `dag/_node_state.py` | `NodeState`: drained and unreachable nodes (`node-drain.json`, `node-unreachable.json`) and their audit events |
-| `dag/_nodes.py` | `NodeSpec`, `load_nodes`, `pick_node`, `NodesFile` (reload on change): execution node definitions from YAML |
+| `dag/_nodes.py` | `NodeSpec`, `NODES_FILE_KEYS`, `NODE_KEYS`, `load_nodes`, `pick_node`, `NodesFile` (reload on change): execution node definitions from YAML |
 | `dag/_process_host.py` | `LocalProcessHost` and `SshProcessHost`: local and SSH subprocess launch, process-group control, and pushing task inputs to a node |
 | `dag/_util.py` | Internal runner helpers |
 | `dag/audit_hooks.py` | `AuditHooks`: `DefaultHooks` plus `audit.jsonl` writes |
@@ -1267,7 +1270,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 
 | Exception | Parent(s) | Code | Exit | Defined in | Raised when |
 |---|---|---|---|---|---|
-| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository, an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_INVALID`) |
+| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository, an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_*`) |
 | `ConfigError` | `GhdagError`, `ValueError` | `CONFIG_INVALID` | 3 | `ghdag.core.exceptions` | Invalid configuration or input |
 | `CliUsageError` | `GhdagError` | `CLI_USAGE` | 2 | `ghdag.core.exceptions` | Invalid CLI argument combination |
 | `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (also `ghdag.forge`) | A GitHub API call failed; has `status_code` |
@@ -1353,6 +1356,7 @@ Some errors use a base exception type with a more specific `code`:
 | `LANGUAGE_PACK_UNKNOWN_KEY` | `GhdagError` | 1 | Language pack has only unknown-key problems; the hint lists the allowed keys |
 | `LANGUAGE_PACK_UNREADABLE` | `GhdagError` | 1 | Language pack file cannot be read or is not valid YAML |
 | `NODES_FILE_INVALID` | `GhdagError` | 1 | The nodes file cannot be read or is invalid |
+| `NODES_FILE_UNKNOWN_KEY` | `GhdagError` | 1 | The nodes file has a top-level or entry key that is not allowed; the hint lists the allowed keys |
 | `QUOTA_INVALID_INPUT` | `GhdagError` | 1 | `ghdag quota *` when a datetime or engine name argument is invalid |
 | `QUOTA_INVALID_INPUT` | `ConfigError` | 3 | `QuotaGate` methods and quota report ops given an invalid argument |
 | `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |

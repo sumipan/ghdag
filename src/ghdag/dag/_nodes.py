@@ -12,7 +12,14 @@ import yaml
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 
-__all__ = ["NodeSpec", "NodesFile", "load_nodes", "pick_node"]
+__all__ = [
+    "NODES_FILE_KEYS",
+    "NODE_KEYS",
+    "NodeSpec",
+    "NodesFile",
+    "load_nodes",
+    "pick_node",
+]
 
 _FILE_HINT = (
     "nodes file must be a readable YAML mapping with a 'nodes' list "
@@ -24,6 +31,21 @@ _ENTRY_HINT = (
     "'workdir' unless 'local: true', and optional 'max_parallel' (int >= 1), "
     "'spill'/'local' (bool), 'unavailable_engines' (known engines, not local), "
     "and 'session: gui' (not local)"
+)
+
+NODES_FILE_KEYS: frozenset[str] = frozenset({"nodes"})
+NODE_KEYS: frozenset[str] = frozenset(
+    {
+        "name",
+        "labels",
+        "ssh",
+        "workdir",
+        "max_parallel",
+        "local",
+        "spill",
+        "unavailable_engines",
+        "session",
+    }
 )
 
 
@@ -72,12 +94,32 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
             code="NODES_FILE_INVALID",
             hint=_FILE_HINT,
         )
+    unknown_top = sorted(str(k) for k in data if k not in NODES_FILE_KEYS)
+    if unknown_top:
+        raise GhdagError(
+            f"nodes file {p}: unknown key(s): {', '.join(unknown_top)}",
+            code="NODES_FILE_UNKNOWN_KEY",
+            hint="allowed top-level keys: " + ", ".join(sorted(NODES_FILE_KEYS)),
+        )
     entries = data.get("nodes")
     if not isinstance(entries, list):
         raise GhdagError(
             f"nodes file {p}: 'nodes' must be a list",
             code="NODES_FILE_INVALID",
             hint=_FILE_HINT,
+        )
+    unknown_entry_keys: list[str] = []
+    for idx, item in enumerate(entries):
+        if isinstance(item, dict):
+            unknown_entry_keys.extend(
+                f"nodes[{idx}].{key}"
+                for key in sorted(str(k) for k in item if k not in NODE_KEYS)
+            )
+    if unknown_entry_keys:
+        raise GhdagError(
+            f"nodes file {p}: unknown key(s): {', '.join(unknown_entry_keys)}",
+            code="NODES_FILE_UNKNOWN_KEY",
+            hint="allowed keys for each entry under 'nodes': " + ", ".join(sorted(NODE_KEYS)),
         )
     specs: list[NodeSpec] = []
     seen_names: set[str] = set()

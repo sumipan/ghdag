@@ -55,5 +55,12 @@ def test_language_pack_unknown_key(tmp_path):
 def test_nodes_file_errors_have_hints(tmp_path):
     (not_map := tmp_path / "list.yml").write_text("- a\n")
     (no_name := tmp_path / "noname.yml").write_text("nodes:\n  - labels: {a: 1}\n")
-    for p in (tmp_path / "missing.yml", not_map, no_name):
+    (bad_yaml := tmp_path / "bad.yml").write_text("nodes: [unclosed\n")
+    (non_list := tmp_path / "nonlist.yml").write_text("nodes: {a: 1}\n")
+    (dup := tmp_path / "dup.yml").write_text(
+        "nodes:\n  - {name: a, labels: {x: 1}, ssh: h, workdir: /w}\n"
+        "  - {name: a, labels: {x: 1}, ssh: h, workdir: /w}\n"
+    )
+    for p in (tmp_path / "missing.yml", not_map, no_name, non_list, dup):
         _raises("NODES_FILE_INVALID", load_nodes, p)
+    _raises("NODES_FILE_INVALID", load_nodes, bad_yaml, chained=True)

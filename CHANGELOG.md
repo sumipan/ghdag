@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking:** `load_nodes`, `ghdag run --nodes` and `ghdag node drain --nodes` now reject unknown top-level or entry keys in the nodes file with `GhdagError` (`NODES_FILE_UNKNOWN_KEY`); new constants `NODES_FILE_KEYS` / `NODE_KEYS` in `ghdag.dag._nodes`. Migration: remove or correct the extra keys (check spelling against the README key table).
 - **Breaking:** `TaskResult.outcome` is now a `TaskOutcome` (a `StrEnum`, exported from `ghdag.pipeline` and `ghdag.io.done`), and `interpret_done` returns `TaskOutcome | None`. `TaskResult` built with an unknown outcome string now raises `ConfigError` (`TASK_OUTCOME_INVALID`); a valid string is converted to the member. Migration: keep comparing with the same string values, or switch to `TaskOutcome` members. Use `str(result.outcome)` before YAML output or `type(...) is str` checks.
 
 
