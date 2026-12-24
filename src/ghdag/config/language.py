@@ -82,6 +82,11 @@ _SECTIONS: dict[str, tuple[str, ...]] = {
 _QUESTION_SUFFIXES = "question_suffixes"
 _QUESTION_SUFFIXES_KEYS: tuple[str, ...] = ("extra",)
 _OPTIONAL_SECTIONS: tuple[str, ...] = (_QUESTION_SUFFIXES,)
+_README_HINT = "see 'Language pack (language.yml)' in the README"
+_INVALID_HINT = (
+    "provide a YAML mapping with required sections 'state_labels' and 'ui' "
+    f"(and optional 'question_suffixes'); {_README_HINT}"
+)
 
 
 def _freeze(mapping: Mapping[str, str]) -> Mapping[str, str]:
@@ -136,9 +141,12 @@ def _validate(data: Any, source: Path) -> LanguagePack:
     if not isinstance(data, dict):
         raise GhdagError(
             f"language pack {source}: top level must be a mapping with keys "
-            f"{', '.join(_SECTIONS)}"
+            f"{', '.join(_SECTIONS)}",
+            code="LANGUAGE_PACK_INVALID",
+            hint=_INVALID_HINT,
         )
     problems: list[str] = []
+    unknown: list[str] = []
     missing_top = [k for k in _SECTIONS if k not in data]
     extra_top = sorted(
         str(k) for k in data if k not in _SECTIONS and k not in _OPTIONAL_SECTIONS
@@ -147,6 +155,7 @@ def _validate(data: Any, source: Path) -> LanguagePack:
         problems.append(f"missing top-level keys: {', '.join(missing_top)}")
     if extra_top:
         problems.append(f"unknown top-level keys: {', '.join(extra_top)}")
+        unknown.append(f"top level: {', '.join((*_SECTIONS, *_OPTIONAL_SECTIONS))}")
 
     sections: dict[str, dict[str, str]] = {}
     for name, expected in _SECTIONS.items():
@@ -167,6 +176,7 @@ def _validate(data: Any, source: Path) -> LanguagePack:
             problems.append(f"{name}: missing keys: {', '.join(missing)}")
         if extra:
             problems.append(f"{name}: unknown keys: {', '.join(extra)}")
+            unknown.append(f"{name}: {', '.join(expected)}")
         if invalid:
             problems.append(
                 f"{name}: values must be non-empty strings: {', '.join(invalid)}"
@@ -175,10 +185,22 @@ def _validate(data: Any, source: Path) -> LanguagePack:
 
     question_suffixes: tuple[str, ...] = ()
     if _QUESTION_SUFFIXES in data:
-        question_suffixes = _validate_question_suffixes(data[_QUESTION_SUFFIXES], problems)
+        question_suffixes = _validate_question_suffixes(
+            data[_QUESTION_SUFFIXES], problems, unknown
+        )
 
     if problems:
-        raise GhdagError(f"invalid language pack {source}: " + "; ".join(problems))
+        if len(unknown) == len(problems):
+            raise GhdagError(
+                f"invalid language pack {source}: " + "; ".join(problems),
+                code="LANGUAGE_PACK_UNKNOWN_KEY",
+                hint="Allowed keys: " + "; ".join(unknown),
+            )
+        raise GhdagError(
+            f"invalid language pack {source}: " + "; ".join(problems),
+            code="LANGUAGE_PACK_INVALID",
+            hint=_INVALID_HINT,
+        )
     return LanguagePack(
         state_labels=sections["state_labels"],
         ui=sections["ui"],
@@ -186,7 +208,9 @@ def _validate(data: Any, source: Path) -> LanguagePack:
     )
 
 
-def _validate_question_suffixes(section: Any, problems: list[str]) -> tuple[str, ...]:
+def _validate_question_suffixes(
+    section: Any, problems: list[str], unknown: list[str]
+) -> tuple[str, ...]:
     name = _QUESTION_SUFFIXES
     if not isinstance(section, dict):
         problems.append(f"{name} must be a mapping")
@@ -197,6 +221,7 @@ def _validate_question_suffixes(section: Any, problems: list[str]) -> tuple[str,
         problems.append(f"{name}: missing keys: {', '.join(missing)}")
     if extra:
         problems.append(f"{name}: unknown keys: {', '.join(extra)}")
+        unknown.append(f"{name}: {', '.join(_QUESTION_SUFFIXES_KEYS)}")
     if "extra" not in section:
         return ()
     values = section["extra"]
@@ -212,19 +237,34 @@ def _validate_question_suffixes(section: Any, problems: list[str]) -> tuple[str,
 def load_language_pack(path: str | Path) -> LanguagePack:
     """Load and validate a language pack YAML file.
 
-    Raises :class:`GhdagError` when the file is missing or unreadable, is not
-    valid YAML, does not match :data:`STATE_IDS` / :data:`UI_KEYS` exactly, or
-    has a malformed ``question_suffixes`` section.
+    Raises :class:`GhdagError` with ``code="LANGUAGE_PACK_UNREADABLE"`` when
+    the file is missing, unreadable, or not valid YAML;
+    ``code="LANGUAGE_PACK_UNKNOWN_KEY"`` when the only validation problems are
+    unknown keys; or ``code="LANGUAGE_PACK_INVALID"`` when the structure or
+    values do not match :data:`STATE_IDS`, :data:`UI_KEYS`, or
+    ``question_suffixes``.
     """
     source = Path(path)
+    unreadable_hint = (
+        f"ensure {source} is a readable UTF-8 YAML file "
+        "(selected via .ghdag/language.yml or the 'language' key of .ghdag/config.yml)"
+    )
     try:
         text = source.read_text(encoding="utf-8")
     except OSError as exc:
-        raise GhdagError(f"cannot read language pack {source}: {exc}") from exc
+        raise GhdagError(
+            f"cannot read language pack {source}: {exc}",
+            code="LANGUAGE_PACK_UNREADABLE",
+            hint=unreadable_hint,
+        ) from exc
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise GhdagError(f"invalid YAML in language pack {source}: {exc}") from exc
+        raise GhdagError(
+            f"invalid YAML in language pack {source}: {exc}",
+            code="LANGUAGE_PACK_UNREADABLE",
+            hint=unreadable_hint,
+        ) from exc
     return _validate(data, source)
 
 

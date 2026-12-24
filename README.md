@@ -608,7 +608,7 @@ nodes:
 | `local` | Optional. `true` means the machine running `ghdag run`; tasks picked for it run as local subprocesses. At most one node per file, and not together with `ssh` / `workdir` |
 | `ssh` / `workdir` | Required unless `local: true`: the `ssh` destination and the directory on the node that tasks run in |
 
-Any error in the file raises `GhdagError` with `code="NODES_FILE_INVALID"`. A step opts in with `node_label` and, optionally, `node_group` ([Workflow YAML](#workflow-yaml)); both accept `${...}` template variables, are expanded at enqueue, and are inherited by fan-out children.
+Any error in the file raises `GhdagError` with `code="NODES_FILE_INVALID"` and a hint describing the expected file or entry shape. A step opts in with `node_label` and, optionally, `node_group` ([Workflow YAML](#workflow-yaml)); both accept `${...}` template variables, are expanded at enqueue, and are inherited by fan-out children.
 
 ```yaml
 steps:
@@ -1208,7 +1208,7 @@ question_suffixes:          # optional
   extra: []
 ```
 
-`state_labels` and `ui` must contain exactly the keys shown, with non-empty string values. `question_suffixes.extra` lists line endings that, like `?`, mark engine output as a question. Any violation, or an unreadable file, raises `GhdagError`.
+`state_labels` and `ui` must contain exactly the keys shown, with non-empty string values. `question_suffixes.extra` lists line endings that, like `?`, mark engine output as a question. An unreadable or invalid-YAML file raises `GhdagError` with `code="LANGUAGE_PACK_UNREADABLE"`, unknown-key-only problems raise `code="LANGUAGE_PACK_UNKNOWN_KEY"`, and other validation errors raise `code="LANGUAGE_PACK_INVALID"`; each error carries a hint (listing the allowed keys for `LANGUAGE_PACK_UNKNOWN_KEY`).
 
 ### Schemas
 
@@ -1230,7 +1230,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 
 | Exception | Parent(s) | Code | Exit | Defined in | Raised when |
 |---|---|---|---|---|---|
-| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for an invalid language pack or a missing default repository |
+| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository, an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_INVALID`) |
 | `ConfigError` | `GhdagError`, `ValueError` | `CONFIG_INVALID` | 3 | `ghdag.core.exceptions` | Invalid configuration or input |
 | `CliUsageError` | `GhdagError` | `CLI_USAGE` | 2 | `ghdag.core.exceptions` | Invalid CLI argument combination |
 | `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (also `ghdag.forge`) | A GitHub API call failed; has `status_code` |
@@ -1306,6 +1306,10 @@ Some errors use a base exception type with a more specific `code`:
 | `HOOKS_IMPORT_FAILED` | `GhdagError` | 1 | `ghdag run --hooks` when a hook module cannot be imported |
 | `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` when no suitable hook class is found in a module |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
+| `LANGUAGE_PACK_INVALID` | `GhdagError` | 1 | Language pack top level is not a mapping, has missing keys, empty values or a malformed `question_suffixes` |
+| `LANGUAGE_PACK_UNKNOWN_KEY` | `GhdagError` | 1 | Language pack has only unknown-key problems; the hint lists the allowed keys |
+| `LANGUAGE_PACK_UNREADABLE` | `GhdagError` | 1 | Language pack file cannot be read or is not valid YAML |
+| `NODES_FILE_INVALID` | `GhdagError` | 1 | The nodes file cannot be read or is invalid |
 | `QUOTA_INVALID_INPUT` | `GhdagError` | 1 | `ghdag quota *` when a datetime or engine name argument is invalid |
 | `QUOTA_INVALID_INPUT` | `ConfigError` | 3 | `QuotaGate` methods and quota report ops given an invalid argument |
 | `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |

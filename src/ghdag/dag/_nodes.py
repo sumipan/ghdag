@@ -14,6 +14,18 @@ from ghdag.core.exceptions import GhdagError
 
 __all__ = ["NodeSpec", "NodesFile", "load_nodes", "pick_node"]
 
+_FILE_HINT = (
+    "nodes file must be a readable YAML mapping with a 'nodes' list "
+    "(unique node names and at most one 'local: true'); see 'Execution nodes' in the README"
+)
+_ENTRY_HINT = (
+    "each entry under 'nodes' must be a mapping with a non-empty 'name', a 'labels' "
+    "mapping of label to non-negative integer limit (at least one >= 1), 'ssh' and "
+    "'workdir' unless 'local: true', and optional 'max_parallel' (int >= 1), "
+    "'spill'/'local' (bool), 'unavailable_engines' (known engines, not local), "
+    "and 'session: gui' (not local)"
+)
+
 
 @dataclass(frozen=True)
 class NodeSpec:
@@ -36,6 +48,7 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         raise GhdagError(
             f"nodes file not found or not readable: {p}",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         )
     try:
         raw = p.read_text(encoding="utf-8")
@@ -43,6 +56,7 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         raise GhdagError(
             f"nodes file not found or not readable: {p}: {exc}",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         ) from exc
     try:
         data = yaml.safe_load(raw)
@@ -50,17 +64,20 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         raise GhdagError(
             f"invalid YAML in nodes file {p}: {exc}",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         ) from exc
     if not isinstance(data, dict):
         raise GhdagError(
             f"nodes file {p}: top-level mapping with 'nodes' key required",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         )
     entries = data.get("nodes")
     if not isinstance(entries, list):
         raise GhdagError(
             f"nodes file {p}: 'nodes' must be a list",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         )
     specs: list[NodeSpec] = []
     seen_names: set[str] = set()
@@ -68,17 +85,24 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
     for idx, item in enumerate(entries):
         prefix = f"nodes file {p}: nodes[{idx}]"
         if not isinstance(item, dict):
-            raise GhdagError(f"{prefix}: must be a mapping", code="NODES_FILE_INVALID")
+            raise GhdagError(
+                f"{prefix}: must be a mapping",
+                code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
+            )
         try:
             spec = _parse_node_entry(item, prefix)
         except GhdagError:
             raise
         except Exception as exc:
-            raise GhdagError(f"{prefix}: {exc}", code="NODES_FILE_INVALID") from exc
+            raise GhdagError(
+                f"{prefix}: {exc}", code="NODES_FILE_INVALID", hint=_ENTRY_HINT
+            ) from exc
         if spec.name in seen_names:
             raise GhdagError(
                 f"nodes file {p}: duplicate node name {spec.name!r}",
                 code="NODES_FILE_INVALID",
+                hint=_FILE_HINT,
             )
         seen_names.add(spec.name)
         if spec.local:
@@ -88,6 +112,7 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         raise GhdagError(
             f"nodes file {p}: at most one node may have 'local: true'",
             code="NODES_FILE_INVALID",
+            hint=_FILE_HINT,
         )
     return specs
 
@@ -104,6 +129,7 @@ def _parse_optional_bool(
         raise GhdagError(
             f"{prefix}: '{key}' must be a boolean",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     return raw
 
@@ -111,7 +137,11 @@ def _parse_optional_bool(
 def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
     name = item.get("name")
     if not isinstance(name, str) or not name:
-        raise GhdagError(f"{prefix}: 'name' must be a non-empty string", code="NODES_FILE_INVALID")
+        raise GhdagError(
+            f"{prefix}: 'name' must be a non-empty string",
+            code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
+        )
     local = _parse_optional_bool(item, "local", prefix)
     spill = _parse_optional_bool(item, "spill", prefix)
     labels, label_limits, default_max_parallel = _parse_labels(item.get("labels"), prefix)
@@ -120,19 +150,25 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
             raise GhdagError(
                 f"{prefix}: 'local: true' cannot be combined with 'ssh' or 'workdir'",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         ssh = ""
         workdir = ""
     else:
         ssh_raw = item.get("ssh")
         if not isinstance(ssh_raw, str) or not ssh_raw:
-            raise GhdagError(f"{prefix}: 'ssh' must be a non-empty string", code="NODES_FILE_INVALID")
+            raise GhdagError(
+                f"{prefix}: 'ssh' must be a non-empty string",
+                code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
+            )
         ssh = ssh_raw
         workdir_raw = item.get("workdir")
         if not isinstance(workdir_raw, str) or not workdir_raw:
             raise GhdagError(
                 f"{prefix}: 'workdir' must be a non-empty string",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         workdir = workdir_raw
     if "max_parallel" in item:
@@ -143,11 +179,13 @@ def _parse_node_entry(item: dict[object, object], prefix: str) -> NodeSpec:
         raise GhdagError(
             f"{prefix}: 'max_parallel' must be a positive integer",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     if max_parallel < 1:
         raise GhdagError(
             f"{prefix}: 'max_parallel' must be at least 1 (got {max_parallel})",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     unavailable_engines = _parse_unavailable_engines(item, prefix, local=local)
     session = _parse_session(item, prefix, local=local)
@@ -180,16 +218,19 @@ def _parse_session(
         raise GhdagError(
             f"{prefix}: 'session' must be a string",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     if raw != "gui":
         raise GhdagError(
             f"{prefix}: 'session' must be 'gui' if set",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     if local:
         raise GhdagError(
             f"{prefix}: 'session' cannot be set on a local node",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     return "gui"
 
@@ -209,11 +250,13 @@ def _parse_unavailable_engines(
         raise GhdagError(
             f"{prefix}: 'unavailable_engines' must be a list of engine names",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     if local and raw:
         raise GhdagError(
             f"{prefix}: 'unavailable_engines' cannot be set on a local node",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     names: list[str] = []
     for entry in raw:
@@ -221,11 +264,13 @@ def _parse_unavailable_engines(
             raise GhdagError(
                 f"{prefix}: 'unavailable_engines' entries must be non-empty strings",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         if entry not in ENGINE_SPECS:
             raise GhdagError(
                 f"{prefix}: unknown engine {entry!r} in unavailable_engines",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         names.append(entry)
     return tuple(names)
@@ -240,6 +285,7 @@ def _parse_labels(
             f"{prefix}: 'labels' must map each label to a task limit: "
             "write 'labels: {a: 1}', not 'labels: [a]'",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     limits: list[tuple[str, int]] = []
     active: list[str] = []
@@ -249,16 +295,19 @@ def _parse_labels(
             raise GhdagError(
                 f"{prefix}: 'labels' keys must be non-empty strings",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         if isinstance(value, bool) or not isinstance(value, int):
             raise GhdagError(
                 f"{prefix}: 'labels' value for {key!r} must be a non-negative integer",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         if value < 0:
             raise GhdagError(
                 f"{prefix}: 'labels' value for {key!r} must be non-negative",
                 code="NODES_FILE_INVALID",
+                hint=_ENTRY_HINT,
             )
         limits.append((key, value))
         total += value
@@ -268,6 +317,7 @@ def _parse_labels(
         raise GhdagError(
             f"{prefix}: 'labels' mapping must have at least one label with limit >= 1",
             code="NODES_FILE_INVALID",
+            hint=_ENTRY_HINT,
         )
     return tuple(active), tuple(limits), total
 
