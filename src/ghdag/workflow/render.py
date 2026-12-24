@@ -12,6 +12,7 @@ Exit codes:
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import shlex
 import string
@@ -19,6 +20,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def parse_context(args: list[str]) -> dict[str, str]:
@@ -83,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         try:
             os.unlink(path)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("failed to remove temporary script %s: %s", path, exc)
 
 
 if __name__ == "__main__":

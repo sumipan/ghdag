@@ -192,8 +192,8 @@ class _Handler(BaseHTTPRequestHandler):
     def finish(self):
         try:
             super().finish()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            logger.debug("finish: client disconnected: %s", exc)
 
     def _parse_max_visible(self) -> int:
         qs = parse_qs(urlparse(self.path).query)
@@ -204,7 +204,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if v > 0:
                     return v
             except ValueError:
-                pass
+                pass  # invalid query value: fall back to the default below
         return self.max_visible
 
     def _parse_states(self) -> set[str] | None:
@@ -225,7 +225,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 return float(vals[0])
             except ValueError:
-                pass
+                pass  # invalid query value: fall back to the default below
         return default
 
     def _parse_query_int(self, name: str, default: int | None = None) -> int | None:
@@ -235,7 +235,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 return int(vals[0])
             except ValueError:
-                pass
+                pass  # invalid query value: fall back to the default below
         return default
 
     def do_GET(self):
@@ -305,8 +305,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(resp)))
             self.end_headers()
             self.wfile.write(resp)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            logger.debug("response write: client disconnected: %s", exc)
 
     def _read_body(self) -> bytes | None:
         try:
@@ -446,8 +446,8 @@ class _Handler(BaseHTTPRequestHandler):
                     self.wfile.flush()
                     prev_json = cur_json
                 time.sleep(self.poll_interval)
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as exc:
+            logger.debug("stream: client disconnected: %s", exc)
 
 
 def run_server(

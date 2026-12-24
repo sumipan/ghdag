@@ -434,8 +434,8 @@ def remove_by_predicate(
                     if predicate(data):
                         removed += 1
                         continue
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.warning("%s: keeping unparsable line in %s: %s", "remove_by_predicate", path, exc)
                 new_lines.append(line)
             if removed > 0:
                 f.seek(0)
@@ -470,8 +470,8 @@ def remove_by_uuids(exec_jsonl_path: Path, uuids: set[str]) -> int:
                     if data.get("uuid") in uuids:
                         removed += 1
                         continue
-                except json.JSONDecodeError:
-                    pass
+                except json.JSONDecodeError as exc:
+                    logger.warning("%s: keeping unparsable line in %s: %s", "remove_by_uuids", path, exc)
                 new_lines.append(line)
             if removed > 0:
                 f.seek(0)

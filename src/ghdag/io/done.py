@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Optional
@@ -30,6 +31,8 @@ from ghdag.core.vocabulary import (
     DONE_TIMEOUT,
     DONE_UNKNOWN_FAILURE,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "dep_succeeded",
@@ -111,12 +114,13 @@ def load_succeeded_from_dir(exec_done_dir: str | Path) -> set[str]:
         return set()
     succeeded = set()
     for uuid in os.listdir(d):
+        marker = os.path.join(d, uuid)
         try:
-            content = open(os.path.join(d, uuid)).read().strip()
+            content = open(marker).read().strip()
             if interpret_done(content) == "success":
                 succeeded.add(uuid)
-        except OSError:
-            pass
+        except OSError as exc:
+            logger.warning("load_succeeded_from_dir: cannot read done marker %s: %s", marker, exc)
     return succeeded
 
 
@@ -151,7 +155,7 @@ def interpret_done(raw: Optional[str]) -> Optional[str]:
         try:
             obj = json.loads(c)
         except json.JSONDecodeError:
-            pass
+            pass  # not JSON: fall through to the plain-marker checks, which return "other"
         else:
             if isinstance(obj, dict) and obj.get("status") == "ok":
                 exit_code = obj.get("exit_code", obj.get("exitCode"))
