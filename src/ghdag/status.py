@@ -15,7 +15,7 @@ from ghdag.core.vocabulary import (
     DONE_SKIPPED_BY_UPSTREAM,
     DONE_SKIPPED_MISSING_INPUT,
 )
-from ghdag.io import audit_query, exec_jsonl
+from ghdag.io import audit_query, exec_jsonl, parse_idempotency_key, read_jsonl
 from ghdag.io.done import (
     dep_succeeded,
     done_failure_class,
@@ -32,6 +32,7 @@ __all__ = [
     "StepStatus",
     "compute_step_status",
     "issue_status",
+    "issue_statuses",
     "read_exclusive_gate",
     "read_step_records",
     "to_recover_status",
@@ -291,6 +292,44 @@ def _propagate_dep_failed(records: list[_StepRecord]) -> None:
                     break
 
 
+def _step_records_from_rows(
+    rows: list[dict],
+    *,
+    done_dir: str | Path,
+    running_uuids: set[str] | None,
+) -> list[_StepRecord]:
+    """Build status-annotated step records from current-generation rows."""
+    running = running_uuids or set()
+    done_path = Path(done_dir)
+    step_records: list[_StepRecord] = []
+    for rec in rows:
+        uuid = str(rec["uuid"])
+        annotations = rec.get("annotations") or {}
+        step_name = str(annotations.get("step_name") or uuid)
+        depends = [str(d) for d in rec.get("depends", [])]
+        result_path = rec.get("result_path") or None
+        if result_path is not None:
+            result_path = str(result_path)
+        status = compute_step_status(
+            uuid,
+            done_path,
+            depends=depends,
+            running_uuids=running,
+        )
+        step_records.append(
+            _StepRecord(
+                uuid=uuid,
+                step_name=step_name,
+                depends=depends,
+                command=str(rec.get("command", "")),
+                result_path=result_path,
+                status=status,
+            )
+        )
+    _propagate_dep_failed(step_records)
+    return step_records
+
+
 def read_step_records(
     *,
     state_dir: str | Path,
@@ -321,34 +360,9 @@ def read_step_records(
     records = exec_jsonl.find_records_by_idempotency_key(
         Path(exec_jsonl_path), idempotency_key,
     )
-    running = running_uuids or set()
-    done_path = Path(done_dir)
-    step_records: list[_StepRecord] = []
-    for rec in records:
-        uuid = str(rec["uuid"])
-        annotations = rec.get("annotations") or {}
-        step_name = str(annotations.get("step_name") or uuid)
-        depends = [str(d) for d in rec.get("depends", [])]
-        result_path = rec.get("result_path") or None
-        if result_path is not None:
-            result_path = str(result_path)
-        status = compute_step_status(
-            uuid,
-            done_path,
-            depends=depends,
-            running_uuids=running,
-        )
-        step_records.append(
-            _StepRecord(
-                uuid=uuid,
-                step_name=step_name,
-                depends=depends,
-                command=str(rec.get("command", "")),
-                result_path=result_path,
-                status=status,
-            )
-        )
-    _propagate_dep_failed(step_records)
+    step_records = _step_records_from_rows(
+        records, done_dir=done_dir, running_uuids=running_uuids,
+    )
     return generation, idempotency_key, step_records
 
 
@@ -414,40 +428,16 @@ def _timing_from_audit(
     return started_at, elapsed_f
 
 
-def issue_status(
-    issue_number: int,
+def _issue_status_from_records(
+    generation: int,
+    records: list[_StepRecord],
     *,
-    handler: str | None = None,
-    workflow: str | None = None,
-    exec_jsonl_path: str | Path,
-    state_dir: str | Path,
     done_dir: str | Path,
-    running_uuids: set[str] | None = None,
-    audit_path: str | Path | None = None,
-    running_dir: str | Path | None = None,
+    running_uuids: set[str] | None,
+    audit_path: str | Path | None,
+    running_dir: str | Path | None,
 ) -> IssueStatus:
-    """Return the current Issue × handler DAG status.
-
-    ``handler`` and ``workflow`` are required to resolve the idempotency key /
-    generation (same convention as ``plan_recover``).
-    """
-    if not handler or not workflow:
-        raise ConfigError(
-            "handler and workflow are required for issue_status()",
-            code="STATUS_INPUT_INVALID",
-            hint="pass both handler= and workflow= to issue_status()",
-        )
-
-    generation, _key, records = read_step_records(
-        state_dir=state_dir,
-        exec_jsonl_path=exec_jsonl_path,
-        workflow_name=workflow,
-        handler_name=handler,
-        issue_number=issue_number,
-        done_dir=done_dir,
-        running_uuids=running_uuids,
-    )
-
+    """Turn step records into an IssueStatus (shared by issue_status and issue_statuses)."""
     done_path = Path(done_dir)
     running = running_uuids or set()
     run_dir = Path(running_dir) if running_dir is not None else None
@@ -520,6 +510,105 @@ def issue_status(
         running=any_running,
         orphan_uuids=orphan_uuids,
     )
+
+
+def issue_status(
+    issue_number: int,
+    *,
+    handler: str | None = None,
+    workflow: str | None = None,
+    exec_jsonl_path: str | Path,
+    state_dir: str | Path,
+    done_dir: str | Path,
+    running_uuids: set[str] | None = None,
+    audit_path: str | Path | None = None,
+    running_dir: str | Path | None = None,
+) -> IssueStatus:
+    """Return the current Issue × handler DAG status.
+
+    ``handler`` and ``workflow`` are required to resolve the idempotency key /
+    generation (same convention as ``plan_recover``).
+    """
+    if not handler or not workflow:
+        raise ConfigError(
+            "handler and workflow are required for issue_status()",
+            code="STATUS_INPUT_INVALID",
+            hint="pass both handler= and workflow= to issue_status()",
+        )
+
+    generation, _key, records = read_step_records(
+        state_dir=state_dir,
+        exec_jsonl_path=exec_jsonl_path,
+        workflow_name=workflow,
+        handler_name=handler,
+        issue_number=issue_number,
+        done_dir=done_dir,
+        running_uuids=running_uuids,
+    )
+
+    return _issue_status_from_records(
+        generation,
+        records,
+        done_dir=done_dir,
+        running_uuids=running_uuids,
+        audit_path=audit_path,
+        running_dir=running_dir,
+    )
+
+
+def issue_statuses(
+    *,
+    workflow: str,
+    exec_jsonl_path: str | Path,
+    state_dir: str | Path,
+    done_dir: str | Path,
+    running_uuids: set[str] | None = None,
+    audit_path: str | Path | None = None,
+    running_dir: str | Path | None = None,
+) -> dict[tuple[str, int], IssueStatus]:
+    """Return the current status of every Issue x handler in ``workflow``.
+
+    The key is ``(handler, issue_number)``, sorted; each value equals
+    ``issue_status`` for that pair. ``exec_jsonl_path`` is read once.
+    """
+    rows, _skipped = read_jsonl(exec_jsonl_path)
+    pairs: set[tuple[str, int]] = set()
+    for row in rows:
+        parsed = parse_idempotency_key(row.get("idempotency_key"))
+        if parsed is None or parsed[0] != workflow:
+            continue
+        pairs.add((parsed[1], parsed[2]))
+
+    result: dict[tuple[str, int], IssueStatus] = {}
+    for handler, issue_number in sorted(pairs):
+        generation = exec_jsonl.get_generation(
+            state_dir, workflow, handler, issue_number,
+        )
+        key = exec_jsonl.build_idempotency_key(
+            workflow, handler, issue_number, generation,
+        )
+        by_uuid: dict[str, dict] = {}
+        for row in rows:
+            if row.get("idempotency_key") != key:
+                continue
+            uuid = row.get("uuid")
+            if not uuid:
+                continue
+            by_uuid[str(uuid)] = row
+        records = _step_records_from_rows(
+            list(by_uuid.values()),
+            done_dir=done_dir,
+            running_uuids=running_uuids,
+        )
+        result[(handler, issue_number)] = _issue_status_from_records(
+            generation,
+            records,
+            done_dir=done_dir,
+            running_uuids=running_uuids,
+            audit_path=audit_path,
+            running_dir=running_dir,
+        )
+    return result
 
 
 def running_tasks(running_dir: str | Path) -> list[RunningTask]:

@@ -322,7 +322,7 @@ The top-level package exports `GhdagError` (the base class of every ghdag domain
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `TaskOutcome`, `read_result`, `wait_result`, `build_permission_flags`, `render_exec_command`, `QUEUE_FILE_RE` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
-| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
+| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
 | `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `collect_workflows`, `load_workflow_file`, `trigger`, `TriggerResult` |
@@ -361,6 +361,7 @@ Execution and inspection:
 | `ghdag.dag.request_cancel` | `(queue_dir, uuid, *, require_running=False) -> Path`; writes the empty `cancel/<uuid>` marker without checking state. With `require_running=True` it raises `GhdagError` (`TASK_NOT_RUNNING`) unless the task is running or the waiting exclusive gate, like `ghdag dag cancel` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |
+| `ghdag.status.issue_statuses` | `(*, workflow, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> dict[tuple[str, int], IssueStatus]`; the key is `(handler, issue_number)`, and each value equals `issue_status` for that pair |
 | `ghdag.status.running_tasks` | `(running_dir) -> list[RunningTask]` |
 | `ghdag.status.read_exclusive_gate` | `(queue_dir) -> tuple[str, str] \| None`; the `(uuid, state)` of the exclusive gate, `None` when `exclusive.json` is absent or invalid |
 | `ghdag.status.compute_step_status` | `(uuid, done_dir, *, depends=None, running_uuids=None, deferred_uuids=None) -> str` |
@@ -808,7 +809,7 @@ Every Python module under `src/ghdag/`.
 | `maintenance.py` | Validation and repair of `exec.jsonl` and done markers |
 | `operations.py` | `Operation`, `OPERATIONS`, `mcp_operations`: CLI command and MCP tool table |
 | `quota.py` | `QuotaGate`: engine pauses, drain mode, per-engine limits, launch admission |
-| `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
+| `status.py` | `issue_status`, `issue_statuses`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
 | `cleanup/__init__.py` | `CleanupResult` (`actions`, `detections` stdout/stderr line lists), `file_timestamp` |
 | `cleanup/archiver.py` | `QueueArchiver`: moves order / result / stderr files to `<archive>/YYYY-MM/` |
 | `cleanup/link_rewriter.py` | `LinkRewriter`: rewrites wiki links in queue files to archived paths |
