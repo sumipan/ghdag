@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The runtime PyYAML floor is now `pyyaml>=6.0.3`, the first release with a Linux wheel for Python 3.14. CI gains a `min-deps` job that installs that exact floor and runs the tests.
 ### Added
 
+- Package-level exports (same objects; deep paths still work): `ghdag.EnginePausedError`; `ghdag.dag.DONE_FANOUT_CHILD_FAILED`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX` and `ENV_TASK_UUID` (the `GHDAG_TASK_UUID` environment variable name); `ghdag.pipeline.QUEUE_FILE_RE`; `ghdag.metrics.ghdag_task_records`.
+- `load_engine_models(root=...)` looks up `<root>/.ghdag/` instead of the working directory; passing both `config_path` and `root` raises `TypeError`.
 - `ghdag.workflow.trigger` and `TriggerResult`: a public API that dispatches one workflow handler once, with the same behaviour as `ghdag trigger`. It prints nothing and raises on errors. `.ghdag/` settings and `context_hook` resolve from the working directory at call time. `ghdag trigger` now calls it; its output and flags are unchanged.
 
 ### Removed

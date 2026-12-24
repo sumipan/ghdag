@@ -24,6 +24,7 @@ QUOTA_REPORTS_BEGIN_MARKER = b"ghdag-quota-reports: begin\n"
 QUOTA_REPORTS_END_MARKER = b"ghdag-quota-reports: end\n"
 TASK_RECORDS_BEGIN_MARKER = b"ghdag-task-records: begin\n"
 TASK_RECORDS_END_MARKER = b"ghdag-task-records: end\n"
+ENV_TASK_UUID = "GHDAG_TASK_UUID"
 
 _SSH_ARGV: list[str] = [
     "ssh",
@@ -554,7 +555,7 @@ class SshProcessHost:
         capture_stdout: bool,
     ) -> subprocess.Popen[bytes]:
         body, stdin_path = split_stdin_redirect(command)
-        uuid = env["GHDAG_TASK_UUID"]
+        uuid = env[ENV_TASK_UUID]
         previous_attempt = env.get("GHDAG_PREVIOUS_ATTEMPT")
         redo_env = {k: v for k, v in env.items() if k.startswith(_REDO_ENV_PREFIX)}
         argv = build_ssh_argv(self._node, uuid, body, previous_attempt, redo_env)

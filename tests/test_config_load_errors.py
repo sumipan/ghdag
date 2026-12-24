@@ -94,3 +94,16 @@ def test_vcs_valid_config_returns_git_sink(tmp_path, monkeypatch):
 def test_vcs_no_config_returns_null_sink(tmp_path, monkeypatch):
     _vcs(tmp_path, monkeypatch, None)
     assert isinstance(get_sink("a"), NullSink)
+
+def test_load_engine_models_root_reads_root_ghdag(tmp_path, monkeypatch):
+    (tmp_path / "proj" / ".ghdag").mkdir(parents=True)
+    (tmp_path / "proj" / ".ghdag" / "models.yml").write_text("engines:\n  claude: [opus]\n")
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    assert load_engine_models(root=tmp_path / "proj") == {"claude": ["opus"]}
+def test_load_engine_models_root_without_models_is_unrestricted(tmp_path):
+    from ghdag.core.engine_spec import ENGINE_SPECS
+    assert load_engine_models(root=tmp_path) == {name: [] for name in ENGINE_SPECS}
+def test_load_engine_models_root_and_config_path_raise(tmp_path):
+    with pytest.raises(TypeError):
+        load_engine_models(tmp_path / "m.yml", root=tmp_path)

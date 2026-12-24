@@ -304,23 +304,23 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 
 Supported import paths are `ghdag` and one-segment `ghdag.<package>`. Deeper paths (`ghdag.<package>.<module>`) are implementation detail and may change without notice; the tables below name a few of them because some types have no package-level export yet. Names starting with `_` are private.
 
-The top-level package exports one name, `GhdagError` (the base class of every ghdag domain error), plus `ghdag.__version__` (`"unknown"` when the distribution is not installed).
+The top-level package exports `GhdagError` (the base class of every ghdag domain error) and `EnginePausedError`, plus `ghdag.__version__` (`"unknown"` when the distribution is not installed).
 
 ### Package `__all__`
 
 | Package | Public symbols |
 |---|---|
-| `ghdag` | `GhdagError` |
+| `ghdag` | `GhdagError`, `EnginePausedError` |
 | `ghdag.cli` | `main` |
 | `ghdag.config` | `LanguagePack`, `STATE_IDS`, `UI_KEYS`, `get_language_pack`, `ghdag_task_records`, `load_language_pack`, `load_project_config`, `resolve_runtime_paths`, `resolve_settings` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `pick_node` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `DONE_FANOUT_CHILD_FAILED`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX`, `ENV_TASK_UUID`, `pick_node` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
 | `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `redact`, `append_exec_records`, `check_idempotency`, `DuplicateTaskError`, `extract_uuid`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `QUEUE_FILE_RE`, `read_done_content`, `write_rate_limit_audit` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model`, `looks_like_question`, `reconstruct_assistant_turns` |
 | `ghdag.mcp` | `McpServer` |
-| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage` |
-| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `TaskOutcome`, `read_result`, `wait_result`, `build_permission_flags`, `render_exec_command` |
+| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records` |
+| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `TaskOutcome`, `read_result`, `wait_result`, `build_permission_flags`, `render_exec_command`, `QUEUE_FILE_RE` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |
@@ -813,7 +813,7 @@ Every Python module under `src/ghdag/`.
 
 | Module | Role |
 |---|---|
-| `__init__.py` | `GhdagError` and `__version__` |
+| `__init__.py` | `GhdagError`, `EnginePausedError` and `__version__` |
 | `__main__.py` | `python -m ghdag` entry point |
 | `github_cli.py` | `gh`-style CLI over `get_forge()` |
 | `github_client.py` | `GitHubClient`: REST / GraphQL client with ETag cache, pagination and rate-limit handling |
@@ -1064,7 +1064,7 @@ The runner adds these variables:
 
 | Variable | Set for | Value |
 |---|---|---|
-| `GHDAG_TASK_UUID` | Every task | The task UUID |
+| `GHDAG_TASK_UUID` | Every task | The task UUID (the name is available as `ghdag.dag.ENV_TASK_UUID`) |
 | `GHDAG_RESULT_PATH` | Every task | The task's `result_path`, or `""` |
 | `GHDAG_PREVIOUS_ATTEMPT` | Tasks relaunched after an interrupted run | `interrupted` |
 | `GHDAG_WORKFLOW_DIR` | Workflow-handler tasks | Absolute path of the workflow's resolved `template_dir`; also available as `${workflow_dir}` in order templates |
@@ -1171,7 +1171,7 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 
 ### Models file (`models.yml`)
 
-Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`); if neither applies, models are unrestricted.
+Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`); if neither applies, models are unrestricted. `load_engine_models(root=...)` looks up `<root>/.ghdag/` the same way as the working-directory search; passing both a path and `root` raises `TypeError`.
 
 ```yaml
 engines:

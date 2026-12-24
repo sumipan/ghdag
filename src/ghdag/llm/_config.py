@@ -24,10 +24,14 @@ class ConfigLoadError(GhdagError, ValueError):
 
 def load_engine_models(
     config_path: str | Path | None = None,
+    *,
+    root: str | Path | None = None,
 ) -> dict[str, list[str]]:
     """Return ENGINE_MODELS.
 
     Args:
+        root: Project root to search instead of the working directory
+            (``<root>/.ghdag/``). Cannot be combined with config_path.
         config_path: YAML file path. If None, resolved in this order:
             1. models in .ghdag/ (resolve_settings): .ghdag/models.yml or the
                models key of .ghdag/config.yml
@@ -39,6 +43,7 @@ def load_engine_models(
         an empty list means the engine's models are not restricted.
 
     Raises:
+        TypeError: both config_path and root were given
         ConfigLoadError: config_path specified but does not exist, the file
             cannot be read, is not valid YAML, or has an invalid structure
             (missing engines key, unknown top-level key, wrong types, etc.); or the models key of
@@ -47,6 +52,8 @@ def load_engine_models(
             like the old working-directory one exists in cwd and no models
             file is configured under .ghdag/
     """
+    if config_path is not None and root is not None:
+        raise TypeError("load_engine_models: pass config_path or root, not both")
     if config_path is not None:
         path = Path(config_path)
         if not path.exists():
@@ -56,7 +63,8 @@ def load_engine_models(
             )
         return _load_and_validate(path)
 
-    models_path = resolve_settings().llm_models
+    base = Path.cwd() if root is None else Path(root)
+    models_path = resolve_settings(None if root is None else Path(root)).llm_models
     if models_path:
         models_file = Path(models_path)
         if not models_file.exists():
@@ -69,7 +77,7 @@ def load_engine_models(
             )
         return _load_and_validate(models_file)
 
-    moved = Path.cwd() / _MOVED_MODELS_FILE
+    moved = base / _MOVED_MODELS_FILE
     if moved.exists():
         raise ConfigError(
             f"{moved}: move it to .ghdag/models.yml",

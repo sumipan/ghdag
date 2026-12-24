@@ -7,8 +7,9 @@ try:
 except PackageNotFoundError:
     __version__ = "unknown"
 
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import EnginePausedError, GhdagError
 
 __all__ = [
     "GhdagError",
+    "EnginePausedError",
 ]

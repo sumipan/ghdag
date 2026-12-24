@@ -5,8 +5,11 @@ from ghdag.core.reply_block import (
     split_reply_block,
 )
 from ghdag.core.vocabulary import (
+    DONE_FANOUT_CHILD_FAILED,
     DONE_ORPHANED_ON_RESTART,
     DONE_REJECTED_FINAL,
+    DONE_RESUME_FAILED,
+    DONE_RESUME_UNAVAILABLE_PREFIX,
     DONE_SUCCESS,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -19,6 +22,7 @@ from ._node_state import (
     audit_node_drain_resumed,
     audit_node_drain_started,
 )
+from ._process_host import ENV_TASK_UUID
 from ._nodes import load_nodes, pick_node
 from ._util import (
     WaitQuotaSignal,
@@ -42,6 +46,10 @@ __all__ = [
     "ENV_ATTEMPT",
     "ENV_PREVIOUS_RESULT",
     "ENV_REASON_PATH",
+    "ENV_TASK_UUID",
+    "DONE_FANOUT_CHILD_FAILED",
+    "DONE_RESUME_FAILED",
+    "DONE_RESUME_UNAVAILABLE_PREFIX",
     "DONE_ORPHANED_ON_RESTART",
     "DONE_REJECTED_FINAL",
     "DONE_SUCCESS",

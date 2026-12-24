@@ -55,6 +55,7 @@ from ._node_records import (
 from ._node_state import NodeState
 from ._nodes import NodesFile, NodeSpec
 from ._process_host import (
+    ENV_TASK_UUID,
     LocalProcessHost,
     SshProcessHost,
     _stderr_tail,
@@ -204,7 +205,7 @@ def _build_task_env(
     redo_env: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, str], int]:
     env = strip_redo_env(os.environ.copy())
-    env["GHDAG_TASK_UUID"] = uuid
+    env[ENV_TASK_UUID] = uuid
     env["GHDAG_RESULT_PATH"] = task.result_path or ""
     if previous_attempt is not None:
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt
@@ -214,7 +215,7 @@ def _build_task_env(
         env["GHDAG_WORKFLOW_DIR"] = workflow_dir
     else:
         env.pop("GHDAG_WORKFLOW_DIR", None)
-    env["GHDAG_TASK_UUID"] = uuid
+    env[ENV_TASK_UUID] = uuid
     env["GHDAG_RESULT_PATH"] = task.result_path or ""
     if previous_attempt is not None:
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt

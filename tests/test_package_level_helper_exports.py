@@ -38,6 +38,13 @@ EXPORTS = [
     ("ghdag.workflow", "TriggerResult", "ghdag.workflow.oneshot", "TriggerResult"),
     ("ghdag.llm", "looks_like_question", "ghdag.llm.adapters.failure_classification", "looks_like_question"),
     ("ghdag.llm", "reconstruct_assistant_turns", "ghdag.llm.adapters.cursor_stream", "reconstruct_assistant_turns"),
+    ("ghdag", "EnginePausedError", "ghdag.core.exceptions", "EnginePausedError"),
+    ("ghdag.dag", "DONE_RESUME_FAILED", "ghdag.core.vocabulary", "DONE_RESUME_FAILED"),
+    ("ghdag.dag", "DONE_RESUME_UNAVAILABLE_PREFIX", "ghdag.core.vocabulary", "DONE_RESUME_UNAVAILABLE_PREFIX"),
+    ("ghdag.dag", "DONE_FANOUT_CHILD_FAILED", "ghdag.core.vocabulary", "DONE_FANOUT_CHILD_FAILED"),
+    ("ghdag.dag", "ENV_TASK_UUID", "ghdag.dag._process_host", "ENV_TASK_UUID"),
+    ("ghdag.pipeline", "QUEUE_FILE_RE", "ghdag.core.vocabulary", "QUEUE_FILE_RE"),
+    ("ghdag.metrics", "ghdag_task_records", "ghdag.config.env", "ghdag_task_records"),
 ]
 
 
@@ -57,3 +64,18 @@ def test_bare_append_is_not_in_io_all() -> None:
     io = importlib.import_module("ghdag.io")
     assert "append_exec_records" in io.__all__
     assert "append" not in io.__all__
+
+
+def test_env_task_uuid_value() -> None:
+    dag = importlib.import_module("ghdag.dag")
+    assert dag.ENV_TASK_UUID == "GHDAG_TASK_UUID"
+
+
+@pytest.mark.parametrize(
+    "module", ["ghdag.dag._process_host", "ghdag.dag.task_launcher"]
+)
+def test_no_literal_task_uuid_env_subscript(module: str) -> None:
+    import inspect
+
+    source = inspect.getsource(importlib.import_module(module))
+    assert 'env["GHDAG_TASK_UUID"]' not in source
