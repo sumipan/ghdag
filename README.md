@@ -371,7 +371,7 @@ Execution and inspection:
 | `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, then appends one JSON line |
 | `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological order across rotated files |
 | `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
-| `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` needs `list_tools()` and `call_tool(name, arguments)`; `instructions` is returned by `initialize` when set |
+| `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` needs `list_tools()` and `call_tool(name, arguments)`; `instructions` is returned by `initialize` when set; `call_tool` may return any JSON value, which is always sent as JSON text in `content[0].text`, and `structuredContent` is included only when the value is a dict |
 | `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
 | `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
 

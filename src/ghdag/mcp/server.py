@@ -26,7 +26,12 @@ class ToolRegistryLike(Protocol):
     def list_tools(self) -> list[dict[str, Any]]:
         ...
 
-    def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
+    def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
+        """Run a tool and return any JSON-serialisable value.
+
+        Only a ``dict`` is also sent as ``structuredContent``; every value is
+        sent as JSON text in ``content[0].text``.
+        """
         ...
 
 
@@ -152,7 +157,7 @@ class McpServer:
             return self._error(msg_id, -32602, "Invalid params: arguments must be an object")
 
         try:
-            structured = self._tools.call_tool(name, arguments)
+            value = self._tools.call_tool(name, arguments)
         except GhdagError as exc:
             return self._tool_error_result(
                 msg_id, exc.code, exc.message, exc.hint, exc.to_dict()
@@ -166,15 +171,12 @@ class McpServer:
             logger.exception("Tool %s failed", name)
             return self._tool_failed(msg_id, exc)
 
-        payload = json.dumps(structured, ensure_ascii=False)
-        return self._result(
-            msg_id,
-            {
-                "content": [{"type": "text", "text": payload}],
-                "structuredContent": structured,
-                "isError": False,
-            },
-        )
+        payload = json.dumps(value, ensure_ascii=False)
+        result: dict[str, Any] = {"content": [{"type": "text", "text": payload}]}
+        if isinstance(value, dict):
+            result["structuredContent"] = value
+        result["isError"] = False
+        return self._result(msg_id, result)
 
     def _tool_failed(self, msg_id: Any, exc: Exception) -> dict[str, Any]:
         message = f"{type(exc).__name__}: {exc}"

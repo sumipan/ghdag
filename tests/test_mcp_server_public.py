@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any
+
+import pytest
 
 import ghdag.mcp
 from ghdag.config.env import resolve_runtime_paths
@@ -23,6 +26,17 @@ class _Registry:
 
     def call_tool(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
         raise self._exc
+
+
+class _ValueRegistry:
+    def __init__(self, value: Any) -> None:
+        self._value = value
+
+    def list_tools(self) -> list[dict[str, Any]]:
+        return []
+
+    def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Any:
+        return self._value
 
 
 def _call(server: McpServer, name: str, arguments: dict[str, Any] | None = None) -> dict:
@@ -91,6 +105,22 @@ def test_ghdag_error_shape_unchanged() -> None:
     assert result["content"][0]["text"] == "error[X]: bad\nhint: h"
     assert result["structuredContent"] == exc.to_dict()
     assert result["isError"] is True
+
+
+@pytest.mark.parametrize("value", [[{"a": 1}, 2], []])
+def test_list_result_has_no_structured_content(value: Any) -> None:
+    result = _call(McpServer(_ValueRegistry(value)), "t")["result"]
+    assert "structuredContent" not in result
+    assert result["isError"] is False
+    assert json.loads(result["content"][0]["text"]) == value
+
+
+def test_dict_result_keeps_structured_content() -> None:
+    value = {"a": 1, "b": "é"}
+    result = _call(McpServer(_ValueRegistry(value)), "t")["result"]
+    assert result["structuredContent"] == value
+    assert result["isError"] is False
+    assert result["content"][0]["text"] == json.dumps(value, ensure_ascii=False)
 
 
 def test_unknown_tool_is_jsonrpc_error(tmp_path) -> None:
