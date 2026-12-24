@@ -7,7 +7,7 @@ from ghdag.core.models.workflow import (
     WorkflowConfig,
 )
 from ghdag.workflow.dispatcher import WorkflowDispatcher
-from ghdag.workflow.loader import load_workflows
+from ghdag.workflow.loader import collect_workflows, load_workflow_file, load_workflows
 from ghdag.workflow.state_machine import transition
 
 __all__ = [
@@ -15,6 +15,8 @@ __all__ = [
     "StepConfig",
     "TriggerConfig",
     "WorkflowConfig",
+    "collect_workflows",
+    "load_workflow_file",
     "load_workflows",
     "WorkflowDispatcher",
     "transition",

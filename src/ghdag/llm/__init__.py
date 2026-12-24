@@ -15,7 +15,11 @@ from ghdag.core.capabilities import (
 from ghdag.core.container import container_prefix
 from ghdag.core.ports.output import EngineError, EngineErrorKind, EngineOutputAdapter
 from ghdag.llm._config import load_engine_models
-from ghdag.llm.adapters.failure_classification import classify_common_failure
+from ghdag.llm.adapters.failure_classification import (
+    classify_common_failure,
+    looks_like_question,
+)
+from ghdag.llm.adapters.cursor_stream import reconstruct_assistant_turns
 from ghdag.llm.engines import (
     ENGINE_DEFAULTS,
     EngineCapabilityError,
@@ -46,6 +50,7 @@ __all__ = [
     "CallObservation",
     "classify_common_failure",
     "container_prefix",
+    "reconstruct_assistant_turns",
     "register_engine",
     "supports_capability",
     "Permission",
@@ -55,6 +60,7 @@ __all__ = [
     "DANGEROUS_FULL_ACCESS",
     "call",
     "list_engines",
+    "looks_like_question",
     "load_engine_models",
     "validate_engine_model",
 ]

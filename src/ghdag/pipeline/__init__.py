@@ -1,6 +1,10 @@
 """ghdag.pipeline — Layer 1 pipeline public API."""
 
-from ghdag.core.command import get_command_adapter
+from ghdag.core.command import (
+    build_permission_flags,
+    get_command_adapter,
+    render_exec_command,
+)
 from ghdag.io.audit import AuditContext
 from ghdag.io.done import TaskOutcome
 from ghdag.pipeline.order import (
@@ -17,7 +21,9 @@ __all__ = [
     "OrderBuilder",
     "InlineOrderBuilder",
     "TemplateVariableError",
+    "build_permission_flags",
     "get_command_adapter",
+    "render_exec_command",
     "TaskResult",
     "TaskOutcome",
     "read_result",

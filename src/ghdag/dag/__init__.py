@@ -7,6 +7,8 @@ from ghdag.core.reply_block import (
     split_reply_block,
 )
 from ghdag.core.vocabulary import (
+    DONE_ORPHANED_ON_RESTART,
+    DONE_REJECTED_FINAL,
     DONE_SUCCESS,
     PIPELINE_REPLY_BLOCK_FAILED,
     PIPELINE_WAIT_QUOTA,
@@ -19,7 +21,7 @@ from ._node_state import (
     audit_node_drain_resumed,
     audit_node_drain_started,
 )
-from ._nodes import load_nodes
+from ._nodes import load_nodes, pick_node
 from ._util import (
     WaitQuotaSignal,
     parse_wait_quota_signal,
@@ -42,6 +44,8 @@ __all__ = [
     "ENV_ATTEMPT",
     "ENV_PREVIOUS_RESULT",
     "ENV_REASON_PATH",
+    "DONE_ORPHANED_ON_RESTART",
+    "DONE_REJECTED_FINAL",
     "DONE_SUCCESS",
     "FanOutSpec",
     "NodeState",
@@ -58,6 +62,7 @@ __all__ = [
     "parse_fanout_spec",
     "parse_reply_block",
     "parse_wait_quota_signal",
+    "pick_node",
     "pipeline_status_from_reply_block",
     "PIPELINE_REPLY_BLOCK_FAILED",
     "plan_recover",
