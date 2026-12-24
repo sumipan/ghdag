@@ -574,7 +574,10 @@ def issue_statuses(
     rows, _skipped = read_jsonl(exec_jsonl_path)
     pairs: set[tuple[str, int]] = set()
     for row in rows:
-        parsed = parse_idempotency_key(row.get("idempotency_key"))
+        raw_key = row.get("idempotency_key")
+        if not isinstance(raw_key, str):
+            continue
+        parsed = parse_idempotency_key(raw_key)
         if parsed is None or parsed[0] != workflow:
             continue
         pairs.add((parsed[1], parsed[2]))
