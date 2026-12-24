@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** for a text with a closed reply block followed by an unclosed reply-block fence, `split_reply_block` now returns and removes the closed block (and raises `ReplyBlockError` when it is invalid) instead of returning `(text, None)`; `TaskResult.reply` and `TaskResult.body` change in the same case. `ReplyBlockError` gains a `remainder` attribute (the text without the invalid block, `None` otherwise). Migration: none unless a caller relied on `None` for such a text.
+
 ## 0.166.0 - 2026-12-24
 
 ### Added

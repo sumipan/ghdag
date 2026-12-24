@@ -36,8 +36,15 @@ class ReplyBlockError(ConfigError):
 
     code = "REPLY_BLOCK_INVALID"
 
-    def __init__(self, message: str, *, hint: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        hint: str | None = None,
+        remainder: str | None = None,
+    ) -> None:
         super().__init__(message, code=self.code, hint=hint)
+        self.remainder = remainder
 
 
 @dataclass(frozen=True)
@@ -114,8 +121,8 @@ def find_reply_block(text: str) -> str | None:
 def split_reply_fence(text: str) -> tuple[str, str | None]:
     """Return the text without the last top-level ghdag fence, and the fence body."""
     lines = text.splitlines()
-    closed, trailing_open = _last_closed_ghdag_fence(lines)
-    if closed is None or trailing_open:
+    closed, _ = _last_closed_ghdag_fence(lines)
+    if closed is None:
         return (text, None)
     kept = text.splitlines(keepends=True)
     remainder = "".join(kept[: closed.start] + kept[closed.end + 1 :])
@@ -123,16 +130,22 @@ def split_reply_fence(text: str) -> tuple[str, str | None]:
 
 
 def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
-    """Split the last top-level ghdag fence from surrounding prose.
+    """Split the last closed top-level ghdag fence from surrounding prose.
 
     Returns the text with that fence removed (whitespace preserved) and the parsed
-    block. When no closed fence is present, or the last ghdag fence is unclosed,
-    returns ``(text, None)``. Invalid fence YAML raises :class:`ReplyBlockError`.
+    block, the same block :func:`parse_reply_block` returns. A closed block followed
+    by an unclosed ghdag fence is returned and removed; the unclosed fence stays in
+    the text. Without a closed fence returns ``(text, None)``. An invalid block
+    raises :class:`ReplyBlockError` whose ``remainder`` is the text without it.
     """
     remainder, fence_body = split_reply_fence(text)
     if fence_body is None:
         return (text, None)
-    block = parse_reply_block(text)
+    try:
+        block = parse_reply_block(text)
+    except ReplyBlockError as exc:
+        exc.remainder = remainder
+        raise
     return (remainder, block)
 
 

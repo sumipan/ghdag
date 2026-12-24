@@ -21,7 +21,6 @@ from ghdag.core.reply_block import (
     ReplyBlock,
     ReplyBlockError,
     split_reply_block,
-    split_reply_fence,
 )
 from ghdag.io.done import TaskOutcome, interpret_done, read_done_content
 from ghdag.io.queue import QueueTaskStore
@@ -183,8 +182,8 @@ def _body_and_reply(raw: str) -> tuple[str, ReplyBlock | None]:
         return ("", None)
     try:
         remainder, reply = split_reply_block(raw)
-    except ReplyBlockError:
-        remainder, _ = split_reply_fence(raw)
+    except ReplyBlockError as exc:
+        remainder = exc.remainder if exc.remainder is not None else raw
         return (remainder.strip(), None)
     return (remainder.strip(), reply)
 
