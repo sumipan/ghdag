@@ -302,7 +302,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 
 ## Public API
 
-Supported import paths are `ghdag` and one-segment `ghdag.<package>`. Deeper paths (`ghdag.<package>.<module>`) are implementation detail and may change without notice; the tables below name a few of them because some types have no package-level export yet. Names starting with `_` are private.
+Supported import paths are `ghdag` and one-segment `ghdag.<package>`. Deeper paths (`ghdag.<package>.<module>`) are implementation detail and may change without notice; deeper paths are private, are not documented here, and may change in any release. Names starting with `_` are private.
 
 The top-level package exports `GhdagError` (the base class of every ghdag domain error) and `EnginePausedError`, plus `ghdag.__version__` (`"unknown"` when the distribution is not installed).
 
@@ -316,7 +316,7 @@ The top-level package exports `GhdagError` (the base class of every ghdag domain
 | `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_wait_quota_signal`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `DONE_FANOUT_CHILD_FAILED`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX`, `ENV_TASK_UUID`, `pick_node` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
-| `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `done`, `exec_jsonl`, `file_lock`, `queue`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `redact`, `append_exec_records`, `check_idempotency`, `DuplicateTaskError`, `extract_uuid`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `QUEUE_FILE_RE`, `read_done_content`, `write_rate_limit_audit` |
+| `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `file_lock`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `append_exec_records`, `check_idempotency`, `DuplicateTaskError`, `extract_uuid`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `QUEUE_FILE_RE`, `read_done_content`, `write_rate_limit_audit` |
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model`, `looks_like_question`, `reconstruct_assistant_turns` |
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records` |
@@ -325,9 +325,9 @@ The top-level package exports `GhdagError` (the base class of every ghdag domain
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
-| `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag`, `collect_workflows`, `load_workflow_file`, `trigger`, `TriggerResult` |
+| `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `collect_workflows`, `load_workflow_file`, `trigger`, `TriggerResult` |
 
-`ghdag.io` exports submodules (`ghdag.io.queue.QueueTaskStore`, `ghdag.io.done.done_failure_class`, and so on), atomic write, advisory `file_lock`, JSONL `append_jsonl` / `read_jsonl` helpers, `append_audit_record` for `audit.jsonl`, and `read_audit_records` / `read_latest_rate_limit` for reading it.
+`ghdag.io` exports atomic writes (`atomic_write_bytes`, `atomic_write_text`, `atomic_write_json`), `file_lock`, `append_jsonl` / `read_jsonl`, `append_audit_record`, `read_audit_records` / `read_latest_rate_limit`, done markers (`interpret_done`, `is_done`, `mark_done`, `read_done_content`) and exec.jsonl helpers (`append_exec_records`, `check_idempotency`, `extract_uuid`, `parse_idempotency_key`, `DuplicateTaskError`).
 
 ### Key signatures
 
@@ -352,7 +352,7 @@ Execution and inspection:
 | Callable | Signature |
 |---|---|
 | `ghdag.dag.DagEngine` | `(config: DagConfig, hooks: DagHooks \| None = None)`; `.run()` blocks until shutdown |
-| `ghdag.pipeline.TaskOutcome` | `StrEnum` with the values `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` and `other`; also importable from `ghdag.io.done` |
+| `ghdag.pipeline.TaskOutcome` | `StrEnum` with the values `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` and `other` |
 | `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TaskResultTimeoutError` (a `TimeoutError`) after `timeout` seconds; `TaskResult.outcome` is a `TaskOutcome` |
 | `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker; `TaskResult.outcome` is a `TaskOutcome` |
 | `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; a closed block followed by an unclosed reply-block fence is returned and removed (the unclosed fence stays in the text); an invalid block raises `ReplyBlockError` whose `remainder` attribute holds the text without that block |
@@ -367,7 +367,6 @@ Execution and inspection:
 | `ghdag.status.read_step_records` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, done_dir, running_uuids=None) -> tuple[int, str, list]` |
 | `ghdag.status.to_recover_status` | `(core_status) -> str` |
 | `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `report`, `clear`, `drain`, `resume`, `admit`, `begin_run`, `finish_run`, `refresh`, `snapshot`, `observe` |
-| `ghdag.io.queue.QueueTaskStore` | `(queue_dir, done_dir)`; `.list_tasks()` |
 | `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, then appends one JSON line |
 | `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological order across rotated files |
 | `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
@@ -395,22 +394,12 @@ Files and git:
 | `ghdag.vcs.LocalGitSink.create` | `(tmp_dir, *, owner, allow_prefixes, branch="main", push="immediate", audit_path=None) -> GitSink` |
 | `GitSink.commit` | `(paths, message, *, trailers=None) -> CommitResult`; `GitSink.flush() -> CommitResult`. `NullSink` has the same two methods and always returns `skipped=True` |
 
-Helpers that have no package-level export and are imported from their module:
+Top-level modules without `__all__`:
 
 | Module | Names |
 |---|---|
 | `ghdag.maintenance` | `validate_exec_jsonl(exec_jsonl_path)`, `repair_exec_jsonl(exec_jsonl_path, *, dry_run=False)`, `repair_jobs_done(exec_jsonl_path, done_dir, *, dry_run=False)` |
 | `ghdag.github_client` | `create_github_client`, `create_github_clients(*, token=None, rate_limit_max_wait_sec=None)` |
-| `ghdag.cleanup.orchestrator` | `cleanup_queue(queue_dir, archive_dir, done_dir, exec_jsonl, cutoff_days=1, orphan_days=7, dry_run=False, auto_repair=False) -> CleanupResult`; raises `GhdagError` (`QUEUE_DIR_NOT_FOUND`) when the queue directory does not exist |
-| `ghdag.core.command` | `render_exec_command`, `build_llm_cmd`, `build_permission_flags`, `inject_resume` |
-| `ghdag.core.vocabulary` | Done-marker constants (`DONE_*`), `QUEUE_FILE_RE`, reply-block vocabulary, fan-out separator |
-| `ghdag.pipeline.status` | `task_status`, `state_label(state_id, pack=None)` and the `STATE_*` identifiers |
-| `ghdag.pipeline.llm_pipeline` | `build_order_builders(workflows) -> dict[str, OrderBuilder]` |
-| `ghdag.files.append` / `ghdag.files.promote` | `md_append(path, section, body, *, idempotency_key=None, repo_root=None, allow_recover=False)`, `md_promote(source_path, target_path, *, section="Promoted", idempotency_key=None, repo_root=None)` |
-| `ghdag.audit.span` | `emit_span(*, orchestration_id, name, route, start_ts, duration_ms, status, span_id, parent_span_id, attributes=None, log_path=None)`, `make_span_id()` |
-| `ghdag.config.language` | `load_language_pack(path)`, `get_language_pack()` (cached per process) |
-
-The `STATE_*` identifiers are language-neutral: `pending_deps`, `pending_run`, `running`, `deferred`, `ok`, `fail`, `rejected`, `empty`, `engine_error`, `unknown`. Use `state_label()` for display text.
 
 ### `TaskResult`
 
@@ -517,12 +506,12 @@ These are the extension points. All are `typing.Protocol` classes.
 
 | Protocol | Defined in | Implement to |
 |---|---|---|
-| `DagHooks` | `ghdag.core.ports.dag_hooks` (re-exported by `ghdag.dag`) | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Subclass `ghdag.dag.hooks.DefaultHooks` and load the module with `ghdag run --hooks` |
-| `ForgePort` | `ghdag.core.ports.forge` | Provide an Issue / PR backend (`GitHubClient` and `LocalForge` implement it) |
-| `GitHubIssuePort` | `ghdag.core.ports.github` | The smaller Issue client that `WorkflowDispatcher` needs (`get_issue`, `list_issues`, `update_label`, `add_comment`, ...) |
-| `OrderBuilder` | `ghdag.core.ports.order` | Build order text: `build_order(step_id, context) -> str` |
-| `EngineOutputAdapter` | `ghdag.core.ports.output` | Parse engine output: `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error`, `classify_failure` |
-| `EngineAdapter` | `ghdag.core.command` | Build the command line of a built-in or registered engine; use `register_engine` with an `EngineSpec` that points at the adapter |
+| `DagHooks` | `ghdag.dag` | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Write a class with these methods and load its module with `ghdag run --hooks` |
+| `ForgePort` | `ghdag.forge` | Provide an Issue / PR backend (`GitHubClient` and `LocalForge` implement it) |
+| `GitHubIssuePort` | not exported | The smaller Issue client that `WorkflowDispatcher` needs (`get_issue`, `list_issues`, `update_label`, `add_comment`, ...) |
+| `OrderBuilder` | `ghdag.pipeline` | Build order text: `build_order(step_id, context) -> str` |
+| `EngineOutputAdapter` | `ghdag.llm` | Parse engine output: `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error`, `classify_failure` |
+| `EngineAdapter` | not exported | Build the command line of a built-in or registered engine; use `register_engine` with an `EngineSpec` that points at the adapter |
 
 ## Design and extension points
 
@@ -582,7 +571,6 @@ The intake side and the execution side never import each other; `import-linter` 
 | `node-groups.json` | the runner | the runner | [Node group](#execution-nodes) bindings: node, label, whether the group holds a slot, last launch time |
 | `node-drain.json` | `ghdag node drain` / `resume` | the runner, `ghdag node status` | Drained nodes with reason and time |
 | `node-unreachable.json` | the runner | the runner, `ghdag node status` | Nodes skipped after an `ssh` failure, with the end time and the last stderr lines |
-| `jobs/latency_span.jsonl` | `ghdag.audit.span.emit_span` | external tracing tools | One latency span per line |
 
 `exec.jsonl` and `audit.jsonl` live in the queue directory (`jobs/`). The runtime state (`done/`, `running/`, `cancel/`, `events/`, `.sessions/`, `quota-gate.json`, `node-*.json`) lives next to `exec.jsonl` in the same directory, and `.pipeline-state/` lives one level above it (for `jobs/exec.jsonl`, the repository root). To put state elsewhere, pass `--pipeline-state-dir` (watch, trigger, status, mcp, dag recover) or `--state-dir` (dag cancel, quota, node) to each command.
 

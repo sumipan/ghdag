@@ -176,8 +176,9 @@ def test_io_exports() -> None:
         "append_jsonl",
         "read_jsonl",
     ]
-    for name in ["atomic", *helpers]:
+    for name in helpers:
         assert name in ghdag.io.__all__
+    assert "atomic" not in ghdag.io.__all__
     assert getattr(ghdag.io, "atomic") is ghdag.io.atomic
     for name in helpers:
         assert getattr(ghdag.io, name) is getattr(ghdag.io.atomic, name)

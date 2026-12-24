@@ -19,6 +19,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - **Breaking:** `find_reply_block` and `parse_reply_block` are no longer exported from `ghdag.dag`. Migration: `_, block = split_reply_block(text)` replaces `parse_reply_block(text)`; `split_reply_block(text)[1] is None` replaces `find_reply_block(text) is None`. There is no public replacement for the raw YAML body. The deep path `ghdag.core.reply_block` still works but is not a public contract.
+- **Breaking:** deep import paths (`ghdag.<package>.<module>`) are no longer documented and are private. `ghdag.io.__all__` no longer lists `atomic`, `done`, `exec_jsonl`, `queue` and `redact`; the submodules stay importable. Use the package-level names:
+
+| Old deep path | Package-level name |
+|---|---|
+| `ghdag.io.done.interpret_done` | `ghdag.io.interpret_done` |
+| `ghdag.io.done.is_done` | `ghdag.io.is_done` |
+| `ghdag.io.done.mark_done` | `ghdag.io.mark_done` |
+| `ghdag.io.done.read_done_content` | `ghdag.io.read_done_content` |
+| `ghdag.io.exec_jsonl.DuplicateTaskError` | `ghdag.io.DuplicateTaskError` |
+| `ghdag.io.exec_jsonl.check_idempotency` | `ghdag.io.check_idempotency` |
+| `ghdag.io.exec_jsonl.extract_uuid` | `ghdag.io.extract_uuid` |
+| `ghdag.io.exec_jsonl.parse_idempotency_key` | `ghdag.io.parse_idempotency_key` |
+| `ghdag.io.exec_jsonl.append` | `ghdag.io.append_exec_records` |
+| `ghdag.io.audit.write_rate_limit_audit` | `ghdag.io.write_rate_limit_audit` |
+| `ghdag.core.vocabulary.QUEUE_FILE_RE` | `ghdag.io.QUEUE_FILE_RE` |
+| `ghdag.config.env.ghdag_task_records` | `ghdag.config.ghdag_task_records` |
+| `ghdag.config.env.resolve_runtime_paths` | `ghdag.config.resolve_runtime_paths` |
+| `ghdag.config.project.load_project_config` | `ghdag.config.load_project_config` |
+| `ghdag.config.project.resolve_settings` | `ghdag.config.resolve_settings` |
+| `ghdag.config.language.LanguagePack` | `ghdag.config.LanguagePack` |
+| `ghdag.config.language.STATE_IDS` | `ghdag.config.STATE_IDS` |
+| `ghdag.config.language.UI_KEYS` | `ghdag.config.UI_KEYS` |
+| `ghdag.config.language.get_language_pack` | `ghdag.config.get_language_pack` |
+| `ghdag.config.language.load_language_pack` | `ghdag.config.load_language_pack` |
+| `ghdag.core.vocabulary.DONE_ORPHANED_ON_RESTART` | `ghdag.dag.DONE_ORPHANED_ON_RESTART` |
+| `ghdag.core.vocabulary.DONE_REJECTED_FINAL` | `ghdag.dag.DONE_REJECTED_FINAL` |
+| `ghdag.dag._nodes.pick_node` | `ghdag.dag.pick_node` |
+| `ghdag.core.command.build_permission_flags` | `ghdag.pipeline.build_permission_flags` |
+| `ghdag.core.command.render_exec_command` | `ghdag.pipeline.render_exec_command` |
+| `ghdag.workflow.loader.collect_workflows` | `ghdag.workflow.collect_workflows` |
+| `ghdag.workflow.loader.load_workflow_file` | `ghdag.workflow.load_workflow_file` |
+| `ghdag.llm.adapters.failure_classification.looks_like_question` | `ghdag.llm.looks_like_question` |
+| `ghdag.llm.adapters.cursor_stream.reconstruct_assistant_turns` | `ghdag.llm.reconstruct_assistant_turns` |
 
 ## 0.167.0 - 2026-12-24
 

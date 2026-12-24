@@ -39,3 +39,27 @@ def test_dag_still_exports_reply_block_api():
         pipeline_status_from_reply_block,
         split_reply_block,
     )
+
+
+def test_io_does_not_export_submodules():
+    import ghdag.io
+
+    assert {"atomic", "done", "exec_jsonl", "queue", "redact"} & set(ghdag.io.__all__) == set()
+    import ghdag.io.atomic, ghdag.io.done, ghdag.io.exec_jsonl, ghdag.io.queue, ghdag.io.redact  # noqa: F401,E401,I001
+
+
+def test_io_keeps_package_level_names():
+    import ghdag.io
+
+    names = [
+        "DuplicateTaskError", "QUEUE_FILE_RE", "append_audit_record",
+        "append_exec_records", "append_jsonl", "atomic_write_bytes",
+        "atomic_write_json", "atomic_write_text", "check_idempotency",
+        "extract_uuid", "file_lock", "interpret_done", "is_done", "mark_done",
+        "parse_idempotency_key", "RateLimitSnapshot", "read_audit_records",
+        "read_done_content", "read_jsonl", "read_latest_rate_limit",
+        "write_rate_limit_audit",
+    ]
+    assert len(names) == 21
+    for name in names:
+        assert name in ghdag.io.__all__, name
