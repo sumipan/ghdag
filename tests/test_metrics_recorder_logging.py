@@ -14,8 +14,7 @@ def test_write_failure_logs_warning(tmp_path, caplog):
         rec.append_record({"a": 1})
         rec.record(M)
     w = [r for r in caplog.records if r.name == LOG and r.levelno == logging.WARNING]
-    assert len(w) == 2 and str(tmp_path) in w[0].getMessage()
-    assert str(tmp_path) in w[1].getMessage() and "task-uuid" in w[1].getMessage()
+    assert len(w) == 2 and str(tmp_path) in w[0].getMessage() and str(tmp_path) in w[1].getMessage() and "task-uuid" in w[1].getMessage()
     assert not [r for r in caplog.records if r.name == LOG and r.levelno == logging.ERROR]
 
 
