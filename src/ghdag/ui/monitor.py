@@ -150,7 +150,7 @@ def task_state(
 ) -> str:
     """Return the state identifier via ``pipeline.status.task_status``.
 
-    Status judgment is centralized in ``ghdag.status._step_status_core``
+    Status judgment is centralized in ``ghdag.status.compute_step_status``
     (shared with ``issue_status``); this wrapper only forwards arguments.
     """
     return task_status(

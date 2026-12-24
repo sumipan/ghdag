@@ -12,7 +12,7 @@ from typing import Optional
 
 from ghdag.config.language import LanguagePack, get_language_pack
 from ghdag.io.done import dep_succeeded, interpret_done
-from ghdag.status import _step_status_core
+from ghdag.status import compute_step_status
 
 # State identifiers (keys of LanguagePack.state_labels)
 STATE_PENDING_DEPS = "pending_deps"
@@ -81,10 +81,10 @@ def task_status(
 ) -> str:
     """Determine the task's current state and return its state identifier.
 
-    The status core is ``ghdag.status._step_status_core`` (shared with the UI
+    The status core is ``ghdag.status.compute_step_status`` (shared with the UI
     and issue_status). Use :func:`state_label` for the display string.
     """
-    core = _step_status_core(
+    core = compute_step_status(
         uuid,
         exec_done_dir,
         depends=task_depends,

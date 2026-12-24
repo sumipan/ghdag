@@ -30,11 +30,14 @@ EXCLUSIVE_STATE_FILE = "exclusive.json"
 __all__ = [
     "EXCLUSIVE_STATE_FILE",
     "StepStatus",
+    "compute_step_status",
     "issue_status",
     "read_exclusive_gate",
+    "read_step_records",
+    "to_recover_status",
 ]
 
-# Canonical English statuses returned by _step_status_core (pipeline maps to JP).
+# Canonical English statuses returned by compute_step_status (pipeline maps to JP).
 # issue_status() collapses terminal non-success kinds into AC-1 vocabulary.
 _ISSUE_STATUS_VALUES = frozenset(
     {
@@ -135,7 +138,7 @@ class _StepRecord:
     depends: list[str]
     command: str
     result_path: str | None
-    status: str  # _step_status_core vocabulary
+    status: str  # compute_step_status vocabulary
 
 
 def _first_line(raw: str) -> str:
@@ -199,7 +202,7 @@ def _dep_outcome(
     return "failed"
 
 
-def _step_status_core(
+def compute_step_status(
     uuid: str,
     done_dir: str | Path,
     *,
@@ -208,6 +211,14 @@ def _step_status_core(
     deferred_uuids: set[str] | None = None,
 ) -> str:
     """Canonical English step status shared by issue_status and pipeline.task_status.
+
+    Inputs: the step ``uuid``, the ``done_dir`` holding ``<done_dir>/<uuid>``
+    markers, the step's ``depends`` uuids, and optional sets of running and
+    deferred uuids.
+
+    Returns one of: ``success``, ``running``, ``deferred``, ``pending``,
+    ``dep_failed``, ``cancelled``, ``skipped``, ``rejected``, ``empty_result``,
+    ``engine_error``, ``failed_exit`` or ``other``.
 
     Priority:
     1. running_uuids (takes precedence over a stale done marker)
@@ -257,8 +268,12 @@ def _to_issue_status_value(core_status: str) -> str:
     return "failed"
 
 
-def _to_recover_status(core_status: str) -> str:
-    """Coarsen core status to RecoverStepInfo vocabulary."""
+def to_recover_status(core_status: str) -> str:
+    """Coarsen a :func:`compute_step_status` value to RecoverStepInfo vocabulary.
+
+    Mapping: ``success`` -> ``success``; ``running`` -> ``running``;
+    ``pending`` and ``deferred`` -> ``pending``; every other value -> ``failed``.
+    """
     if core_status == "success":
         return "success"
     if core_status == "running":
@@ -285,7 +300,7 @@ def _propagate_dep_failed(records: list[_StepRecord]) -> None:
                     break
 
 
-def _read_step_records(
+def read_step_records(
     *,
     state_dir: str | Path,
     exec_jsonl_path: str | Path,
@@ -296,6 +311,13 @@ def _read_step_records(
     running_uuids: set[str] | None = None,
 ) -> tuple[int, str, list[_StepRecord]]:
     """Load current-generation step records and attach core status.
+
+    Returns ``(generation, idempotency_key, records)`` for the current
+    generation of ``workflow_name`` x ``handler_name`` x ``issue_number``.
+    Each record has ``uuid``, ``step_name``, ``depends``, ``command``,
+    ``result_path`` and ``status``, where ``status`` is a
+    :func:`compute_step_status` value. A ``pending`` step whose in-graph
+    dependency ended in a terminal non-success state becomes ``dep_failed``.
 
     Shared by ``issue_status`` and ``dag.recover.plan_recover``.
     """
@@ -319,7 +341,7 @@ def _read_step_records(
         result_path = rec.get("result_path") or None
         if result_path is not None:
             result_path = str(result_path)
-        status = _step_status_core(
+        status = compute_step_status(
             uuid,
             done_path,
             depends=depends,
@@ -425,7 +447,7 @@ def issue_status(
             hint="pass both handler= and workflow= to issue_status()",
         )
 
-    generation, _key, records = _read_step_records(
+    generation, _key, records = read_step_records(
         state_dir=state_dir,
         exec_jsonl_path=exec_jsonl_path,
         workflow_name=workflow,

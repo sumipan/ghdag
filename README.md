@@ -321,7 +321,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage` |
 | `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `TemplateOrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result`, `write_task_exit_audit` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision` |
-| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `issue_status`, `read_exclusive_gate` |
+| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
 | `ghdag.workflow` | `ConsumeEntry`, `HandlerConfig`, `SkillIOSpec`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `typecheck_dag` |
@@ -358,6 +358,9 @@ Execution and inspection:
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |
 | `ghdag.status.running_tasks` | `(running_dir) -> list[RunningTask]` |
 | `ghdag.status.read_exclusive_gate` | `(queue_dir) -> tuple[str, str] \| None`; the `(uuid, state)` of the exclusive gate, `None` when `exclusive.json` is absent or invalid |
+| `ghdag.status.compute_step_status` | `(uuid, done_dir, *, depends=None, running_uuids=None, deferred_uuids=None) -> str` |
+| `ghdag.status.read_step_records` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, done_dir, running_uuids=None) -> tuple[int, str, list]` |
+| `ghdag.status.to_recover_status` | `(core_status) -> str` |
 | `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `report`, `clear`, `drain`, `resume`, `admit`, `begin_run`, `finish_run`, `refresh`, `snapshot`, `observe` |
 | `ghdag.io.queue.QueueTaskStore` | `(queue_dir, done_dir)`; `.list_tasks()` |
 
@@ -788,7 +791,7 @@ Every Python module under `src/ghdag/`.
 | `github_client.py` | `GitHubClient`: REST / GraphQL client with ETag cache, pagination and rate-limit handling |
 | `maintenance.py` | Validation and repair of `exec.jsonl` and done markers |
 | `quota.py` | `QuotaGate`: engine pauses, drain mode, per-engine limits, launch admission |
-| `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses |
+| `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
 | `audit/__init__.py` | Package marker |
 | `audit/span.py` | `emit_span` / `make_span_id` latency span writer |
 | `cleanup/__init__.py` | `CleanupResult`, `file_timestamp` |

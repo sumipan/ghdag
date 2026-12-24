@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import GhdagError
-from ghdag.status import _read_step_records, _to_recover_status
+from ghdag.status import read_step_records, to_recover_status
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ def plan_recover(
     running_uuids: set[str] | None = None,
 ) -> RecoverPlan:
     """Build a recover plan for the current handler generation."""
-    generation, idempotency_key, records = _read_step_records(
+    generation, idempotency_key, records = read_step_records(
         state_dir=state_dir,
         exec_jsonl_path=exec_jsonl_path,
         workflow_name=workflow_name,
@@ -89,7 +89,7 @@ def plan_recover(
             step_name=rec.step_name,
             depends=list(rec.depends),
             command=rec.command,
-            status=_to_recover_status(rec.status),
+            status=to_recover_status(rec.status),
             result_path=rec.result_path,
         )
         for rec in records
