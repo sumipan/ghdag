@@ -35,9 +35,9 @@ from ghdag.dag.completion import (
     WaitSlotFact,
 )
 from ghdag.dag.fanout import FanoutError, parse_fanout_spec
-from ghdag.io.atomic import atomic_write_bytes
 from ghdag.dag.launch_gates import _effective_cwd
 from ghdag.dag.models import Task
+from ghdag.io.atomic import atomic_write_bytes
 from ghdag.llm.adapters import extract_final_text, get_output_adapter
 from ghdag.llm.adapters.failure_classification import last_nonempty_line
 from ghdag.llm.engines import list_engines
