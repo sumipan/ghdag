@@ -16,7 +16,6 @@ import contextlib
 import json
 import os
 import subprocess
-import tempfile
 import time
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -25,6 +24,7 @@ from typing import Any, cast
 
 from ghdag.core.exceptions import ConfigError, ForgeCapabilityError, GitHubApiError
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS
+from ghdag.io.atomic import atomic_write_text
 
 
 def _utcnow() -> str:
@@ -83,19 +83,7 @@ class LocalForge:
 
     def _write_text(self, path: Path, content: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
-        try:
-            os.write(fd, content.encode("utf-8"))
-            os.fsync(fd)
-            os.close(fd)
-            fd = -1
-            os.replace(tmp, str(path))
-        except BaseException:
-            if fd >= 0:
-                os.close(fd)
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            raise
+        atomic_write_text(path, content)
 
     def _allocate_number(self) -> int:
         """Allocate the next Issue/PR number using O_CREAT|O_EXCL lock."""

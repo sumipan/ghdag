@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from ghdag.config.env import github_repositories_raw, github_token
 from ghdag.config.project import load_project_config, resolve_settings
+from ghdag.io.atomic import atomic_write_bytes
 from ghdag.core.exceptions import (
     AuthError,
     ConfigError,
@@ -288,17 +289,10 @@ class GitHubClient:
                     "failed to remove oversized ETag cache entry %s: %s", path, exc
                 )
             return
-        digest = hashlib.sha256(key.encode()).hexdigest()
-        tmp = path.with_name(f".{digest}.tmp.{os.getpid()}")
         try:
-            tmp.write_bytes(payload)
-            os.replace(tmp, path)
+            atomic_write_bytes(path, payload)
         except (OSError, TypeError, ValueError) as exc:
             logger.warning("failed to write ETag cache %s: %s", path, exc)
-            try:
-                tmp.unlink()
-            except OSError as exc:
-                logger.debug("failed to remove ETag temp file %s: %s", tmp, exc)
             return
         now = time.time()
         if (

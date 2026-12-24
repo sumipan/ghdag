@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
+
+from ghdag.io.atomic import atomic_write_text
 
 logger = logging.getLogger(__name__)
 
@@ -99,15 +99,8 @@ def write_counts(queue_dir: Path, uuid: str, counts: TaskCounts) -> None:
         "interrupted_reruns": counts.interrupted_reruns,
         "rerun_pending": counts.rerun_pending,
     }
-    body = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-    fd, tmp = tempfile.mkstemp(dir=state_dir, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(body + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    body = json.dumps(payload, sort_keys=True, ensure_ascii=False) + "\n"
+    atomic_write_text(path, body)
 
 
 def remove_counts(queue_dir: Path, uuid: str) -> None:

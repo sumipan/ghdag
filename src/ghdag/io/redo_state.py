@@ -24,10 +24,10 @@ This module is the single owner of:
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+
+from ghdag.io.atomic import atomic_write_text
 
 STATE_DIRNAME = "redo"
 _SUFFIX = ".json"
@@ -72,15 +72,8 @@ def write_state(state_dir: Path, check_uuid: str, state: dict) -> Path:
     """Atomically write the state file of a check step and return its path."""
     state_dir.mkdir(parents=True, exist_ok=True)
     path = state_path(state_dir, check_uuid)
-    payload = json.dumps(state, sort_keys=True, ensure_ascii=False)
-    fd, tmp = tempfile.mkstemp(dir=state_dir, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(payload + "\n")
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+    text = json.dumps(state, sort_keys=True, ensure_ascii=False) + "\n"
+    atomic_write_text(path, text)
     return path
 
 
