@@ -157,8 +157,9 @@ def remove_stale_states(
     for path in _state_files(state_dir):
         if path.stem.lower() in live_uuids:
             continue
-        if dry_run and actions is not None:
-            actions.append(f"[dry] remove redo state: {path.name}")
+        if dry_run:
+            if actions is not None:
+                actions.append(f"[dry] remove redo state: {path.name}")
         else:
             path.unlink(missing_ok=True)
         removed.append(path)

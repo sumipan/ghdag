@@ -347,3 +347,45 @@ def test_cleanup_keeps_dep_failed_group(queue: Queue, tmp_path: Path) -> None:
 
     assert result.archived_done == 0
     assert queue.result_path(failing).exists()
+
+
+def test_cleanup_detects_orphan_and_dead(tmp_path: Path) -> None:
+    orphan = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    dead = "11111111-2222-3333-4444-555555555555"
+    result_file = tmp_path / f"20260101000000-shell-result-{orphan}.md"
+    result_file.write_text("orphan\n", encoding="utf-8")
+    _age([result_file], days=10)
+    rows = [
+        {
+            "uuid": orphan,
+            "command": "true",
+            "depends": [],
+            "result_path": str(result_file),
+            "idempotency_key": "wf:h:7",
+        },
+        {
+            "uuid": dead,
+            "command": "true",
+            "depends": [],
+            "result_path": str(tmp_path / "missing.md"),
+            "idempotency_key": "wf:h:7",
+        },
+    ]
+    exec_jsonl = tmp_path / "exec.jsonl"
+    exec_jsonl.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    done_dir = tmp_path / "done"
+    done_dir.mkdir()
+    result = cleanup_queue(
+        tmp_path,
+        tmp_path / "archive",
+        done_dir,
+        exec_jsonl,
+        cutoff_days=1,
+        orphan_days=7,
+        auto_repair=False,
+    )
+    assert result.detections == [
+        f"[cleanup] ORPHAN detected: uuid={orphan}, files=['result'], age=10d (use --auto-repair to fix)",
+        f"[cleanup] DEAD_ENTRY detected: uuid={dead} (use --auto-repair to fix)",
+    ]
+    assert result.detected_orphan == 1 and result.detected_dead == 1
