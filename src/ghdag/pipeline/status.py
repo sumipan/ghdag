@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from ghdag.config.language import LanguagePack, get_language_pack
-from ghdag.io.done import dep_succeeded, interpret_done
+from ghdag.io.done import TaskOutcome, dep_succeeded, interpret_done
 from ghdag.status import compute_step_status
 
 # State identifiers (keys of LanguagePack.state_labels)
@@ -38,22 +38,21 @@ def state_label(state_id: str, pack: Optional[LanguagePack] = None) -> str:
     return pack.state_labels.get(state_id, state_id)
 
 
+_OUTCOME_TO_STATE_ID = {
+    TaskOutcome.SUCCESS: STATE_OK,
+    TaskOutcome.FAILED_EXIT: STATE_FAIL,
+    TaskOutcome.REJECTED: STATE_REJECTED,
+    TaskOutcome.EMPTY_RESULT: STATE_EMPTY,
+    TaskOutcome.ENGINE_ERROR: STATE_ENGINE_ERROR,
+}
+
+
 def label_for_done(raw: Optional[str]) -> Optional[str]:
     """Map raw done-marker content to a state identifier (``None`` if absent)."""
     if raw is None:
         return None
     kind = interpret_done(raw)
-    if kind == "success":
-        return STATE_OK
-    if kind == "failed_exit":
-        return STATE_FAIL
-    if kind == "rejected":
-        return STATE_REJECTED
-    if kind == "empty_result":
-        return STATE_EMPTY
-    if kind == "engine_error":
-        return STATE_ENGINE_ERROR
-    return STATE_UNKNOWN_DONE
+    return _OUTCOME_TO_STATE_ID.get(kind, STATE_UNKNOWN_DONE)
 
 
 _CORE_TO_STATE_ID = {

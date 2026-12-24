@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 import json
 import logging
 import os
@@ -35,6 +36,7 @@ from ghdag.io.atomic import file_lock
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "TaskOutcome",
     "dep_succeeded",
     "done_failure_class",
     "interpret_done",
@@ -45,6 +47,17 @@ __all__ = [
     "mark_done",
     "read_done_content",
 ]
+
+class TaskOutcome(enum.StrEnum):
+    """Coarse outcome of a finished task, derived from its done marker."""
+
+    SUCCESS = "success"
+    REJECTED = "rejected"
+    EMPTY_RESULT = "empty_result"
+    ENGINE_ERROR = "engine_error"
+    FAILED_EXIT = "failed_exit"
+    OTHER = "other"
+
 
 _MARKER_FAILURE_CLASS: dict[str, FailureClass] = {
     DONE_REJECTED: FailureClass.REJECTED,
@@ -113,7 +126,7 @@ def load_succeeded_from_dir(exec_done_dir: str | Path) -> set[str]:
         marker = os.path.join(d, uuid)
         try:
             content = open(marker).read().strip()
-            if interpret_done(content) == "success":
+            if interpret_done(content) == TaskOutcome.SUCCESS:
                 succeeded.add(uuid)
         except OSError as exc:
             logger.warning("load_succeeded_from_dir: cannot read done marker %s: %s", marker, exc)
@@ -137,38 +150,38 @@ def load_skipped_by_upstream_from_dir(exec_done_dir: str | Path) -> set[str]:
     return skipped
 
 
-def interpret_done(raw: Optional[str]) -> Optional[str]:
-    """Interpret a done-marker body as a coarse outcome string."""
+def interpret_done(raw: Optional[str]) -> TaskOutcome | None:
+    """Interpret a done-marker body as a coarse :class:`TaskOutcome`."""
     if raw is None:
         return None
     first = raw.strip().splitlines()
     c = first[0].strip() if first else ""
     if c == "":
-        return "other"
+        return TaskOutcome.OTHER
     if c == DONE_SUCCESS:
-        return "success"
+        return TaskOutcome.SUCCESS
     if c.startswith("{"):
         try:
             obj = json.loads(c)
         except json.JSONDecodeError:
-            pass  # not JSON: fall through to the plain-marker checks, which return "other"
+            pass  # not JSON: fall through to the plain-marker checks, which return TaskOutcome.OTHER
         else:
             if isinstance(obj, dict) and obj.get("status") == "ok":
                 exit_code = obj.get("exit_code", obj.get("exitCode"))
                 if exit_code in (0, None):
-                    return "success"
-            return "other"
+                    return TaskOutcome.SUCCESS
+            return TaskOutcome.OTHER
     if c in (DONE_REJECTED, DONE_REJECTED_FINAL):
-        return "rejected"
+        return TaskOutcome.REJECTED
     if c == DONE_EMPTY_RESULT:
-        return "empty_result"
+        return TaskOutcome.EMPTY_RESULT
     if c in (DONE_ENGINE_ERROR, DONE_ENGINE_ERROR_FINAL, DONE_ENGINE_ENV_ERROR):
-        return "engine_error"
+        return TaskOutcome.ENGINE_ERROR
     try:
         n = int(c)
-        return "success" if n == 0 else "failed_exit"
+        return TaskOutcome.SUCCESS if n == 0 else TaskOutcome.FAILED_EXIT
     except ValueError:
-        return "other"
+        return TaskOutcome.OTHER
 
 
 def read_done_content(exec_done_dir: Path, uuid: str) -> Optional[str]:
@@ -223,4 +236,4 @@ def dep_succeeded(exec_done_dir: Path, dep_uuid: str) -> bool:
 
     Equivalent to the success check in ``interpret_done`` (self-contained in the io layer).
     """
-    return interpret_done(read_done_content(exec_done_dir, dep_uuid)) == "success"
+    return interpret_done(read_done_content(exec_done_dir, dep_uuid)) == TaskOutcome.SUCCESS

@@ -2,6 +2,7 @@
 
 from ghdag.core.command import get_command_adapter
 from ghdag.io.audit import AuditContext
+from ghdag.io.done import TaskOutcome
 from ghdag.pipeline.order import (
     InlineOrderBuilder,
     OrderBuilder,
@@ -18,6 +19,7 @@ __all__ = [
     "TemplateVariableError",
     "get_command_adapter",
     "TaskResult",
+    "TaskOutcome",
     "read_result",
     "wait_result",
 ]

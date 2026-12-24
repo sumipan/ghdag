@@ -173,17 +173,7 @@ def _done_kind(raw: str | None) -> str | None:
     if first in (DONE_SKIPPED_MISSING_INPUT, DONE_SKIPPED_BY_UPSTREAM):
         return "skipped"
     kind = interpret_done(raw)
-    if kind == "success":
-        return "success"
-    if kind == "rejected":
-        return "rejected"
-    if kind == "empty_result":
-        return "empty_result"
-    if kind == "engine_error":
-        return "engine_error"
-    if kind == "failed_exit":
-        return "failed_exit"
-    return "other"
+    return str(kind)
 
 
 def _dep_outcome(

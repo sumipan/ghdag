@@ -15,7 +15,7 @@ from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.workflow import StepConfig
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditContext
-from ghdag.io.done import done_failure_class, interpret_done, read_done_content
+from ghdag.io.done import TaskOutcome, done_failure_class, interpret_done, read_done_content
 from ghdag.operations import mcp_operations
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
@@ -176,7 +176,7 @@ def _mcp_task_status(uuid: str, done_dir: Path, *, running: set[str]) -> str:
     raw = read_done_content(done_dir, uuid)
     if raw is None:
         return "pending"
-    if interpret_done(raw) == "success":
+    if interpret_done(raw) == TaskOutcome.SUCCESS:
         return "success"
     return "failed"
 

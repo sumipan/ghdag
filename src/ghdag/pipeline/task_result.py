@@ -16,14 +16,14 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ghdag.core.exceptions import TaskResultTimeoutError
+from ghdag.core.exceptions import ConfigError, TaskResultTimeoutError
 from ghdag.core.reply_block import (
     ReplyBlock,
     ReplyBlockError,
     split_reply_block,
     split_reply_fence,
 )
-from ghdag.io.done import interpret_done, read_done_content
+from ghdag.io.done import TaskOutcome, interpret_done, read_done_content
 from ghdag.io.queue import QueueTaskStore
 
 OUTPUT_TAIL_MAX_LEN = 2000
@@ -33,7 +33,7 @@ OUTPUT_TAIL_MAX_LEN = 2000
 class TaskResult:
     """Structured view of a finished queue task's result body and completion marker."""
 
-    outcome: str
+    outcome: TaskOutcome
     done: str
     body: str
     final_body: str
@@ -41,6 +41,19 @@ class TaskResult:
     output_tail: str
     stderr_path: str | None
     resumed: bool = False
+
+    def __post_init__(self) -> None:
+        if isinstance(self.outcome, TaskOutcome):
+            return
+        try:
+            converted = TaskOutcome(self.outcome)
+        except ValueError:
+            raise ConfigError(
+                f"TaskResult: unknown outcome {self.outcome!r}",
+                code="TASK_OUTCOME_INVALID",
+                hint="outcome must be one of: " + ", ".join(m.value for m in TaskOutcome),
+            ) from None
+        object.__setattr__(self, "outcome", converted)
 
 
 def wait_result(
@@ -89,7 +102,7 @@ def _assemble_task_result(
     exec_done_dir: Path,
     jobs_dir: Path,
     uuid: str,
-    outcome: str,
+    outcome: TaskOutcome,
     done: str,
 ) -> TaskResult:
     store = QueueTaskStore(jobs_dir, exec_done_dir)
@@ -98,8 +111,8 @@ def _assemble_task_result(
     final_body = _resolve_final_body(store, uuid, outcome, body)
     stderr_path = _newest_stderr_log_path(exec_done_dir, uuid)
     output_tail = _output_tail(outcome, body, stderr_path)
-    resumed = _task_resumed(exec_done_dir, uuid) if outcome == "success" else False
-    if outcome == "success":
+    resumed = _task_resumed(exec_done_dir, uuid) if outcome == TaskOutcome.SUCCESS else False
+    if outcome == TaskOutcome.SUCCESS:
         return TaskResult(
             outcome=outcome,
             done=done,
@@ -152,10 +165,10 @@ def _read_result_text_from_store(store: QueueTaskStore, uuid: str) -> str:
 def _resolve_final_body(
     store: QueueTaskStore,
     uuid: str,
-    outcome: str,
+    outcome: TaskOutcome,
     body: str,
 ) -> str:
-    if outcome != "success":
+    if outcome != TaskOutcome.SUCCESS:
         return body
     final_path = store.get_final_path(uuid)
     if final_path is None or not final_path.is_file():
@@ -190,8 +203,8 @@ def _newest_stderr_log_path(exec_done_dir: Path, uuid: str) -> Path | None:
     return max(candidates, key=lambda p: p.name)
 
 
-def _output_tail(outcome: str, body: str, stderr_path: Path | None) -> str:
-    if outcome == "success":
+def _output_tail(outcome: TaskOutcome, body: str, stderr_path: Path | None) -> str:
+    if outcome == TaskOutcome.SUCCESS:
         return ""
     if body:
         return body[-OUTPUT_TAIL_MAX_LEN:]

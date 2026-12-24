@@ -13,6 +13,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Added a convention test that checks the property names in the bundled workflow-config, reply-block and project-config schemas against the loader key constants.
 
 
+### Changed
+
+- **Breaking:** `TaskResult.outcome` is now a `TaskOutcome` (a `StrEnum`, exported from `ghdag.pipeline` and `ghdag.io.done`), and `interpret_done` returns `TaskOutcome | None`. `TaskResult` built with an unknown outcome string now raises `ConfigError` (`TASK_OUTCOME_INVALID`); a valid string is converted to the member. Migration: keep comparing with the same string values, or switch to `TaskOutcome` members. Use `str(result.outcome)` before YAML output or `type(...) is str` checks.
+
+
 ### Removed
 
 - **Breaking:** `default_check_rejected` is no longer exported from `ghdag.dag`, and `write_task_exit_audit` and `TemplateOrderBuilder` are no longer exported from `ghdag.pipeline`. `from ghdag.dag import default_check_rejected`, `from ghdag.pipeline import write_task_exit_audit` and `from ghdag.pipeline import TemplateOrderBuilder` now fail. Use `InlineOrderBuilder` or `ghdag.pipeline.llm_pipeline.build_order_builders` for order builders; the two helper functions have no replacement. The definitions are unchanged.

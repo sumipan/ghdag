@@ -319,7 +319,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 | `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage` |
-| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `read_result`, `wait_result` |
+| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `TaskOutcome`, `read_result`, `wait_result` |
 | `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
 | `ghdag.tool` | `ToolDef` |
@@ -350,8 +350,9 @@ Execution and inspection:
 | Callable | Signature |
 |---|---|
 | `ghdag.dag.DagEngine` | `(config: DagConfig, hooks: DagHooks \| None = None)`; `.run()` blocks until shutdown |
-| `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TaskResultTimeoutError` (a `TimeoutError`) after `timeout` seconds |
-| `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker |
+| `ghdag.pipeline.TaskOutcome` | `StrEnum` with the values `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` and `other`; also importable from `ghdag.io.done` |
+| `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TaskResultTimeoutError` (a `TimeoutError`) after `timeout` seconds; `TaskResult.outcome` is a `TaskOutcome` |
+| `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker; `TaskResult.outcome` is a `TaskOutcome` |
 | `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; an invalid block raises `ReplyBlockError` |
 | `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; `ok` -> the block code, `rejected` -> `None`, `wait_quota` -> `PIPELINE_WAIT_QUOTA`, `wait_slot` -> `PIPELINE_WAIT_SLOT`, otherwise `<code>_FAILED` (`REPLY_FAILED` without a code) |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
@@ -415,12 +416,23 @@ A frozen dataclass returned by `wait_result` and `read_result`. `jobs_dir` is th
 
 | Field | Type | Meaning |
 |---|---|---|
-| `outcome` | `str` | `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` (non-zero exit code) or `other` (every other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>`) |
+| `outcome` | `TaskOutcome` | The coarse outcome of the task; see the values below |
 | `done` | `str` | First line of the done marker |
 | `body` | `str` | Result text without the reply block, stripped; empty when there is no result file |
 | `reply` | `ReplyBlock \| None` | The parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`, `skip_downstream`); `None` when it is absent or invalid |
 | `output_tail` | `str` | For a task that did not succeed, the last 2000 characters of `body`, or of the newest stderr log when `body` is empty; otherwise empty |
 | `stderr_path` | `str \| None` | Newest stderr log of a task that did not succeed |
+
+| Value | Meaning |
+|---|---|
+| `success` | The task succeeded |
+| `rejected` | The task was rejected |
+| `empty_result` | The task produced an empty result |
+| `engine_error` | The engine failed |
+| `failed_exit` | Non-zero exit code |
+| `other` | Every other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>` |
+
+`TaskOutcome` is a `StrEnum`, so members compare equal to their string values. `TaskResult` converts a plain string to a `TaskOutcome`; an unknown string raises `ConfigError` (`TASK_OUTCOME_INVALID`).
 
 The done marker can appear before the stderr log is written, so `output_tail` and `stderr_path` may be empty or out of date right after completion; call `read_result` again to refresh them.
 
@@ -896,7 +908,7 @@ Every Python module under `src/ghdag/`.
 | `io/atomic.py` | Atomic write, `file_lock`, JSONL append / read |
 | `io/audit.py` | `audit.jsonl` writers |
 | `io/audit_query.py` | Read-only `audit.jsonl` queries |
-| `io/done.py` | Done-marker I/O and `done_failure_class` |
+| `io/done.py` | Done-marker I/O, `interpret_done` / `TaskOutcome` and `done_failure_class` |
 | `io/exec_jsonl.py` | `exec.jsonl` read / append / validate / repair (`DuplicateTaskError`) |
 | `io/queue.py` | `QueueTask`, `QueueTaskStore`: queue directory scan |
 | `io/redact.py` | Secret redaction for audit records and task events |
@@ -1325,6 +1337,7 @@ Some errors use a base exception type with a more specific `code`:
 | `STATUS_HANDLER_WORKFLOW_REQUIRED` | `CliUsageError` | 2 | `ghdag status --issue` without both `--handler` and `--workflow` |
 | `STATUS_INPUT_INVALID` | `ConfigError` | 3 | `issue_status()` without both `handler` and `workflow` |
 | `TASK_QUEUE_INPUT_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine` |
+| `TASK_OUTCOME_INVALID` | `ConfigError` | 3 | `TaskResult` built with an `outcome` that is not a `TaskOutcome` value |
 | `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
 | `ENGINE_INPUT_MODE_INVALID` | `ConfigError` | 3 | `render_exec_command` with an `EngineSpec` whose `input_mode` is unknown |
 | `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
