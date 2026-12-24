@@ -757,7 +757,8 @@ A sink commits a fixed set of path prefixes on behalf of one owner. `GitSink.com
 | Push policy | `immediate` (default), `debounce:<sec>` (push at most once per interval) or `manual`; `flush()` pushes what was left behind |
 | No changes | Returns `CommitResult(skipped=True, reason="no changes")` |
 | Conflicts | A rebase conflict saves the local versions under `<repo_root>/inbox/`, resets to the remote, and raises `ConflictError` (`inbox_paths`) |
-| Audit | With an audit path, writes `vcs_commit`, `vcs_skipped` or `vcs_conflict` events |
+| Leftover rebase | Before staging, `commit()` and `flush()` look for a `rebase-merge/` or `rebase-apply/` directory left by an interrupted run. Without unmerged paths it is cleared with `git rebase --quit` (HEAD, index and working tree are kept), its autostash stays in the stash list and is not applied, and the result has `recovered_rebase=True` and `autostash_ref=<stash commit SHA>` (restore with `git stash apply <sha>`). With unmerged paths the sink raises `GitCommandError` naming the directory and the paths, and changes nothing |
+| Audit | With an audit path, writes `vcs_commit`, `vcs_skipped` or `vcs_conflict` events; each record includes `recovered_rebase` and `autostash_ref` |
 | `get_sink(name)` | Returns a `NullSink` when `.ghdag/` has no [`vcs`](#vcs-sink-config-vcsyml) file; raises `ConfigError` (`VCS_CONFIG_INVALID`) when the config has no `sinks.<name>` |
 
 ### Web UI
@@ -1266,7 +1267,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 | `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
 | `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
 | `ConflictError` | `GhdagError`, `RuntimeError` | `VCS_CONFLICT` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
-| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A git command inside a sink failed, or a rebase refused to start |
+| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, or a leftover rebase state has unmerged paths |
 
 The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy).
 
@@ -1343,7 +1344,7 @@ The `STEP_*` codes of workflow validation are listed under [Workflow YAML](#work
 | `QuotaWindow` | `ghdag.core.models.metrics` | One utilization window an engine reported (`window_minutes`, `used_percent`, `resets_at`) |
 | `TypeCheckError` | `ghdag.workflow.typecheck` | Dataclass describing a skill I/O mismatch between steps |
 | `WaitQuotaParseError` | `ghdag.dag._util` | Dataclass describing a `status: wait_quota` reply block that could not be parsed (or a missing one); the task is then treated as failed |
-| `CommitResult` | `ghdag.vcs.sink` (also `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`) |
+| `CommitResult` | `ghdag.vcs.sink` (also `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`, `recovered_rebase`, `autostash_ref`) |
 
 ## Guarantees and limits
 

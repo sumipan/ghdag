@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- `GitSink.commit()` and `GitSink.flush()` now recover from a rebase state left by an interrupted run. Before staging, a leftover `rebase-merge/` or `rebase-apply/` directory without unmerged paths is cleared with `git rebase --quit`; its autostash is kept in the stash list and not applied. `CommitResult` has two new fields, `recovered_rebase` (default `False`) and `autostash_ref` (the autostash commit SHA, default `None`), and `vcs_commit` / `vcs_skipped` / `vcs_conflict` audit records include both as keys. A leftover rebase with unmerged paths raises `GitCommandError` naming the directory and the paths, and nothing is staged, committed or pushed. Previously every later commit failed with `git rebase failed: ...`.
 - `NodeState`, `audit_node_drain_started`, `audit_node_drain_resumed` and `load_nodes` are now exported from `ghdag.dag`, and the `ghdag node` commands import them from there.
 - The `cursor` engine now allows `composer-2.5`; the default model stays `auto`.
 - Added `ghdag.core.command.build_permission_flags(engine, permission, dangerously_skip_permissions)`, which returns the permission flags `build_llm_cmd` adds for an engine and raises `ConfigError` (`ENGINE_UNKNOWN`) for an engine that is not registered. `_build_claude_flags`, `_build_codex_flags` and `_build_cursor_flags` are no longer in the `__all__` of `ghdag.core.command` or `ghdag.llm.engines`, and `ghdag.llm.engines` no longer imports them.

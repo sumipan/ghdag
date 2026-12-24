@@ -48,6 +48,14 @@ class CommitResult:
     reason: str | None = None
     sha: str | None = None
     paths: tuple[str, ...] = ()
+    recovered_rebase: bool = False
+    autostash_ref: str | None = None
+
+
+@dataclass(frozen=True)
+class _Recovery:
+    recovered: bool
+    autostash_ref: str | None
 
 
 class OwnershipError(GhdagError, ValueError):
@@ -226,10 +234,17 @@ class GitSink:
         self._check_ownership(paths_t, message)
         trailers = dict(trailers or {})
         with self._locked():
+            rec = self._recover_leftover_rebase()
             self._git("add", "--", *paths_t)
             if self._git("diff", "--cached", "--quiet", "--", *paths_t, check=False).returncode == 0:
                 result = CommitResult(
-                    committed=False, pushed=False, skipped=True, reason="no changes", paths=paths_t
+                    committed=False,
+                    pushed=False,
+                    skipped=True,
+                    reason="no changes",
+                    paths=paths_t,
+                    recovered_rebase=rec.recovered,
+                    autostash_ref=rec.autostash_ref,
                 )
                 self._audit("vcs_skipped", result, trailers)
                 return result
@@ -238,22 +253,47 @@ class GitSink:
             sha = self._head()
 
             if self._push_mode == "manual":
-                result = CommitResult(committed=True, pushed=False, sha=sha, paths=paths_t)
+                result = CommitResult(
+                    committed=True,
+                    pushed=False,
+                    sha=sha,
+                    paths=paths_t,
+                    recovered_rebase=rec.recovered,
+                    autostash_ref=rec.autostash_ref,
+                )
             elif self._push_mode == "debounce" and not self._debounce_elapsed():
                 result = CommitResult(
-                    committed=True, pushed=False, reason="push deferred", sha=sha, paths=paths_t
+                    committed=True,
+                    pushed=False,
+                    reason="push deferred",
+                    sha=sha,
+                    paths=paths_t,
+                    recovered_rebase=rec.recovered,
+                    autostash_ref=rec.autostash_ref,
                 )
             else:
                 try:
                     pushed, reason = self._sync()
                 except ConflictError as exc:
                     conflict = CommitResult(
-                        committed=True, pushed=False, reason=str(exc), sha=sha, paths=paths_t
+                        committed=True,
+                        pushed=False,
+                        reason=str(exc),
+                        sha=sha,
+                        paths=paths_t,
+                        recovered_rebase=rec.recovered,
+                        autostash_ref=rec.autostash_ref,
                     )
                     self._audit("vcs_conflict", conflict, trailers)
                     raise
                 result = CommitResult(
-                    committed=True, pushed=pushed, reason=reason, sha=self._head(), paths=paths_t
+                    committed=True,
+                    pushed=pushed,
+                    reason=reason,
+                    sha=self._head(),
+                    paths=paths_t,
+                    recovered_rebase=rec.recovered,
+                    autostash_ref=rec.autostash_ref,
                 )
             self._audit("vcs_commit", result, trailers)
             return result
@@ -261,21 +301,42 @@ class GitSink:
     def flush(self) -> CommitResult:
         """Push commits that were left unpushed by ``manual`` / ``debounce`` policies."""
         with self._locked():
+            rec = self._recover_leftover_rebase()
             ahead = self._git(
                 "rev-list", "--count", f"{self.remote}/{self.branch}..HEAD", check=False
             )
             if ahead.returncode == 0 and ahead.stdout.strip() == "0":
-                return CommitResult(committed=False, pushed=False, skipped=True, reason="no changes")
+                return CommitResult(
+                    committed=False,
+                    pushed=False,
+                    skipped=True,
+                    reason="no changes",
+                    recovered_rebase=rec.recovered,
+                    autostash_ref=rec.autostash_ref,
+                )
             try:
                 pushed, reason = self._sync()
             except ConflictError as exc:
                 self._audit(
                     "vcs_conflict",
-                    CommitResult(committed=False, pushed=False, reason=str(exc)),
+                    CommitResult(
+                        committed=False,
+                        pushed=False,
+                        reason=str(exc),
+                        recovered_rebase=rec.recovered,
+                        autostash_ref=rec.autostash_ref,
+                    ),
                     {},
                 )
                 raise
-            return CommitResult(committed=False, pushed=pushed, reason=reason, sha=self._head())
+            return CommitResult(
+                committed=False,
+                pushed=pushed,
+                reason=reason,
+                sha=self._head(),
+                recovered_rebase=rec.recovered,
+                autostash_ref=rec.autostash_ref,
+            )
 
     # --- validation ---
 
@@ -381,8 +442,54 @@ class GitSink:
                 return False, reason
         return False, reason
 
+    def _leftover_rebase_dir(self) -> Path | None:
+        for name in ("rebase-merge", "rebase-apply"):
+            raw = self._git("rev-parse", "--git-path", name).stdout.strip()
+            path = Path(raw)
+            if not path.is_absolute():
+                path = self.repo_root / path
+            if path.is_dir():
+                return path
+        return None
+
+    def _recover_leftover_rebase(self) -> _Recovery:
+        """Clear a rebase state left behind by an interrupted run, keeping its autostash.
+
+        The autostash is moved to the stash list, never applied: the files it touches
+        may have changed since.
+        """
+        leftover = self._leftover_rebase_dir()
+        if leftover is None:
+            return _Recovery(False, None)
+        unmerged = self._git("diff", "--name-only", "--diff-filter=U").stdout.split()
+        if unmerged:
+            raise GitCommandError(
+                f"leftover rebase state in {leftover.name}/ with unmerged paths: "
+                f"{', '.join(unmerged)}",
+                hint=(
+                    "resolve the conflicts and run 'git rebase --continue', "
+                    f"or run 'git rebase --abort', in {self.repo_root}"
+                ),
+            )
+        autostash_file = leftover / "autostash"
+        autostash = (
+            autostash_file.read_text(encoding="utf-8").strip() if autostash_file.is_file() else None
+        )
+        self._git("rebase", "--quit")
+        return _Recovery(True, autostash or None)
+
     def _handle_rebase_failure(self, upstream: str, rebase: subprocess.CompletedProcess[str]) -> None:
         if self._git("rebase", "--abort", check=False).returncode != 0:
+            leftover = self._leftover_rebase_dir()
+            if leftover is not None:
+                raise GitCommandError(
+                    f"git rebase failed: leftover rebase state in {leftover.name}/ "
+                    f"({_first_line(rebase.stderr or rebase.stdout)})",
+                    hint=(
+                        f"{leftover} is left from an earlier rebase; run 'git rebase --quit' "
+                        f"(keeps HEAD and the working tree) or 'git rebase --abort' in {self.repo_root}"
+                    ),
+                )
             # No rebase in progress: the rebase refused to start (not a content conflict).
             raise GitCommandError(
                 f"git rebase failed: {_first_line(rebase.stderr or rebase.stdout)}",
@@ -430,5 +537,7 @@ class GitSink:
                 "reason": result.reason,
                 "execution_id": trailers.get("Execution-Id"),
                 "correlation_id": trailers.get("Correlation-Id"),
+                "recovered_rebase": result.recovered_rebase,
+                "autostash_ref": result.autostash_ref,
             },
         )
