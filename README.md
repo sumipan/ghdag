@@ -795,7 +795,7 @@ Every Python module under `src/ghdag/`.
 | `status.py` | `issue_status`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |
 | `audit/__init__.py` | Package marker |
 | `audit/span.py` | `emit_span` / `make_span_id` latency span writer |
-| `cleanup/__init__.py` | `CleanupResult`, `file_timestamp` |
+| `cleanup/__init__.py` | `CleanupResult` (`actions`, `detections` stdout/stderr line lists), `file_timestamp` |
 | `cleanup/archiver.py` | `QueueArchiver`: moves order / result / stderr files to `<archive>/YYYY-MM/` |
 | `cleanup/link_rewriter.py` | `LinkRewriter`: rewrites wiki links in queue files to archived paths |
 | `cleanup/orchestrator.py` | `cleanup_queue`: the cleanup phases and the catch-all sweep |

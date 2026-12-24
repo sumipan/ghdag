@@ -30,6 +30,8 @@ class OrphanDetector:
         active_uuids: set[str],
         done_uuids: set[str],
         prune_uuids: set[str],
+        *,
+        actions: list[str] | None = None,
     ) -> tuple[int, int, list[tuple[Path, Path]]]:
         """Scan files not present in exec.jsonl and archive them as conditions apply.
 
@@ -51,22 +53,26 @@ class OrphanDetector:
             mtime = file_timestamp(ref_path)
 
             if uuid in done_uuids and mtime <= self._cutoff_ts:
-                all_moved.extend(self._archiver.archive_files(entry, orphan=False))
+                all_moved.extend(
+                    self._archiver.archive_files(entry, orphan=False, actions=actions)
+                )
                 archived_done += 1
                 flag = self._done_dir / uuid
                 if flag.exists():
-                    if self._dry_run:
-                        print(f"[dry] remove jobs/done: {uuid}")
-                    else:
+                    if self._dry_run and actions is not None:
+                        actions.append(f"[dry] remove jobs/done: {uuid}")
+                    elif not self._dry_run:
                         flag.unlink()
             elif uuid not in done_uuids and mtime <= self._orphan_ts:
                 if not self._dry_run:
                     self._done_dir.mkdir(parents=True, exist_ok=True)
                     flag = self._done_dir / uuid
                     flag.write_text(DONE_ORPHAN_ARCHIVED, encoding="utf-8")
-                else:
-                    print(f"[dry] create done marker (orphan): {uuid}")
-                all_moved.extend(self._archiver.archive_files(entry, orphan=True))
+                elif actions is not None:
+                    actions.append(f"[dry] create done marker (orphan): {uuid}")
+                all_moved.extend(
+                    self._archiver.archive_files(entry, orphan=True, actions=actions)
+                )
                 archived_orphan += 1
 
         return archived_done, archived_orphan, all_moved

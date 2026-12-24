@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -155,6 +154,8 @@ def cleanup_queue(
     prune_uuids: set[str] = set()
     detected_uuids: set[str] = set()
     deferred_done_deletes: set[str] = set()
+    actions: list[str] = []
+    detections: list[str] = []
 
     # ── Phase 1: cleanup driven by exec.jsonl ──────────────────────────
     for line in exec_lines:
@@ -178,7 +179,9 @@ def cleanup_queue(
                 done_cutoff_ts = orphan_ts if uuid in stopped_group_uuids else cutoff_ts
                 if mtime <= done_cutoff_ts:
                     # Case A: old → archive + prune
-                    all_moved.extend(archiver.archive_files(entry, orphan=False))
+                    all_moved.extend(
+                        archiver.archive_files(entry, orphan=False, actions=actions)
+                    )
                     deferred_done_deletes.add(uuid)
                     prune_uuids.add(uuid)
                     archived_done += 1
@@ -186,7 +189,7 @@ def cleanup_queue(
             else:
                 # Case C: done present, file missing (stuck)
                 if dry_run:
-                    print(f"[dry] prune stuck exec entry: {uuid}")
+                    actions.append(f"[dry] prune stuck exec entry: {uuid}")
                 prune_uuids.add(uuid)
         else:
             if entry is not None:
@@ -206,8 +209,10 @@ def cleanup_queue(
                             flag = done_dir / uuid
                             flag.write_text(DONE_ORPHAN_ARCHIVED, encoding="utf-8")
                         else:
-                            print(f"[dry] create done marker (orphan): {uuid}")
-                        all_moved.extend(archiver.archive_files(entry, orphan=True))
+                            actions.append(f"[dry] create done marker (orphan): {uuid}")
+                        all_moved.extend(
+                            archiver.archive_files(entry, orphan=True, actions=actions)
+                        )
                         prune_uuids.add(uuid)
                         archived_orphan += 1
                     else:
@@ -217,10 +222,9 @@ def cleanup_queue(
                             if entry.get(k)
                         ]
                         age_days = int((now.timestamp() - mtime) / 86400)
-                        print(
+                        detections.append(
                             f"[cleanup] ORPHAN detected: uuid={uuid}, files={files}, "
-                            f"age={age_days}d (use --auto-repair to fix)",
-                            file=sys.stderr,
+                            f"age={age_days}d (use --auto-repair to fix)"
                         )
                         detected_orphan += 1
                         detected_uuids.add(uuid)
@@ -229,22 +233,21 @@ def cleanup_queue(
                 # Case F: done absent, file missing (dead entry)
                 if auto_repair:
                     if dry_run:
-                        print(f"[dry] prune dead exec entry: {uuid}")
+                        actions.append(f"[dry] prune dead exec entry: {uuid}")
                     prune_uuids.add(uuid)
                 else:
-                    print(
-                        f"[cleanup] DEAD_ENTRY detected: uuid={uuid} (use --auto-repair to fix)",
-                        file=sys.stderr,
+                    detections.append(
+                        f"[cleanup] DEAD_ENTRY detected: uuid={uuid} (use --auto-repair to fix)"
                     )
                     detected_dead += 1
 
-    pruned_exec = pruner.prune(exec_lines, prune_uuids)
+    pruned_exec = pruner.prune(exec_lines, prune_uuids, actions=actions)
 
     for uuid in deferred_done_deletes:
         flag = done_dir / uuid
         if flag.exists():
             if dry_run:
-                print(f"[dry] remove jobs/done: {uuid}")
+                actions.append(f"[dry] remove jobs/done: {uuid}")
             else:
                 flag.unlink()
 
@@ -253,7 +256,7 @@ def cleanup_queue(
     detector = OrphanDetector(queue_dir, done_dir, archiver, cutoff_ts, orphan_ts, dry_run)
     unprotected = {u: e for u, e in by_uuid.items() if u not in protected}
     p2_done, p2_orphan, p2_moved = detector.sweep(
-        unprotected, active_uuids, done_uuids, prune_uuids
+        unprotected, active_uuids, done_uuids, prune_uuids, actions=actions
     )
     archived_done += p2_done
     archived_orphan += p2_orphan
@@ -285,21 +288,24 @@ def cleanup_queue(
         yyyymm = f"{mtime_dt.year}-{mtime_dt.month:02d}"
         dest_dir = archive_dir / yyyymm / "extras"
         if dry_run:
-            print(
+            actions.append(
                 f"[dry] sweep extras: {path.name} → {dest_dir / path.name}"
                 f" (token={token}, age={age_days}d)"
             )
         else:
             dest_dir.mkdir(parents=True, exist_ok=True)
             path.rename(dest_dir / path.name)
-            print(
+            actions.append(
                 f"sweep extras: {path.name} → {dest_dir / path.name}"
                 f" (token={token}, age={age_days}d)"
             )
         swept_extras += 1
 
     redo_state.remove_stale_states(
-        redo_state.state_dir(queue_dir), all_exec_uuids - prune_uuids, dry_run=dry_run
+        redo_state.state_dir(queue_dir),
+        all_exec_uuids - prune_uuids,
+        dry_run=dry_run,
+        actions=actions,
     )
 
     rewriter = LinkRewriter(queue_dir, dry_run)
@@ -312,4 +318,6 @@ def cleanup_queue(
         swept_extras=swept_extras,
         detected_orphan=detected_orphan,
         detected_dead=detected_dead,
+        actions=actions,
+        detections=detections,
     )

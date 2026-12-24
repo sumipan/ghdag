@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import cast
 
@@ -25,6 +26,10 @@ def cmd_cleanup(args) -> None:
         dry_run=args.dry_run,
         auto_repair=args.auto_repair,
     )
+    for line in result.detections:
+        print(line, file=sys.stderr)
+    for line in result.actions:
+        print(line)
     if args.auto_repair:
         msg = (
             f"cleanup: archived done={result.archived_done}, "

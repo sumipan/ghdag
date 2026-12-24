@@ -514,6 +514,7 @@ def prune(
     prune_uuids: set[str],
     *,
     dry_run: bool = False,
+    actions: list[str] | None = None,
 ) -> int:
     """Remove lines whose uuid is in ``prune_uuids``. LOCK_EX when writing."""
     path = Path(exec_jsonl_path)
@@ -531,8 +532,8 @@ def prune(
                 uuid_in_line = extract_uuid(line)
                 if uuid_in_line and uuid_in_line in prune_uuids:
                     pruned += 1
-                    if dry_run:
-                        print(f"[dry] prune exec entry: {line.rstrip()[:80]}")
+                    if dry_run and actions is not None:
+                        actions.append(f"[dry] prune exec entry: {line.rstrip()[:80]}")
                 else:
                     new_lines.append(line)
             if pruned > 0 and not dry_run:

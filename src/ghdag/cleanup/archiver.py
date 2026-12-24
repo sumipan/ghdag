@@ -8,7 +8,9 @@ class QueueArchiver:
         self._archive_dir = archive_dir
         self._dry_run = dry_run
 
-    def archive_files(self, entry: dict, orphan: bool) -> list[tuple[Path, Path]]:
+    def archive_files(
+        self, entry: dict, orphan: bool, *, actions: list[str] | None = None
+    ) -> list[tuple[Path, Path]]:
         """Move the files in entry to archive_dir/YYYY-MM/.
 
         Returns:
@@ -23,10 +25,12 @@ class QueueArchiver:
             if p and p.exists():
                 dest = dest_dir / p.name
                 if self._dry_run:
-                    print(f"[dry] archive {label}: {p.name} → {dest}")
+                    if actions is not None:
+                        actions.append(f"[dry] archive {label}: {p.name} → {dest}")
                 else:
                     p.rename(dest)
-                    print(f"archive {label}: {p.name} → {dest}")
+                    if actions is not None:
+                        actions.append(f"archive {label}: {p.name} → {dest}")
                     moved.append((p, dest))
         return moved
 

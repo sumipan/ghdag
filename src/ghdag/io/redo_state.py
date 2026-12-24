@@ -141,7 +141,13 @@ def protected_uuids(exec_lines: Iterable[str], done_uuids: set[str]) -> set[str]
     return protected
 
 
-def remove_stale_states(state_dir: Path, live_uuids: set[str], dry_run: bool = False) -> list[Path]:
+def remove_stale_states(
+    state_dir: Path,
+    live_uuids: set[str],
+    dry_run: bool = False,
+    *,
+    actions: list[str] | None = None,
+) -> list[Path]:
     """Remove state files whose check step has no exec.jsonl line.
 
     ``live_uuids`` are the (lower-cased) uuids still present in exec.jsonl.
@@ -151,8 +157,8 @@ def remove_stale_states(state_dir: Path, live_uuids: set[str], dry_run: bool = F
     for path in _state_files(state_dir):
         if path.stem.lower() in live_uuids:
             continue
-        if dry_run:
-            print(f"[dry] remove redo state: {path.name}")
+        if dry_run and actions is not None:
+            actions.append(f"[dry] remove redo state: {path.name}")
         else:
             path.unlink(missing_ok=True)
         removed.append(path)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -14,6 +14,8 @@ class CleanupResult:
     swept_extras: int = 0
     detected_orphan: int = 0
     detected_dead: int = 0
+    actions: list[str] = field(default_factory=list)
+    detections: list[str] = field(default_factory=list)
 
 
 def file_timestamp(path: Path) -> float:

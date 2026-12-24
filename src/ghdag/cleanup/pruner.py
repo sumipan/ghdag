@@ -14,7 +14,9 @@ class ExecJsonlPruner:
         """Load exec.jsonl and return (list of lines, set of UUIDs)."""
         return exec_jsonl.load_uuids(self._exec_jsonl)
 
-    def prune(self, exec_lines: list[str], prune_uuids: set[str]) -> int:
+    def prune(
+        self, exec_lines: list[str], prune_uuids: set[str], *, actions: list[str] | None = None
+    ) -> int:
         """Remove lines matching prune_uuids and rewrite the file.
 
         ``exec_lines`` is the caller's scan cache. The actual rewrite is
@@ -24,7 +26,9 @@ class ExecJsonlPruner:
             Number of lines removed
         """
         del exec_lines  # scanning is done by the orchestrator; writes re-read by path
-        return exec_jsonl.prune(self._exec_jsonl, prune_uuids, dry_run=self._dry_run)
+        return exec_jsonl.prune(
+            self._exec_jsonl, prune_uuids, dry_run=self._dry_run, actions=actions
+        )
 
     @staticmethod
     def extract_uuid(line: str) -> str | None:
