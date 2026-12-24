@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-import sys
+import logging
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+logger = logging.getLogger(__name__)
 
 _MAX_AUDIT_BYTES = 64 * 1024 * 1024
 
@@ -23,4 +25,4 @@ def _maybe_rotate(audit_path: Path) -> None:
         if audit_path.stat().st_size > _MAX_AUDIT_BYTES:
             _do_rotate(audit_path)
     except OSError as e:
-        print(f"[audit] warning: rotation failed: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: rotation failed: %s", e)

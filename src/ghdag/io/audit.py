@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
-import sys
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, tzinfo
@@ -16,6 +16,8 @@ from ghdag.config.env import pending_env_denied_count
 from ghdag.core.models.metrics import FailureClass
 from ghdag.io._rotate import _MAX_AUDIT_BYTES, _do_rotate, _maybe_rotate
 from ghdag.io.redact import redact_json_value
+
+logger = logging.getLogger(__name__)
 
 _MAX_FRAMES = 5
 
@@ -130,7 +132,7 @@ def write_audit_log(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write audit log: %s", e)
 
 
 def compute_prompt_hash(prompt: str) -> str:
@@ -163,10 +165,7 @@ def write_llm_inference_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(
-            f"[audit] warning: failed to write llm inference audit: {e}",
-            file=sys.stderr,
-        )
+        logger.warning("[audit] warning: failed to write llm inference audit: %s", e)
 
 
 def write_llm_audit_log(
@@ -197,7 +196,7 @@ def write_llm_audit_log(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write audit log: %s", e)
 
 
 def write_task_exit_audit(
@@ -249,7 +248,7 @@ def write_task_exit_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write audit log: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write audit log: %s", e)
 
 
 def write_rate_limit_audit(
@@ -275,7 +274,7 @@ def write_rate_limit_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write rate limit audit: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write rate limit audit: %s", e)
 
 
 def write_task_retry_audit(
@@ -299,7 +298,7 @@ def write_task_retry_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write task retry audit: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write task retry audit: %s", e)
 
 
 def write_task_redo_audit(
@@ -330,7 +329,7 @@ def write_task_redo_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write task redo audit: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write task redo audit: %s", e)
 
 
 def write_quarantine_audit(
@@ -352,7 +351,7 @@ def write_quarantine_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write quarantine audit: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write quarantine audit: %s", e)
 
 
 def write_exec_line_skipped_audit(
@@ -379,10 +378,7 @@ def write_exec_line_skipped_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(
-            f"[audit] warning: failed to write exec line skipped audit: {e}",
-            file=sys.stderr,
-        )
+        logger.warning("[audit] warning: failed to write exec line skipped audit: %s", e)
 
 
 def write_task_skipped_by_upstream_audit(
@@ -409,10 +405,7 @@ def write_task_skipped_by_upstream_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(
-            f"[audit] warning: failed to write task skipped by upstream audit: {e}",
-            file=sys.stderr,
-        )
+        logger.warning("[audit] warning: failed to write task skipped by upstream audit: %s", e)
 
 
 def write_workflow_load_failed_audit(
@@ -439,10 +432,7 @@ def write_workflow_load_failed_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(
-            f"[audit] warning: failed to write workflow load failed audit: {e}",
-            file=sys.stderr,
-        )
+        logger.warning("[audit] warning: failed to write workflow load failed audit: %s", e)
 
 
 def write_repair_turn_audit(
@@ -473,7 +463,7 @@ def write_repair_turn_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        print(f"[audit] warning: failed to write repair turn audit: {e}", file=sys.stderr)
+        logger.warning("[audit] warning: failed to write repair turn audit: %s", e)
 
 
 def _capture_caller_stack() -> list[str]:

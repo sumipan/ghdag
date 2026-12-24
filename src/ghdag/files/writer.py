@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
-import sys
 import tempfile
 from pathlib import Path
 
 from ghdag.config.project import resolve_settings
 from ghdag.core.models.files import PathTraversalError, WriteResult
 from ghdag.io.audit import append_audit_record, now_ts
+
+logger = logging.getLogger(__name__)
 
 
 def write_md_write_audit(
@@ -82,6 +84,6 @@ def md_write(
             **audit_kwargs,
         )
     except OSError as e:
-        print(f"[md_write] warning: failed to write audit log: {e}", file=sys.stderr)
+        logger.warning("[md_write] warning: failed to write audit log: %s", e)
 
     return WriteResult(path=path, bytes_written=bytes_written)

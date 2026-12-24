@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import sys
+import logging
 from pathlib import Path
 
 from ghdag.config.project import resolve_settings
@@ -8,6 +8,8 @@ from ghdag.core.models.files import AppendStatus, PathTraversalError, PromoteRes
 from ghdag.files.append import md_append
 from ghdag.files.reader import md_read
 from ghdag.io.audit import append_audit_record, now_ts
+
+logger = logging.getLogger(__name__)
 
 
 def _write_promote_audit(
@@ -86,7 +88,7 @@ def md_promote(
             status=promote_status.value,
         )
     except OSError as e:
-        print(f"[md_promote] warning: failed to write audit log: {e}", file=sys.stderr)
+        logger.warning("[md_promote] warning: failed to write audit log: %s", e)
 
     return PromoteResult(
         status=promote_status,
