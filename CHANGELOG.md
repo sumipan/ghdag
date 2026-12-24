@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- Internal writers, locks, and JSONL appends now use the `ghdag.io.atomic` helpers (temp files are fsynced and named `.<name>.<random>.tmp`; audit appends now take a lock), with no public API change.
 - Added public read helpers for on-disk JSONL artifacts: `ghdag.io.read_audit_records`, `ghdag.io.read_latest_rate_limit` (`RateLimitSnapshot`), `ghdag.metrics.read_metrics_records`, and `ghdag.quota.read_quota_reports` (`QuotaReportLine`). `ghdag.io.append_audit_record` is now exported from `ghdag.io` as well.
 - Added `ghdag.io.atomic` helpers `atomic_write_bytes`, `atomic_write_text`, `atomic_write_json`, `file_lock`, `append_jsonl` and `read_jsonl`; `SessionStore._atomic_write`, `_node_state._atomic_write_json` and `completion_facts._atomic_write_bytes` now call them (session store and node state writes also `fsync` before replace).
 - Added `ghdag.operations`: a single table of CLI commands and MCP tools; the MCP tool list is built from it; `tools/list` output is unchanged.
