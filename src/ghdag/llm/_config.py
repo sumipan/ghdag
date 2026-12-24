@@ -8,7 +8,9 @@ import yaml
 
 from ghdag.config.project import resolve_settings
 from ghdag.core.engine_spec import ENGINE_SPECS
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import ConfigError, GhdagError
+
+_MOVED_MODELS_FILE = "llm-models.yml"
 
 
 class ConfigLoadError(GhdagError, ValueError):
@@ -25,9 +27,9 @@ def load_engine_models(
 
     Args:
         config_path: YAML file path. If None, resolved in this order:
-            1. models in .ghdag/ (resolve_settings)
-            2. llm-models.yml in cwd
-            3. No models file: an empty list for every engine in ENGINE_SPECS
+            1. models in .ghdag/ (resolve_settings): .ghdag/models.yml or the
+               models key of .ghdag/config.yml
+            2. No models file: an empty list for every engine in ENGINE_SPECS
 
     Returns:
         {"claude": ["opus-4-6", ...], "cursor": ["composer-2", ...]} from the
@@ -37,7 +39,11 @@ def load_engine_models(
     Raises:
         ConfigLoadError: config_path specified but does not exist, the file
             cannot be read, is not valid YAML, or has an invalid structure
-            (missing engines key, wrong types, etc.)
+            (missing engines key, wrong types, etc.); or the models key of
+            .ghdag/config.yml points at a file that does not exist
+        ConfigError: (code LLM_MODELS_FILE_MOVED) a models file named
+            like the old working-directory one exists in cwd and no models
+            file is configured under .ghdag/
     """
     if config_path is not None:
         path = Path(config_path)
@@ -48,17 +54,29 @@ def load_engine_models(
             )
         return _load_and_validate(path)
 
-    # .ghdag/
-    env_path = resolve_settings().llm_models
-    if env_path:
-        env_file = Path(env_path)
-        if env_file.exists():
-            return _load_and_validate(env_file)
+    models_path = resolve_settings().llm_models
+    if models_path:
+        models_file = Path(models_path)
+        if not models_file.exists():
+            raise ConfigLoadError(
+                f"Models file not found: {models_path}",
+                hint=(
+                    f"create {models_path}, or fix or delete the models key "
+                    "in .ghdag/config.yml"
+                ),
+            )
+        return _load_and_validate(models_file)
 
-    # cwd
-    cwd_path = Path.cwd() / "llm-models.yml"
-    if cwd_path.exists():
-        return _load_and_validate(cwd_path)
+    moved = Path.cwd() / _MOVED_MODELS_FILE
+    if moved.exists():
+        raise ConfigError(
+            f"{moved}: move it to .ghdag/models.yml",
+            code="LLM_MODELS_FILE_MOVED",
+            hint=(
+                "move the file to .ghdag/models.yml or set models in "
+                f".ghdag/config.yml; ./{_MOVED_MODELS_FILE} is no longer read"
+            ),
+        )
 
     # fallback: no restriction
     return {name: [] for name in ENGINE_SPECS}

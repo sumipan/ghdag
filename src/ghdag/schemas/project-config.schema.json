@@ -29,7 +29,7 @@
     "models": {
       "type": "string",
       "minLength": 1,
-      "description": "Path to the LLM models YAML (overrides .ghdag/models.yml default). The file is an optional allowlist: when present, it restricts the models each engine accepts; without it, models are unrestricted."
+      "description": "Path to the LLM models YAML (overrides .ghdag/models.yml default). The file is an optional allowlist: when present, it restricts the models each engine accepts; without it, models are unrestricted. A missing file at this path is an error (LLM_MODELS_CONFIG_INVALID)."
     },
     "language": {
       "type": "string",
@@ -78,7 +78,7 @@
     {
       "engine_modules": ["my_host.engines"],
       "call_observers": ["my_host.observers:on_call"],
-      "models": "configs/llm-models.yml",
+      "models": "configs/models.yml",
       "language": "configs/language.yml"
     }
   ]

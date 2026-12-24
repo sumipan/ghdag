@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **Breaking:** `./llm-models.yml` is no longer read; when it exists and no models file is configured under `.ghdag/`, `load_engine_models` raises `ConfigError` (`LLM_MODELS_FILE_MOVED`). A `models` key in `.ghdag/config.yml` that points at a missing file now raises `ConfigLoadError` (`LLM_MODELS_CONFIG_INVALID`) instead of falling back. Migration: move the file to `.ghdag/models.yml` (or set `models` in `.ghdag/config.yml`), and fix or delete a `models` key that points at a missing file.
 - **Breaking:** `default_check_rejected` is no longer exported from `ghdag.dag`, and `write_task_exit_audit` and `TemplateOrderBuilder` are no longer exported from `ghdag.pipeline`. `from ghdag.dag import default_check_rejected`, `from ghdag.pipeline import write_task_exit_audit` and `from ghdag.pipeline import TemplateOrderBuilder` now fail. Use `InlineOrderBuilder` or `ghdag.pipeline.llm_pipeline.build_order_builders` for order builders; the two helper functions have no replacement. The definitions are unchanged.
 
 

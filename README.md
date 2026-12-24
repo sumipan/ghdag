@@ -975,7 +975,7 @@ Paths in the settings are resolved against the working directory (not against `.
 | File | Decides | When it is missing |
 |---|---|---|
 | `config.yml` | The keys in the next table | Every key takes its default |
-| `models.yml` | Optional engine -> allowed-model lists ([format](#models-file-modelsyml)) | `./llm-models.yml`, else no restriction |
+| `models.yml` | Optional engine -> allowed-model lists ([format](#models-file-modelsyml)) | No restriction |
 | `language.yml` | State labels, Web UI strings and question suffixes ([format](#language-pack-languageyml)) | The bundled English pack |
 | `redact.txt` | Secret patterns for audit records, task events and stderr artifacts ([format](#task-environment)) | The built-in patterns |
 | `vcs.yml` | Git sinks for `ghdag.vcs.get_sink` ([format](#vcs-sink-config-vcsyml)) | `get_sink` returns `NullSink` |
@@ -1012,7 +1012,7 @@ These raise `ConfigError` (exit code 3):
 - `PROJECT_CONFIG_INVALID`: `config.yml` is not valid YAML, its top level is not a mapping, a `call_observers` entry is not `module:callable`, or a `repositories` entry is not `owner/repo`.
 - `PROJECT_FILE_RENAMED`: `.ghdag/redact.yml` exists and `config.yml` has no `redact` key; rename it to `redact.txt`.
 
-A `models` path that points at a missing file is not an error: the lookup silently moves on to `./llm-models.yml` and then to no restriction.
+A `models` path that points at a missing file raises `ConfigLoadError` (`LLM_MODELS_CONFIG_INVALID`). An `llm-models.yml` in the working directory with no models file under `.ghdag/` raises `ConfigError` (`LLM_MODELS_FILE_MOVED`).
 
 ### Moved environment variables
 
@@ -1165,7 +1165,7 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 
 ### Models file (`models.yml`)
 
-Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`), `./llm-models.yml`; if none exists, models are unrestricted.
+Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`); if neither applies, models are unrestricted.
 
 ```yaml
 engines:
@@ -1289,7 +1289,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 | `ModelValidationError` | `GhdagError` | `STEP_MODEL_INVALID` | 3 | `ghdag.pipeline.config` | Invalid model configuration |
 | `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` | An append would duplicate an active task UUID or idempotency key |
 | `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (also `ghdag.llm`) | Unknown engine, or model not in the allow-list |
-| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure |
+| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
 | `AdapterNotFoundError` | `GhdagError`, `ValueError` | `ADAPTER_NOT_FOUND` | 3 | `ghdag.core.command` | No command adapter for an engine name |
 | `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` | Invalid reply block in an engine result |
 | `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
@@ -1363,9 +1363,10 @@ Some errors use a base exception type with a more specific `code`:
 | `PROJECT_CONFIG_INVALID` | `ConfigError` | 3 | `.ghdag/config.yml` is not valid YAML, is not a mapping, or has a `call_observers` entry that is not `module:callable` |
 | `PROJECT_CONFIG_TYPE` | `ConfigError` | 3 | A `.ghdag/config.yml` value has the wrong type |
 | `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` has an unknown key |
+| `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured under `.ghdag/`; move it to `.ghdag/models.yml` |
 | `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
 | `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, lacks `sinks.<name>`, or has an invalid sink key |
-| `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure |
+| `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
 | `ENGINE_MODULE_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported |
 | `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A `call_observers` entry cannot be imported or is not callable |
 | `WORKFLOW_FILE_MISPLACED` | `ValidationError` | 3 | A workflow YAML file sits directly in the workflows directory instead of `<folder>/workflow.yml` |

@@ -17,7 +17,7 @@ def test_no_models_file_is_unrestricted(tmp_path, monkeypatch) -> None:
     pytest.raises(EngineModelError, validate_engine_model, "shell", None)
 def test_models_file_restricts(tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path); monkeypatch.setattr(ghdag.llm.engines, "_ENGINE_MODELS", None)
-    (tmp_path / "llm-models.yml").write_text("engines:\n  cursor: [composer-2.5]\n")
+    (tmp_path / ".ghdag").mkdir(); (tmp_path / ".ghdag" / "models.yml").write_text("engines:\n  cursor: [composer-2.5]\n")
     assert validate_engine_model("cursor", "composer-2.5") == "composer-2.5" and _code("cursor", "composer-9") == "MODEL_NOT_ALLOWED"
 @pytest.mark.parametrize(("adapter", "stdout", "stderr", "expected"), [
     (get_output_adapter("claude"), b'{"type":"result","subtype":"success","is_error":true,"result":"There\'s an issue with the selected model (claude-nope). It may not exist or you may not have access to it. Run --model to pick a different model."}\n', b"", FailureClass.REJECTED),
