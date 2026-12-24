@@ -1,0 +1,29 @@
+capture-date=2026-12-24T12:16:05Z cli=cursor-agent version=2026.12.23-045d656 exit=137
+--- stdout ---
+{"type":"system","subtype":"init","apiKeySource":"env","cwd":"<redacted>","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","model":"Composer 2.5","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Before calling any tool, your first assistant message must be exactly: phase one. Then use grep once with pattern \"name\" on pyproject.toml. After the tool completes, your final message must be exactly: fixture ok"}]},"session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b"}
+{"type":"thinking","subtype":"delta","text":"The","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556363}
+{"type":"thinking","subtype":"delta","text":" user","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556369}
+{"type":"thinking","subtype":"delta","text":" wants","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556369}
+{"type":"thinking","subtype":"delta","text":" me","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556370}
+{"type":"thinking","subtype":"delta","text":" to","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556409}
+{"type":"thinking","subtype":"delta","text":" follow","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556455}
+{"type":"thinking","subtype":"delta","text":" very","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556573}
+{"type":"thinking","subtype":"delta","text":" specific","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556619}
+{"type":"thinking","subtype":"delta","text":" instruct","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556706}
+{"type":"thinking","subtype":"delta","text":"ions:\n\nThe first assistant","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556778}
+{"type":"thinking","subtype":"delta","text":" message must be exactly","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556889}
+{"type":"thinking","subtype":"delta","text":" \"phase one.\"","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114556914}
+{"type":"thinking","subtype":"delta","text":"\n\nThen grep for \"name\"","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114557754}
+{"type":"thinking","subtype":"delta","text":" in pyproject.toml. ","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114557829}
+{"type":"thinking","subtype":"delta","text":"The final message must","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114557873}
+{"type":"thinking","subtype":"delta","text":" be exactly \"fixture","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114557952}
+{"type":"thinking","subtype":"delta","text":" ok\".","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114557995}
+{"type":"thinking","subtype":"completed","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114558768}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"phase"}]},"session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114558769}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":" one"}]},"session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114558769}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":".\n"}]},"session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114558769}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"phase one.\n"}]},"session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","model_call_id":"e95cb389-173f-46cd-9125-3c5c4d9dd2a5-0-okbh","timestamp_ms":1798114558834}
+{"type":"tool_call","subtype":"started","call_id":"call-e16e6b87-e142-4fc3-8799-80b692d8e49d-composer_call_83HEPFu7\nfc_c9e72f0b-05ba-9594-bcfb-3f184a01a552_0","tool_call":{"grepToolCall":{"args":{"pattern":"name","path":"<redacted>","outputMode":"content","caseInsensitive":false,"multiline":false,"toolCallId":"call-e16e6b87-e142-4fc3-8799-80b692d8e49d-composer_call_83HEPFu7\nfc_c9e72f0b-05ba-9594-bcfb-3f184a01a552_0","offset":0}},"hookAdditionalContexts":[],"toolCallId":"call-e16e6b87-e142-4fc3-8799-80b692d8e49d-composer_call_83HEPFu7\nfc_c9e72f0b-05ba-9594-bcfb-3f184a01a552_0","startedAtMs":"1798114558787"},"model_call_id":"e95cb389-173f-46cd-9125-3c5c4d9dd2a5-0-okbh","session_id":"4867369e-7f1e-4cb5-8267-8ddb50f3162b","timestamp_ms":1798114558834}
+
+--- stderr ---
