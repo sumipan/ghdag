@@ -18,11 +18,9 @@ __all__ = [
     "AdapterNotFoundError",
     "EngineAdapter",
     "_GenericAdapter",
-    "_build_claude_flags",
-    "_build_codex_flags",
-    "_build_cursor_flags",
     "_dedupe_extra_args",
     "build_llm_cmd",
+    "build_permission_flags",
     "get_command_adapter",
     "inject_resume",
     "render_exec_command",
@@ -243,6 +241,40 @@ def _resolve_permission_flag_builder(
             hint="permission_flag_builder must name a callable",
         )
     return cast(Callable[[Permission, bool], list[str]], builder)
+
+
+def _permission_flags(
+    spec: EngineSpec,
+    permission: Permission,
+    dangerously_skip_permissions: bool,
+) -> list[str]:
+    builder = _resolve_permission_flag_builder(spec)
+    if builder:
+        return builder(permission, dangerously_skip_permissions)
+    if dangerously_skip_permissions and spec.danger_flag:
+        return [spec.danger_flag]
+    return []
+
+
+def build_permission_flags(
+    engine: str,
+    permission: Permission = TEXT_ONLY,
+    dangerously_skip_permissions: bool = False,
+) -> list[str]:
+    """Return the permission flags that build_llm_cmd adds for an engine.
+
+    Raises:
+        ConfigError: the engine is not registered (code ENGINE_UNKNOWN).
+    """
+    spec = ENGINE_SPECS.get(engine)
+    if spec is None:
+        available = sorted(ENGINE_SPECS)
+        raise ConfigError(
+            f"Unknown engine: {engine!r}. Available: {available}",
+            code="ENGINE_UNKNOWN",
+            hint=f"use one of the registered engines: {', '.join(available)}",
+        )
+    return _permission_flags(spec, permission, dangerously_skip_permissions)
 
 
 def render_exec_command(
@@ -496,11 +528,8 @@ def build_llm_cmd(
         if resume_session_id and spec.resume_style == "flag":
             cmd += ["--resume", resume_session_id]
 
-    builder = _resolve_permission_flag_builder(spec) if spec else None
-    if builder:
-        cmd += builder(permission, dangerously_skip_permissions)
-    elif dangerously_skip_permissions and spec and spec.danger_flag:
-        cmd.append(spec.danger_flag)
+    if spec:
+        cmd += _permission_flags(spec, permission, dangerously_skip_permissions)
 
     if isolation and spec:
         cmd += list(spec.isolation_args)

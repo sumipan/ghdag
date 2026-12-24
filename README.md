@@ -388,7 +388,7 @@ Helpers that have no package-level export and are imported from their module:
 | `ghdag.maintenance` | `validate_exec_jsonl(exec_jsonl_path)`, `repair_exec_jsonl(exec_jsonl_path, *, dry_run=False)`, `repair_jobs_done(exec_jsonl_path, done_dir, *, dry_run=False)` |
 | `ghdag.github_client` | `create_github_client`, `create_github_clients(*, token=None, rate_limit_max_wait_sec=None)` |
 | `ghdag.cleanup.orchestrator` | `cleanup_queue(queue_dir, archive_dir, done_dir, exec_jsonl, cutoff_days=1, orphan_days=7, dry_run=False, auto_repair=False) -> CleanupResult`; raises `GhdagError` (`QUEUE_DIR_NOT_FOUND`) when the queue directory does not exist |
-| `ghdag.core.command` | `render_exec_command`, `build_llm_cmd`, `inject_resume` |
+| `ghdag.core.command` | `render_exec_command`, `build_llm_cmd`, `build_permission_flags`, `inject_resume` |
 | `ghdag.core.vocabulary` | Done-marker constants (`DONE_*`), `QUEUE_FILE_RE`, reply-block vocabulary, fan-out separator |
 | `ghdag.pipeline.status` | `task_status`, `state_label(state_id, pack=None)` and the `STATE_*` identifiers |
 | `ghdag.pipeline.llm_pipeline` | `build_order_builders(workflows) -> dict[str, OrderBuilder]` |
@@ -821,7 +821,7 @@ Every Python module under `src/ghdag/`.
 | `config/language.py` | Language packs: state labels, UI strings, question suffixes |
 | `core/__init__.py` | Primitives shared by intake and execution |
 | `core/capabilities.py` | `Permission` and the `PERMISSIONS` presets |
-| `core/command.py` | Engine command lines (`render_exec_command`, `build_llm_cmd`) and command adapters (`AdapterNotFoundError`) |
+| `core/command.py` | Engine command lines (`render_exec_command`, `build_llm_cmd`, `build_permission_flags`) and command adapters (`AdapterNotFoundError`) |
 | `core/container.py` | `container_prefix`: the `docker run` prefix of the container sandbox |
 | `core/engine_spec.py` | `EngineSpec`, `InputMode`, `PromptFlag`, `ENGINE_SPECS` |
 | `core/exceptions.py` | `GhdagError` and the GitHub API exception hierarchy |
@@ -1299,6 +1299,7 @@ Some errors use a base exception type with a more specific `code`:
 | `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
 | `ENGINE_INPUT_MODE_INVALID` | `ConfigError` | 3 | `render_exec_command` with an `EngineSpec` whose `input_mode` is unknown |
 | `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
+| `ENGINE_UNKNOWN` | `ConfigError` | 3 | `build_permission_flags` with an engine that is not registered |
 | `TASK_RESULT_TIMEOUT` | `TaskResultTimeoutError` | 1 | `wait_result` timed out before the task's done marker appeared |
 | `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |

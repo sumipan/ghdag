@@ -21,12 +21,7 @@ from typing import cast
 
 from ghdag.config.project import resolve_settings
 from ghdag.core.capabilities import TEXT_ONLY, Permission
-from ghdag.core.command import (
-    _build_claude_flags,
-    _build_codex_flags,
-    _build_cursor_flags,
-    build_llm_cmd,
-)
+from ghdag.core.command import build_llm_cmd
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
 from ghdag.core.exceptions import ConfigError, EngineCapabilityError, LLMParseError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
@@ -76,9 +71,6 @@ __all__ = [
     "validate_engine_model",
     "ENGINE_DEFAULTS",
     "TIMEOUT_RETURNCODE",
-    "_build_claude_flags",
-    "_build_codex_flags",
-    "_build_cursor_flags",
     "supports_capability",
 ]
 
