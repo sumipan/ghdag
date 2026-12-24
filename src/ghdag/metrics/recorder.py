@@ -10,8 +10,8 @@ from numbers import Real
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
-from ghdag.io.audit import epoch_ts
 from ghdag.io.atomic import append_jsonl
+from ghdag.io.audit import epoch_ts
 
 logger = logging.getLogger(__name__)
 

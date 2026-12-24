@@ -18,8 +18,8 @@ from datetime import datetime
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError, GhdagError
-from ghdag.io.audit import append_audit_record, now_ts
 from ghdag.io.atomic import file_lock
+from ghdag.io.audit import append_audit_record, now_ts
 
 __all__ = [
     "CommitResult",

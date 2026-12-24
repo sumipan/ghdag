@@ -5,8 +5,8 @@ from pathlib import Path
 
 from ghdag.config.project import resolve_settings
 from ghdag.core.models.files import PathTraversalError, WriteResult
-from ghdag.io.audit import append_audit_record, now_ts
 from ghdag.io.atomic import atomic_write_bytes
+from ghdag.io.audit import append_audit_record, now_ts
 
 logger = logging.getLogger(__name__)
 
