@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import copy
-import fcntl
 import json
 import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -16,6 +14,7 @@ from typing import Any, Callable, Literal, NoReturn, cast
 from ghdag.config.env import ghdag_quota_view
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import QuotaWindow
+from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import append_audit_record
 
 QuotaStatus = Literal["available", "paused"]
@@ -805,39 +804,15 @@ class QuotaGate:
         self._state_path.parent.mkdir(parents=True, exist_ok=True)
         state = dict(state)
         state.pop("deferred_tasks", None)
-        fd, tmp_name = tempfile.mkstemp(
-            prefix=f".{self._state_path.name}.",
-            suffix=".tmp",
-            dir=str(self._state_path.parent),
+        atomic_write_text(
+            self._state_path,
+            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
         )
-        tmp_path = Path(tmp_name)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                json.dump(state, fh, ensure_ascii=False, indent=2, sort_keys=True)
-                fh.flush()
-                os.fsync(fh.fileno())
-            os.replace(tmp_path, self._state_path)
-        finally:
-            if tmp_path.exists():
-                tmp_path.unlink()
 
     def _lock(self, *, exclusive: bool):
         """Private: use read_state() / modify()."""
         self._lock_path.parent.mkdir(parents=True, exist_ok=True)
-        fh = open(self._lock_path, "a+", encoding="utf-8")
-        op = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
-        fcntl.flock(fh, op)
-
-        class _LockCtx:
-            def __enter__(self_nonlocal):
-                return fh
-
-            def __exit__(self_nonlocal, exc_type, exc, tb):
-                fcntl.flock(fh, fcntl.LOCK_UN)
-                fh.close()
-                return False
-
-        return _LockCtx()
+        return file_lock(self._lock_path, exclusive=exclusive)
 
     def _audit_state_changed(
         self,

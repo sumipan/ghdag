@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import re
 from pathlib import Path
 
 from ghdag.core.exceptions import GhdagError, InputFileNotFoundError
+from ghdag.io.atomic import file_lock
 from ghdag.core.models.files import AppendResult, AppendStatus, PathTraversalError
 
 _NEXT_HEADING_RE = re.compile(r"^#{1,6}\s+")
@@ -132,8 +132,7 @@ def md_append(
     body_hash = _hash16(body)
 
     with open(resolved, "r+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+        with file_lock(resolved):
             content = f.read()
             status, new_content = _process_append(
                 content, section, body, body_hash, idempotency_key
@@ -149,8 +148,6 @@ def md_append(
                 f.seek(0)
                 f.write(new_content)
                 f.truncate()
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
     return AppendResult(
         status=status,

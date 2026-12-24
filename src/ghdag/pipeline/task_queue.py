@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import json
 import os
 import string
-import tempfile
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -15,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from ghdag.core.exceptions import ConfigError, EnginePausedError
 from ghdag.io import exec_jsonl
+from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import AuditContext, file_ts
 from ghdag.pipeline.llm_pipeline import redo_range, validate_depends
 from ghdag.pipeline.order import OrderBuilder, _check_missing_vars
@@ -175,28 +173,18 @@ class TaskQueue:
     ) -> int:
         key = exec_jsonl.handler_generation_key(workflow_name, handler_name, issue_number)
         self._state_dir.mkdir(parents=True, exist_ok=True)
-        with open(self._generations_path, "a+", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                f.seek(0)
-                raw = f.read()
-                data: dict[str, int] = json.loads(raw) if raw.strip() else {}
-                current = int(data.get(key, 0)) if isinstance(data.get(key, 0), int) else 0
-                new_value = current + 1
-                data[key] = new_value
-                fd, tmp = tempfile.mkstemp(dir=str(self._state_dir), suffix=".tmp")
-                try:
-                    with os.fdopen(fd, "w") as tf:
-                        json.dump(data, tf, ensure_ascii=False, indent=2)
-                        tf.write("\n")
-                    os.replace(tmp, str(self._generations_path))
-                except BaseException:
-                    with contextlib.suppress(OSError):
-                        os.unlink(tmp)
-                    raise
-                return new_value
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        path = self._generations_path
+        with file_lock(path):
+            raw = path.read_text(encoding="utf-8") if path.exists() else ""
+            data: dict[str, int] = json.loads(raw) if raw.strip() else {}
+            current = int(data.get(key, 0)) if isinstance(data.get(key, 0), int) else 0
+            new_value = current + 1
+            data[key] = new_value
+            atomic_write_text(
+                path,
+                json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+            )
+            return new_value
 
     def find_records_by_idempotency_key(self, key: str) -> list[dict]:
         return exec_jsonl.find_records_by_idempotency_key(self._exec_jsonl_path, key)
@@ -268,14 +256,8 @@ class TaskQueue:
             content = content + order_footer_fn(ts, order_uuid, engine)
         filename = f"{ts}-{engine}-order-{order_uuid}.md"
         path = os.path.join(queue_dir, filename)
-        with open(path, "a+", encoding="utf-8") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            try:
-                f.seek(0)
-                f.truncate()
-                f.write(content)
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        with file_lock(path):
+            atomic_write_text(path, content)
         return filename
 
     def enqueue(

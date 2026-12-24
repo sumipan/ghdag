@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -14,6 +13,7 @@ from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.dag import Task
 from ghdag.core.ports.quota import QuotaAdmissionPort
+from ghdag.io.atomic import file_lock
 from ghdag.io.audit import AuditContext, write_audit_log
 from ghdag.io.done import is_done
 
@@ -158,11 +158,8 @@ def read(exec_jsonl_path: Path) -> str:
     """Read the entire exec.jsonl under LOCK_SH and return its text."""
     path = Path(exec_jsonl_path)
     with open(path, encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_SH)
-        try:
+        with file_lock(path, exclusive=False):
             return f.read()
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
@@ -359,9 +356,8 @@ def append(
     exec_done_dir = (
         done_dir if done_dir is not None else resolve_runtime_paths(path).done_dir
     )
-    with open(path, "a+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+    with file_lock(path):
+        with open(path, "a+", encoding="utf-8") as f:
             f.seek(0)
             existing = f.read()
             queued = _uuids_in_jsonl_text(existing)
@@ -376,8 +372,6 @@ def append(
                 queued.add(uuid)
             f.seek(0, os.SEEK_END)
             f.write("\n".join(lines) + "\n")
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
     if quota_gate is not None:
         for rec in records:
@@ -419,8 +413,7 @@ def remove_by_predicate(
         return 0
 
     with open(path, "r+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+        with file_lock(path):
             lines = f.readlines()
             new_lines: list[str] = []
             removed = 0
@@ -441,8 +434,6 @@ def remove_by_predicate(
                 f.seek(0)
                 f.writelines(new_lines)
                 f.truncate()
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
     return removed
 
@@ -453,9 +444,8 @@ def remove_by_uuids(exec_jsonl_path: Path, uuids: set[str]) -> int:
     if not path.exists():
         return 0
 
-    with open(path, "a+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+    with file_lock(path):
+        with open(path, "a+", encoding="utf-8") as f:
             f.seek(0)
             lines = f.readlines()
             new_lines: list[str] = []
@@ -477,8 +467,6 @@ def remove_by_uuids(exec_jsonl_path: Path, uuids: set[str]) -> int:
                 f.seek(0)
                 f.truncate()
                 f.writelines(new_lines)
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
     return removed
 
 
@@ -521,9 +509,8 @@ def prune(
     if not path.exists():
         return 0
 
-    with open(path, "a+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+    with file_lock(path):
+        with open(path, "a+", encoding="utf-8") as f:
             f.seek(0)
             lines = f.readlines()
             pruned = 0
@@ -540,8 +527,6 @@ def prune(
                 f.seek(0)
                 f.truncate()
                 f.writelines(new_lines)
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
     return pruned
 
 
@@ -567,9 +552,8 @@ def validate(exec_jsonl_path: Path) -> list[tuple[int, str]]:
 def repair(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
     """Remove lines that fail json.loads (and blank lines). LOCK_EX when writing."""
     path = Path(exec_jsonl_path)
-    with open(path, "a+", encoding="utf-8") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
+    with file_lock(path):
+        with open(path, "a+", encoding="utf-8") as f:
             f.seek(0)
             lines = f.readlines()
             keep: list[str] = []
@@ -588,7 +572,5 @@ def repair(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
                 f.seek(0)
                 f.truncate()
                 f.writelines(keep)
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
     return removed

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import logging
 import os
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from ghdag.core.models.metrics import FailureClass
+from ghdag.io.atomic import file_lock
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -89,14 +89,10 @@ def mark_done(exec_done_dir: str | Path, uuid: str, status: str | int) -> None:
     d = str(exec_done_dir)
     os.makedirs(d, exist_ok=True)
     body = _format_done_body(status)
-    with open(os.path.join(d, uuid), "a+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
-        try:
-            f.seek(0)
-            f.truncate()
+    marker_path = os.path.join(d, uuid)
+    with file_lock(marker_path):
+        with open(marker_path, "w", encoding="utf-8") as f:
             f.write(body)
-        finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def load_done_from_dir(exec_done_dir: str | Path) -> set[str]:
