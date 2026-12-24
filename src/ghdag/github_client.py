@@ -25,7 +25,6 @@ from typing import Any, cast
 
 from ghdag.config.env import github_repositories_raw, github_token
 from ghdag.config.project import load_project_config, resolve_settings
-from ghdag.io.atomic import atomic_write_bytes
 from ghdag.core.exceptions import (
     AuthError,
     ConfigError,
@@ -37,6 +36,7 @@ from ghdag.core.exceptions import (
     RateLimitError,
 )
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS, ForgePort
+from ghdag.io.atomic import atomic_write_bytes
 
 logger = logging.getLogger(__name__)
 
