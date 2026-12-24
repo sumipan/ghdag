@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Added a convention test that checks the property names in the bundled workflow-config, reply-block and project-config schemas against the loader key constants.
+
 
 ## 0.166.0 - 2026-12-24
 
