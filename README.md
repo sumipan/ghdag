@@ -313,7 +313,7 @@ The top-level package exports one name, `GhdagError` (the base class of every gh
 |---|---|
 | `ghdag` | `GhdagError` |
 | `ghdag.cli` | `main` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
+| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `default_check_rejected`, `execute_recover`, `find_reply_block`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `parse_reply_block`, `parse_wait_quota_signal`, `plan_recover`, `running_uuids_from_queue_dir` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge` |
 | `ghdag.io` | `done`, `exec_jsonl`, `queue`, `redact` |

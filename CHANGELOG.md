@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+- `NodeState`, `audit_node_drain_started`, `audit_node_drain_resumed` and `load_nodes` are now exported from `ghdag.dag`, and the `ghdag node` commands import them from there.
 - Added `ghdag.core.command.build_permission_flags(engine, permission, dangerously_skip_permissions)`, which returns the permission flags `build_llm_cmd` adds for an engine and raises `ConfigError` (`ENGINE_UNKNOWN`) for an engine that is not registered. `_build_claude_flags`, `_build_codex_flags` and `_build_cursor_flags` are no longer in the `__all__` of `ghdag.core.command` or `ghdag.llm.engines`, and `ghdag.llm.engines` no longer imports them.
 - The step status helpers in `ghdag.status` are now public and listed in `__all__`: `compute_step_status` (was `_step_status_core`), `read_step_records` (was `_read_step_records`) and `to_recover_status` (was `_to_recover_status`). Signatures and behavior are unchanged. The old private names were removed without aliases.
 - Language pack errors from `load_language_pack` now set specific error codes (`LANGUAGE_PACK_UNREADABLE`, `LANGUAGE_PACK_UNKNOWN_KEY`, `LANGUAGE_PACK_INVALID`) and hints (listing the allowed keys for `LANGUAGE_PACK_UNKNOWN_KEY`), and every `NODES_FILE_INVALID` error from `load_nodes` now carries a hint describing the expected file or entry shape. Messages and the `GhdagError` exception class are unchanged.

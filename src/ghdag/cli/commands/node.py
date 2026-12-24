@@ -8,12 +8,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import GhdagError
-from ghdag.dag._node_state import (
+from ghdag.dag import (
     NodeState,
     audit_node_drain_resumed,
     audit_node_drain_started,
+    load_nodes,
 )
-from ghdag.dag._nodes import load_nodes
 
 
 def _resolve_state_dir(state_dir: str | None) -> Path:
