@@ -477,7 +477,7 @@ With `sandbox="container"`, the commands written to `exec.jsonl` wrap the claude
 |---|---|---|---|
 | `claude` | `claude` | `claude-sonnet-4-6` | `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5-20251001` |
 | `codex` | `codex exec -` | `gpt-5.6-terra` | `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4-mini` |
-| `cursor` | `cursor-agent` | `auto` | `auto`, `composer-2`, `composer-2-fast`, `gpt-5.2`, `gpt-5.3-codex`, `gpt-5.3-codex-fast`, `gpt-5.3-codex-high`, `gpt-5.3-codex-high-fast`, `gpt-5.4-medium-fast` |
+| `cursor` | `cursor-agent` | `auto` | `auto`, `composer-2`, `composer-2-fast`, `composer-2.5`, `gpt-5.2`, `gpt-5.3-codex`, `gpt-5.3-codex-fast`, `gpt-5.3-codex-high`, `gpt-5.3-codex-high-fast`, `gpt-5.4-medium-fast` |
 | `gemini` | `gemini` | `gemini-2.5-flash` | `gemini-2.5-pro`, `gemini-2.5-flash` |
 | `shell` | `bash -o pipefail` | none | `bash` (runs the order file as a script; no LLM call) |
 

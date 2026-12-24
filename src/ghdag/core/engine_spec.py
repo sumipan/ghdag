@@ -132,6 +132,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
             "auto",
             "composer-2",
             "composer-2-fast",
+            "composer-2.5",
             "gpt-5.2",
             "gpt-5.3-codex",
             "gpt-5.3-codex-fast",
