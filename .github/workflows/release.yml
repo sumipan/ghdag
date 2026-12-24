@@ -44,15 +44,22 @@ jobs:
 
       - name: Extract CHANGELOG entry
         if: steps.check_tag.outputs.exists == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES_FILE: /tmp/release_notes.md
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          python3 -c "
-          import re
-          text = open('CHANGELOG.md').read()
-          pattern = r'## \[' + re.escape('$VERSION') + r'\].*?(?=\n## \[|\Z)'
-          m = re.search(pattern, text, re.DOTALL)
-          print(m.group(0).strip() if m else 'Release $VERSION')
-          " > /tmp/release_notes.md
+          python3 -c '
+          import os, re, sys
+          version = os.environ["VERSION"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          heading = r"^## \[?v?" + re.escape(version) + r"\]?(?: - [^\n]*)?[ \t]*$"
+          m = re.search(heading + r".*?(?=^## |\Z)", text, re.M | re.S)
+          if m:
+              print(m.group(0).strip())
+          else:
+              print(f"warning: no CHANGELOG.md section for {version}; using fallback", file=sys.stderr)
+              print(f"Release {version}")
+          ' > "$NOTES_FILE"
 
       - name: Create GitHub Release
         if: steps.check_tag.outputs.exists == 'false'
