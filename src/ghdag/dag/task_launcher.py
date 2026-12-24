@@ -145,7 +145,9 @@ def _resolve_task_timeout(task: Task, default: float | None) -> float | None:
             if value > 0:
                 return value
         except (TypeError, ValueError):
-            pass
+            logger.warning(
+                "invalid timeout_sec annotation %r; using default %s", raw, default,
+            )
     return default
 
 
@@ -285,7 +287,9 @@ def _stdout_line_reader_redacting(
                     try:
                         on_event(obj)
                     except Exception:
-                        pass
+                        logger.warning(
+                            "on_event callback failed for %s", events_path, exc_info=True,
+                        )
             if redacted_total > 0:
                 summary = json.dumps(
                     {"redacted_count": redacted_total},
@@ -294,13 +298,15 @@ def _stdout_line_reader_redacting(
                 events_f.write((summary + "\n").encode("utf-8"))
                 events_f.flush()
     except (OSError, ValueError):
-        pass
+        logger.warning(
+            "stream reader failed for %s (pid %s)", events_path, proc.pid, exc_info=True,
+        )
     finally:
         try:
             if proc.stdout is not None:
                 proc.stdout.close()
         except (OSError, ValueError):
-            pass
+            pass  # pipe already closed or broken; nothing left to release
 
 
 class TaskLauncher:

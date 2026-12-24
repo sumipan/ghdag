@@ -482,14 +482,18 @@ class LocalProcessHost:
     def terminate_group(self, pgid: int) -> None:
         try:
             os.killpg(pgid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
+        except ProcessLookupError:
+            pass  # group already exited; nothing to signal
+        except PermissionError:
+            logger.warning("killpg(%s, SIGTERM) denied", pgid, exc_info=True)
 
     def kill_group(self, pgid: int) -> None:
         try:
             os.killpg(pgid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        except ProcessLookupError:
+            pass  # group already exited; nothing to signal
+        except PermissionError:
+            logger.warning("killpg(%s, SIGKILL) denied", pgid, exc_info=True)
 
     def group_id(self, pid: int) -> int | None:
         try:

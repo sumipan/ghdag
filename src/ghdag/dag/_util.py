@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import re
 import subprocess
 from collections.abc import Callable
@@ -24,6 +25,8 @@ from ghdag.core.vocabulary import (
     PIPELINE_WAIT_QUOTA,
     PIPELINE_WAIT_SLOT,
 )
+
+logger = logging.getLogger(__name__)
 
 # Matches: tee [-a] "quoted path" or tee [-a] unquoted-path (any extension)
 _TEE_RE = re.compile(r'\btee\s+(?:-a\s+)?(?:"([^"]+)"|(\S+))')
@@ -213,12 +216,12 @@ def _stderr_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stderr.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        pass
+        logger.warning("stderr read failed for pid %s", proc.pid, exc_info=True)
     finally:
         try:
             stderr.close()
         except (OSError, ValueError):
-            pass
+            pass  # pipe already closed or broken; nothing left to release
 
 
 def _stdout_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
@@ -230,12 +233,12 @@ def _stdout_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stdout.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        pass
+        logger.warning("stdout read failed for pid %s", proc.pid, exc_info=True)
     finally:
         try:
             stdout.close()
         except (OSError, ValueError):
-            pass
+            pass  # pipe already closed or broken; nothing left to release
 
 
 def _stdout_line_reader(
@@ -275,15 +278,19 @@ def _stdout_line_reader(
                     try:
                         on_event(obj)
                     except Exception:
-                        pass
+                        logger.warning(
+                            "on_event callback failed for %s", events_path, exc_info=True,
+                        )
     except (OSError, ValueError):
-        pass
+        logger.warning(
+            "stream reader failed for %s (pid %s)", events_path, proc.pid, exc_info=True,
+        )
     finally:
         try:
             if proc.stdout is not None:
                 proc.stdout.close()
         except (OSError, ValueError):
-            pass
+            pass  # pipe already closed or broken; nothing left to release
 
 
 def _extract_tee_target(command: str, result_path: str | None = None) -> str | None:

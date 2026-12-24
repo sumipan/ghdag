@@ -114,7 +114,11 @@ class OrphanAdopter:
                     try:
                         started_at = datetime.fromisoformat(raw_started).timestamp()
                     except (ValueError, TypeError):
-                        pass
+                        logger.warning(
+                            "adopt_orphans: invalid started_at %r for %s; using now",
+                            raw_started,
+                            uuid,
+                        )
             except Exception:
                 logger.warning(
                     "adopt_orphans: corrupt running file for %s — treating as dead", uuid
@@ -221,7 +225,9 @@ class OrphanAdopter:
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:
-                pass
+                logger.warning(
+                    "adopt_orphans: quota finish_run failed for %s", uuid, exc_info=True,
+                )
             logger.info(
                 "adopt_orphans: interrupted task %s queued for rerun "
                 "(interrupted_reruns=%d)",
