@@ -18,10 +18,6 @@ class ConfigLoadError(GhdagError, ValueError):
     exit_code = 3
 
 
-def _default_engine_models() -> dict[str, list[str]]:
-    return {name: list(spec.allowed_models) for name, spec in ENGINE_SPECS.items()}
-
-
 def load_engine_models(
     config_path: str | Path | None = None,
 ) -> dict[str, list[str]]:
@@ -31,10 +27,12 @@ def load_engine_models(
         config_path: YAML file path. If None, resolved in this order:
             1. models in .ghdag/ (resolve_settings)
             2. llm-models.yml in cwd
-            3. Falls back to models from ENGINE_SPECS
+            3. No models file: an empty list for every engine in ENGINE_SPECS
 
     Returns:
-        {"claude": ["opus-4-6", ...], "cursor": ["composer-2", ...]}
+        {"claude": ["opus-4-6", ...], "cursor": ["composer-2", ...]} from the
+        models file. Without a models file, {"claude": [], "cursor": [], ...};
+        an empty list means the engine's models are not restricted.
 
     Raises:
         ConfigLoadError: config_path specified but does not exist, the file
@@ -62,8 +60,8 @@ def load_engine_models(
     if cwd_path.exists():
         return _load_and_validate(cwd_path)
 
-    # fallback
-    return _default_engine_models()
+    # fallback: no restriction
+    return {name: [] for name in ENGINE_SPECS}
 
 
 def _load_and_validate(path: Path) -> dict[str, list[str]]:

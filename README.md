@@ -473,15 +473,15 @@ With `sandbox="container"`, the commands written to `exec.jsonl` wrap the claude
 
 `ENGINE_SPECS` is the single source of engine command lines.
 
-| Engine | CLI | Default model | Built-in allowed models |
-|---|---|---|---|
-| `claude` | `claude` | `claude-sonnet-4-6` | `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5-20251001` |
-| `codex` | `codex exec -` | `gpt-5.6-terra` | `gpt-5.6-terra`, `gpt-5.6-luna`, `gpt-5.5`, `gpt-5.4-mini` |
-| `cursor` | `cursor-agent` | `auto` | `auto`, `composer-2`, `composer-2-fast`, `composer-2.5`, `gpt-5.2`, `gpt-5.3-codex`, `gpt-5.3-codex-fast`, `gpt-5.3-codex-high`, `gpt-5.3-codex-high-fast`, `gpt-5.4-medium-fast` |
-| `gemini` | `gemini` | `gemini-2.5-flash` | `gemini-2.5-pro`, `gemini-2.5-flash` |
-| `shell` | `bash -o pipefail` | none | `bash` (runs the order file as a script; no LLM call) |
+| Engine | CLI | Default model |
+|---|---|---|
+| `claude` | `claude` | `claude-sonnet-4-6` |
+| `codex` | `codex exec -` | `gpt-5.6-terra` |
+| `cursor` | `cursor-agent` | `auto` |
+| `gemini` | `gemini` | `gemini-2.5-flash` |
+| `shell` | `bash -o pipefail` | none (pass a model such as `bash`; runs the order file as a script; no LLM call) |
 
-claude, cursor, codex and gemini receive the prompt on stdin, which avoids the per-argument size limit; `shell` gets the order path on argv. Replace the allowed-model lists with [`models.yml`](#models-file-modelsyml).
+claude, cursor, codex and gemini receive the prompt on stdin, which avoids the per-argument size limit; `shell` gets the order path on argv. ghdag has no built-in model lists: any non-empty model ID is passed to the engine CLI, and an unknown model reported by the CLI is classified as `REJECTED` (not retried). To restrict models, add [`models.yml`](#models-file-modelsyml).
 
 The gemini integration is defined but not exercised in day-to-day maintenance (`EngineSpec.verified` is `False`), so it may lag the upstream CLI. Launching gemini logs a one-time warning.
 
@@ -945,7 +945,7 @@ Paths in the settings are resolved against the working directory (not against `.
 | File | Decides | When it is missing |
 |---|---|---|
 | `config.yml` | The keys in the next table | Every key takes its default |
-| `models.yml` | Engine -> allowed-model lists ([format](#models-file-modelsyml)) | `./llm-models.yml`, else the built-in lists |
+| `models.yml` | Optional engine -> allowed-model lists ([format](#models-file-modelsyml)) | `./llm-models.yml`, else no restriction |
 | `language.yml` | State labels, Web UI strings and question suffixes ([format](#language-pack-languageyml)) | The bundled English pack |
 | `redact.txt` | Secret patterns for audit records, task events and stderr artifacts ([format](#task-environment)) | The built-in patterns |
 | `vcs.yml` | Git sinks for `ghdag.vcs.get_sink` ([format](#vcs-sink-config-vcsyml)) | `get_sink` returns `NullSink` |
@@ -979,7 +979,7 @@ These raise `ConfigError` (exit code 3):
 - `PROJECT_CONFIG_INVALID`: `config.yml` is not valid YAML, its top level is not a mapping, or a `call_observers` entry is not `module:callable`.
 - `PROJECT_FILE_RENAMED`: `.ghdag/redact.yml` exists and `config.yml` has no `redact` key; rename it to `redact.txt`.
 
-A `models` path that points at a missing file is not an error: the lookup silently moves on to `./llm-models.yml` and then the built-in lists.
+A `models` path that points at a missing file is not an error: the lookup silently moves on to `./llm-models.yml` and then to no restriction.
 
 ### Moved environment variables
 
@@ -1132,7 +1132,7 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 
 ### Models file (`models.yml`)
 
-Replaces the built-in engine -> allowed-model lists. The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`), `./llm-models.yml`, then the built-in lists.
+Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`), `./llm-models.yml`; if none exists, models are unrestricted.
 
 ```yaml
 engines:
@@ -1144,7 +1144,7 @@ engines:
     - auto
 ```
 
-The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions.
+The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted.
 
 ### VCS sink config (`vcs.yml`)
 

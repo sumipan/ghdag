@@ -1,10 +1,31 @@
-import pytest
-from ghdag.core.engine_spec import ENGINE_SPECS
+import dataclasses, pytest, ghdag.llm.engines
+from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec
+from ghdag.core.models.metrics import FailureClass
+from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters.codex import CodexAdapter
+from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
 from ghdag.llm.engines import EngineModelError, validate_engine_model
-@pytest.mark.parametrize(("model", "ok"), [("composer-2.5", True), ("composer-9", False)])
-def test_cursor_allowed_models(model: str, ok: bool) -> None:
-    models = {"cursor": ENGINE_SPECS["cursor"].allowed_models}
-    if ok:
-        assert validate_engine_model("cursor", model, models=models) == model
-    else:
-        assert pytest.raises(EngineModelError, validate_engine_model, "cursor", model, models=models).value.code == "MODEL_NOT_ALLOWED"
+def _code(*args, **kw) -> str:
+    return pytest.raises(EngineModelError, validate_engine_model, *args, **kw).value.code
+def test_no_models_file_is_unrestricted(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(ghdag.llm.engines, "_ENGINE_MODELS", None)
+    assert "allowed_models" not in {f.name for f in dataclasses.fields(EngineSpec)}
+    assert ghdag.llm.engines.get_engine_models() == {name: [] for name in ENGINE_SPECS}
+    assert validate_engine_model("cursor", "some-new-model") == "some-new-model" and validate_engine_model("shell", "bash") == "bash"
+    assert validate_engine_model("claude", None) == ENGINE_SPECS["claude"].default_model
+    assert _code("nope", "x") == "ENGINE_UNKNOWN" and _code("cursor", "  ") == "MODEL_NOT_ALLOWED"
+    pytest.raises(EngineModelError, validate_engine_model, "shell", None)
+def test_models_file_restricts(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(ghdag.llm.engines, "_ENGINE_MODELS", None)
+    (tmp_path / "llm-models.yml").write_text("engines:\n  cursor: [composer-2.5]\n")
+    assert validate_engine_model("cursor", "composer-2.5") == "composer-2.5" and _code("cursor", "composer-9") == "MODEL_NOT_ALLOWED"
+@pytest.mark.parametrize(("adapter", "stdout", "stderr", "expected"), [
+    (get_output_adapter("claude"), b'{"type":"result","subtype":"success","is_error":true,"result":"There\'s an issue with the selected model (claude-nope). It may not exist or you may not have access to it. Run --model to pick a different model."}\n', b"", FailureClass.REJECTED),
+    (get_output_adapter("cursor"), b"Cannot use this model: nope. Available models: auto, composer-2.5, gpt-5.2\n", b"", FailureClass.REJECTED),
+    (get_output_adapter("cursor"), b"", b"Cannot use this model: nope. Available models:\n", FailureClass.ENGINE_ERROR),
+    (CodexJsonlAdapter(), b"", b'{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"model_not_found","message":"The model `nope` does not exist or you do not have access to it."}}\n', FailureClass.REJECTED),
+    (CodexAdapter(), b"", b'{"error": {"code": "model_not_found"}}\n', FailureClass.REJECTED),
+    (get_output_adapter("codex"), b"", b"stream disconnected\n", FailureClass.ENGINE_ERROR),
+])
+def test_unknown_model_output_is_rejected(adapter, stdout: bytes, stderr: bytes, expected: FailureClass) -> None:
+    assert adapter.classify_failure(1, stdout, stderr) is expected

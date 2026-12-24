@@ -59,7 +59,6 @@ class EngineSpec:
     unsupported_permission_attrs: frozenset[str] = frozenset()
     ignored_permission_attrs: frozenset[str] = frozenset()
     bypass_permission_mode: bool = False
-    allowed_models: tuple[str, ...] = ()
     quota_probe_model: str | None = None
 
 
@@ -94,16 +93,6 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         isolation_args=("--disable-slash-commands",),
         output_adapter="ghdag.llm.adapters.claude_json:ClaudeJsonAdapter",
         permission_flag_builder="ghdag.core.command:_build_claude_flags",
-        allowed_models=(
-            "claude-fable-5-2",
-            "claude-opus-5-5",
-            "claude-sonnet-5-5",
-            "claude-haiku-5-5",
-            "claude-opus-4-7",
-            "claude-opus-4-6",
-            "claude-sonnet-4-6",
-            "claude-haiku-4-5-20251001",
-        ),
         quota_probe_model="claude-haiku-4-5-20251001",
     ),
     "cursor": EngineSpec(
@@ -128,18 +117,6 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         ),
         ignored_permission_attrs=frozenset({"disallowed_tools", "web_search"}),
         bypass_permission_mode=True,
-        allowed_models=(
-            "auto",
-            "composer-2",
-            "composer-2-fast",
-            "composer-2.5",
-            "gpt-5.2",
-            "gpt-5.3-codex",
-            "gpt-5.3-codex-fast",
-            "gpt-5.3-codex-high",
-            "gpt-5.3-codex-high-fast",
-            "gpt-5.4-medium-fast",
-        ),
     ),
     "shell": EngineSpec(
         name="shell", cli="bash",
@@ -154,7 +131,6 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         unsupported_permission_attrs=frozenset(
             {"stream", "sandbox", "resume", "web_search"}
         ),
-        allowed_models=("bash",),
     ),
     "codex": EngineSpec(
         name="codex", cli="codex",
@@ -177,11 +153,5 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         unsupported_permission_attrs=frozenset({"permission_mode", "output_format"}),
         ignored_permission_attrs=frozenset({"allowed_tools", "disallowed_tools"}),
         bypass_permission_mode=True,
-        allowed_models=(
-            "gpt-5.6-terra",
-            "gpt-5.6-luna",
-            "gpt-5.5",
-            "gpt-5.4-mini",
-        ),
     ),
 }

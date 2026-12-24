@@ -29,7 +29,7 @@
     "models": {
       "type": "string",
       "minLength": 1,
-      "description": "Path to the LLM models YAML (overrides .ghdag/models.yml default)."
+      "description": "Path to the LLM models YAML (overrides .ghdag/models.yml default). The file is an optional allowlist: when present, it restricts the models each engine accepts; without it, models are unrestricted."
     },
     "language": {
       "type": "string",

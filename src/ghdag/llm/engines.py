@@ -92,7 +92,10 @@ _ENGINE_MODELS: dict[str, list[str]] | None = None
 
 
 def get_engine_models() -> dict[str, list[str]]:
-    """Return registered engines' models (loads YAML on first call, keeps ENGINE_SPECS keys only)."""
+    """Return registered engines' models (loads YAML on first call, keeps ENGINE_SPECS keys only).
+
+    An empty list for an engine means its models are unrestricted (no models file configured).
+    """
     global _ENGINE_MODELS
     if _ENGINE_MODELS is None:
         loaded = load_engine_models()
@@ -110,7 +113,7 @@ def list_engines() -> list[str]:
 
 
 def list_models(engine: str) -> list[str]:
-    """Return the allowed models for the given engine.
+    """Return the allowed models for the given engine (empty when unrestricted).
 
     Raises:
         EngineModelError: unknown engine
@@ -137,7 +140,8 @@ def validate_engine_model(
     Args:
         engine: engine name ("claude", "cursor", etc.)
         model: model ID (None means the default)
-        models: optional allowlist override; when omitted, uses ``get_engine_models()``
+        models: optional allowlist override; when omitted, uses ``get_engine_models()``.
+            An empty list accepts any non-empty model ID.
     Returns:
         the validated model ID
     Raises:
@@ -161,6 +165,14 @@ def validate_engine_model(
         return default
 
     allowed = table[engine]
+    if not allowed:
+        if not model.strip():
+            raise EngineModelError(
+                f"Empty model ID (engine={engine})",
+                code="MODEL_NOT_ALLOWED",
+                hint="pass a non-empty model ID or omit it to use the default",
+            )
+        return model
     if model not in allowed:
         allowed_sorted = sorted(allowed)
         raise EngineModelError(
