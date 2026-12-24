@@ -2,8 +2,6 @@
 
 from ghdag.core.reply_block import (
     ReplyBlockError,
-    find_reply_block,
-    parse_reply_block,
     split_reply_block,
 )
 from ghdag.core.vocabulary import (
@@ -56,11 +54,9 @@ __all__ = [
     "audit_node_drain_resumed",
     "audit_node_drain_started",
     "execute_recover",
-    "find_reply_block",
     "load_nodes",
     "split_reply_block",
     "parse_fanout_spec",
-    "parse_reply_block",
     "parse_wait_quota_signal",
     "pick_node",
     "pipeline_status_from_reply_block",

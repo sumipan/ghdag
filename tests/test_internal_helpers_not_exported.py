@@ -24,3 +24,18 @@ def test_build_order_builders_returns_template_builder(tmp_path):
     builder = build_order_builders([wf])["wf"]
     assert isinstance(builder, TemplateOrderBuilder)
     assert builder.build_order("step", {"who": "world"}) == "hello world"
+
+
+@pytest.mark.parametrize("name", ["find_reply_block", "parse_reply_block"])
+def test_dag_does_not_export_reply_block_readers(name):
+    assert name not in ghdag.dag.__all__
+    assert not hasattr(ghdag.dag, name)
+
+
+def test_dag_still_exports_reply_block_api():
+    from ghdag.dag import (  # noqa: F401
+        REPLY_BLOCK_INFO,
+        ReplyBlockError,
+        pipeline_status_from_reply_block,
+        split_reply_block,
+    )

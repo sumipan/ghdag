@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Removed
+
+- **Breaking:** `find_reply_block` and `parse_reply_block` are no longer exported from `ghdag.dag`. Migration: `_, block = split_reply_block(text)` replaces `parse_reply_block(text)`; `split_reply_block(text)[1] is None` replaces `find_reply_block(text) is None`. There is no public replacement for the raw YAML body. The deep path `ghdag.core.reply_block` still works but is not a public contract.
+
 ## 0.167.0 - 2026-12-24
 
 ### Changed
