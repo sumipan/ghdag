@@ -15,8 +15,11 @@ from .atomic import (
     file_lock,
     read_jsonl,
 )
+from .audit import append_audit_record
+from .audit_query import RateLimitSnapshot, read_audit_records, read_latest_rate_limit
 
 __all__ = [
+    "append_audit_record",
     "append_jsonl",
     "atomic",
     "atomic_write_bytes",
@@ -26,6 +29,9 @@ __all__ = [
     "exec_jsonl",
     "file_lock",
     "queue",
+    "RateLimitSnapshot",
+    "read_audit_records",
     "read_jsonl",
+    "read_latest_rate_limit",
     "redact",
 ]

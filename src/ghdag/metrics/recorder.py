@@ -6,12 +6,107 @@ import fcntl
 import json
 import logging
 import traceback
+from dataclasses import fields
+from numbers import Real
 from pathlib import Path
 
-from ghdag.core.models.metrics import TaskMetrics
+from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.io.audit import epoch_ts
 
 logger = logging.getLogger(__name__)
+
+_TASK_METRICS_FIELD_NAMES = frozenset(f.name for f in fields(TaskMetrics))
+_RECORD_SKIP_KEYS = frozenset({"timestamp"})
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, Real) and not isinstance(value, bool)
+
+
+def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
+    """Read task metric rows from a metrics JSONL file."""
+    metrics_path = Path(path)
+    if not metrics_path.is_file():
+        return []
+
+    results: list[TaskMetrics] = []
+    with open(metrics_path, encoding="utf-8") as f:
+        for line in f:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                data = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            uuid = data.get("uuid")
+            status = data.get("status")
+            if not isinstance(uuid, str) or not isinstance(status, str):
+                continue
+            wall_time_sec = data.get("wall_time_sec")
+            started_at = data.get("started_at")
+            finished_at = data.get("finished_at")
+            if not all(_is_number(v) for v in (wall_time_sec, started_at, finished_at)):
+                continue
+
+            field_values: dict[str, object] = {}
+            for name in _TASK_METRICS_FIELD_NAMES:
+                if name == "additional_tags":
+                    continue
+                if name in data:
+                    field_values[name] = data[name]
+
+            fc_raw = field_values.get("failure_class")
+            failure_class = None
+            if fc_raw is not None:
+                if isinstance(fc_raw, str):
+                    try:
+                        failure_class = FailureClass[fc_raw]
+                    except KeyError:
+                        failure_class = None
+                else:
+                    failure_class = None
+                field_values["failure_class"] = failure_class
+
+            extra: dict[str, str] = {}
+            for key, value in data.items():
+                if key in _TASK_METRICS_FIELD_NAMES or key in _RECORD_SKIP_KEYS:
+                    continue
+                if isinstance(value, str):
+                    extra[key] = value
+
+            try:
+                results.append(
+                    TaskMetrics(
+                        uuid=uuid,
+                        engine=field_values.get("engine"),  # type: ignore[arg-type]
+                        model=field_values.get("model"),  # type: ignore[arg-type]
+                        wall_time_sec=float(wall_time_sec),  # type: ignore[arg-type]
+                        token_count=field_values.get("token_count"),  # type: ignore[arg-type]
+                        status=status,
+                        started_at=float(started_at),  # type: ignore[arg-type]
+                        finished_at=float(finished_at),  # type: ignore[arg-type]
+                        correlation_id=field_values.get("correlation_id"),  # type: ignore[arg-type]
+                        failure_class=failure_class,
+                        failure_class_reason=field_values.get("failure_class_reason"),  # type: ignore[arg-type]
+                        request_id=field_values.get("request_id"),  # type: ignore[arg-type]
+                        cost_usd=field_values.get("cost_usd"),  # type: ignore[arg-type]
+                        cache_read_tokens=field_values.get("cache_read_tokens"),  # type: ignore[arg-type]
+                        cache_creation_tokens=field_values.get("cache_creation_tokens"),  # type: ignore[arg-type]
+                        additional_tags=extra or None,
+                        stderr_path=field_values.get("stderr_path"),  # type: ignore[arg-type]
+                        input_tokens=field_values.get("input_tokens"),  # type: ignore[arg-type]
+                        output_tokens=field_values.get("output_tokens"),  # type: ignore[arg-type]
+                        num_turns=field_values.get("num_turns"),  # type: ignore[arg-type]
+                        session_id=field_values.get("session_id"),  # type: ignore[arg-type]
+                        token_count_version=field_values.get("token_count_version"),  # type: ignore[arg-type]
+                    ),
+                )
+            except (TypeError, ValueError):
+                continue
+    return results
 
 
 class MetricsRecorder:

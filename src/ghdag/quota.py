@@ -1498,6 +1498,49 @@ def _raise_controller_only(operation: str) -> NoReturn:
     )
 
 
+@dataclass(frozen=True)
+class QuotaReportLine:
+    op: str
+    engine: str | None
+    observed_at: datetime | None
+    fields: dict[str, Any]
+
+
+def read_quota_reports(path: str | Path) -> list[QuotaReportLine]:
+    """Return parsed quota report JSONL lines in file order."""
+    reports_path = Path(path)
+    if not reports_path.is_file():
+        return []
+
+    results: list[QuotaReportLine] = []
+    with open(reports_path, encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                payload = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(payload, dict):
+                continue
+            op = payload.get("op")
+            if not isinstance(op, str):
+                continue
+            engine_raw = payload.get("engine")
+            engine = engine_raw if isinstance(engine_raw, str) else None
+            observed_at = _parse_optional_dt(payload.get("observed_at"), "observed_at")
+            results.append(
+                QuotaReportLine(
+                    op=op,
+                    engine=engine,
+                    observed_at=observed_at,
+                    fields=payload,
+                ),
+            )
+    return results
+
+
 def _encode_report_line(payload: dict[str, Any]) -> str:
     serializable: dict[str, Any] = {}
     for key, value in payload.items():
@@ -1584,11 +1627,13 @@ def _audit_quota_report_skipped(
 
 
 __all__ = [
-    "QuotaGate",
-    "QuotaSnapshot",
+    "AdmissionDecision",
     "EngineQuotaState",
     "EngineUsage",
-    "AdmissionDecision",
+    "QuotaGate",
+    "QuotaReportLine",
+    "QuotaSnapshot",
+    "read_quota_reports",
     "task_quota",
 ]
 

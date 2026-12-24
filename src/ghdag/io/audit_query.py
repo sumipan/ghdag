@@ -5,15 +5,29 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 __all__ = [
-    "read_task_exit_events",
-    "get_latest_status",
+    "RateLimitSnapshot",
     "detect_correlation_bursts",
     "get_correlation_top_n",
+    "get_latest_status",
+    "read_audit_records",
+    "read_latest_rate_limit",
+    "read_task_exit_events",
 ]
+
+
+@dataclass(frozen=True)
+class RateLimitSnapshot:
+    remaining: int
+    limit: int
+    reset: int
+    used: int | None
+    observed_at: datetime
+    correlation_id: str | None
 
 
 def _list_audit_files(audit_path: Path) -> list[Path]:
@@ -24,6 +38,84 @@ def _list_audit_files(audit_path: Path) -> list[Path]:
     if audit_path.exists():
         result.append(audit_path)
     return result
+
+
+def read_audit_records(
+    audit_path: Path,
+    *,
+    event_type: str | None = None,
+) -> list[dict]:
+    """Return JSON-object audit lines in chronological order across rotated files."""
+    files = _list_audit_files(Path(audit_path))
+    if not files:
+        return []
+
+    results: list[dict] = []
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                try:
+                    rec = json.loads(stripped)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                if event_type is not None:
+                    row_type = rec.get("event_type")
+                    if row_type is None:
+                        row_type = rec.get("event")
+                    if row_type != event_type:
+                        continue
+                results.append(rec)
+    return results
+
+
+def _parse_rate_limit_row(rec: dict) -> RateLimitSnapshot | None:
+    remaining = rec.get("remaining")
+    limit = rec.get("limit")
+    reset = rec.get("reset")
+    if not all(
+        isinstance(v, int) and not isinstance(v, bool) for v in (remaining, limit, reset)
+    ):
+        return None
+    ts_str = rec.get("timestamp")
+    if not isinstance(ts_str, str):
+        return None
+    try:
+        observed_at = datetime.fromisoformat(ts_str)
+    except ValueError:
+        return None
+    used_raw = rec.get("used")
+    used: int | None
+    if used_raw is None:
+        used = None
+    elif isinstance(used_raw, int) and not isinstance(used_raw, bool):
+        used = used_raw
+    else:
+        return None
+    cid = rec.get("correlation_id")
+    correlation_id = cid if isinstance(cid, str) else None
+    return RateLimitSnapshot(
+        remaining=remaining,
+        limit=limit,
+        reset=reset,
+        used=used,
+        observed_at=observed_at,
+        correlation_id=correlation_id,
+    )
+
+
+def read_latest_rate_limit(audit_path: Path) -> RateLimitSnapshot | None:
+    """Return the newest valid ``github_rate_limit`` row, or ``None``."""
+    rows = read_audit_records(audit_path, event_type="github_rate_limit")
+    for rec in reversed(rows):
+        parsed = _parse_rate_limit_row(rec)
+        if parsed is not None:
+            return parsed
+    return None
 
 
 def read_task_exit_events(
