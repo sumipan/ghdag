@@ -76,11 +76,16 @@ def _assert_operation_holds_lock(lock_path: Path, operation) -> None:
         thread.start()
         for _ in range(50):
             if not thread.is_alive():
-                break
+                pytest.fail(
+                    "operation finished while lock holder still active; "
+                    "it does not block on the lock during its critical section"
+                )
             time.sleep(0.02)
+        assert thread.is_alive()
         _assert_nb_exclusive_blocked(lock_path)
         _stop_lock_holder(holder)
         thread.join(timeout=30)
+        assert not thread.is_alive()
         if errors:
             raise errors[0]
     finally:
