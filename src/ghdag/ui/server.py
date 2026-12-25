@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.resources
 import json
 import logging
+import math
 import re
 import subprocess
 import time
@@ -325,6 +326,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (json.JSONDecodeError, ValueError):
             self._send_json_response(400, {"ok": False, "error": "Invalid JSON"})
             return None
+        if not isinstance(data, dict):
+            self._send_json_response(400, {"ok": False, "error": "Invalid JSON"})
+            return None
         uuid_val = data.get("uuid", "")
         if not isinstance(uuid_val, str):
             self._send_json_response(400, {"ok": False, "error": "Invalid UUID"})
@@ -403,8 +407,20 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _serve_correlation_bursts(self) -> None:
         qs = parse_qs(urlparse(self.path).query)
-        hours = float(qs.get("hours", ["1"])[0])
-        top_n = int(qs.get("top_n", ["20"])[0])
+        try:
+            hours = float(qs.get("hours", ["1"])[0])
+        except ValueError:
+            hours = -1.0
+        if not math.isfinite(hours) or hours < 0:
+            self._send_json_response(400, {"ok": False, "error": "Invalid hours"})
+            return
+        try:
+            top_n = int(qs.get("top_n", ["20"])[0])
+        except ValueError:
+            top_n = -1
+        if top_n < 0:
+            self._send_json_response(400, {"ok": False, "error": "Invalid top_n"})
+            return
         audit_path = resolve_audit_path(self.repo_root)
         bursts = get_correlation_top_n(audit_path, since_sec=hours * 3600, top_n=top_n)
         self._send_json_response(200, {"bursts": bursts})

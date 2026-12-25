@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `GET /api/correlation-bursts` answers `400` for a non-numeric, negative or non-finite `hours` / `top_n`, and `POST /api/retry` / `POST /api/stop` answer `400 Invalid JSON` for a JSON body that is not an object, instead of dropping the connection.
 - Workflow validation errors from the loader (`ghdag validate`) now print a `hint:` line with the expected shape of the key or a pointer to `ghdag schema show workflow-config`. A handler `steps` that is not a list is now reported as `WORKFLOW_INVALID` naming `steps` instead of a bogus `step[0]` error.
 - `ghdag tools list` reports a `--path` that is a file as `TOOLS_PATH_NOT_A_DIRECTORY` (exit 3) instead of printing nothing, reports a tool file that fails to import as `TOOL_REGISTRY_INVALID` with the file path instead of a traceback, and every tool registry error now prints a hint.
 - Ten commonly hit errors now print a `hint:` line (missing GitHub token, undetermined repository, unknown forge, missing local forge root, hooks import and class lookup failures, `status` without `--handler`/`--workflow`, invalid `audit-query --since`, and relative step `cwd` / `queue_dir`); the undetermined-repository error now has code `FORGE_REPO_MISSING` (still `GhdagError`, exit 1, same message).

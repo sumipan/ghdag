@@ -166,10 +166,28 @@ def test_correlation_bursts_counts_in_period(base_url, jobs):
     assert [(b["correlation_id"], b["count"]) for b in data["bursts"]] == [("c1", 2)]
 
 
-@pytest.mark.xfail(strict=True, reason="_serve_correlation_bursts does not validate hours/top_n")
-@pytest.mark.parametrize("query", ["hours=x", "top_n=x"])
-def test_correlation_bursts_malformed_param_is_400(base_url, query):
-    assert _status_of(base_url + "/api/correlation-bursts?" + query) == 400
+@pytest.mark.parametrize(
+    ("query", "error"),
+    [
+        ("hours=x", "Invalid hours"),
+        ("hours=-1", "Invalid hours"),
+        ("hours=nan", "Invalid hours"),
+        ("top_n=x", "Invalid top_n"),
+        ("top_n=-1", "Invalid top_n"),
+    ],
+)
+def test_correlation_bursts_malformed_param_is_400(base_url, query, error):
+    try:
+        urllib.request.urlopen(base_url + "/api/correlation-bursts?" + query, timeout=5)
+    except urllib.error.HTTPError as e:
+        try:
+            status, data = e.code, json.loads(e.read())
+        finally:
+            e.close()
+    else:
+        pytest.fail("expected HTTP 400")
+    assert status == 400
+    assert data == {"ok": False, "error": error}
 
 
 # --- routing ---
@@ -209,10 +227,12 @@ def test_stop_rejects_bad_bodies(base_url, body, error):
     assert data["error"] == error
 
 
-@pytest.mark.xfail(strict=True, reason="_parse_uuid_body assumes a JSON object")
-def test_stop_non_object_body_is_400(base_url):
-    status, _ = _post(base_url, "/api/stop", b"[]")
+@pytest.mark.parametrize("path", ["/api/retry", "/api/stop"])
+@pytest.mark.parametrize("body", [b"[]", b"5"])
+def test_non_object_body_is_400(base_url, path, body):
+    status, data = _post(base_url, path, body)
     assert status == 400
+    assert data["error"] == "Invalid JSON"
 
 
 # --- progress in /api/rows ---
