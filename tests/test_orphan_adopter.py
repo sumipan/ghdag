@@ -181,8 +181,9 @@ def test_adopt_interrupted_live_group_terminated_and_requeued(env: Env) -> None:
     pgid = env.spawn()
     path = env.running(pgid, interrupted=True)
     assert env.adopt(env.task()) == []
-    # reap the killed child so the group is truly gone
-    env.kill_pgid(pgid)
+    # adopt() itself must have terminated the group; reap without killing
+    proc = next(p for p in env.procs if p.pid == pgid)
+    assert proc.wait(timeout=5) in (-signal.SIGTERM, -signal.SIGKILL)
     assert not env.host.group_exists(pgid)
     env.assert_rerun_queued(path)
 
