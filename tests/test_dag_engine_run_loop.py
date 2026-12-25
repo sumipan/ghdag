@@ -1,0 +1,380 @@
+"""Main-thread behaviour of DagEngine.run: ordering, shutdown, gate, cancel, limits."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import threading
+import time
+import uuid as uuid_mod
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
+from ghdag.dag import DagConfig, DagEngine, request_cancel
+from ghdag.dag.hooks import DefaultHooks
+
+
+@pytest.fixture(autouse=True)
+def _restore_signal_handlers() -> Iterator[None]:
+    saved = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    yield
+    for sig, handler in saved.items():
+        signal.signal(sig, handler)
+
+
+def stop() -> None:
+    """Call the handler the running engine installed (no real signal is sent)."""
+    signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)  # type: ignore[operator]
+
+
+class Hooks(DefaultHooks):
+    """Records calls with monotonic stamps and runs per-event callbacks."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[str, str, float]] = []
+        self.dep_failed: list[tuple[str, str]] = []
+        self.shutdowns: list[int] = []
+        self.callbacks: dict[tuple[str, str], Callable[[], None]] = {}
+
+    def _rec(self, name: str, uuid: str) -> None:
+        self.events.append((name, uuid, time.monotonic()))
+        cb = self.callbacks.get((name, uuid))
+        if cb is not None:
+            cb()
+
+    def stamp(self, name: str, uuid: str) -> float:
+        return next(t for n, u, t in self.events if n == name and u == uuid)
+
+    def has(self, name: str, uuid: str) -> bool:
+        return any(n == name and u == uuid for n, u, _ in self.events)
+
+    def on_task_start(self, uuid, task):
+        self._rec("start", uuid)
+
+    def on_task_success(self, uuid, task, metrics):
+        self._rec("success", uuid)
+
+    def on_task_failure(self, uuid, task, returncode, stderr_text, metrics):
+        self._rec("failure", uuid)
+
+    def on_task_cancelled(self, uuid, task):
+        self._rec("cancelled", uuid)
+
+    def on_task_dep_failed(self, uuid, task, failed_dep):
+        self.dep_failed.append((uuid, failed_dep))
+        self._rec("dep_failed", uuid)
+
+    def on_shutdown(self, signum):
+        self.shutdowns.append(signum)
+
+
+def record(
+    tmp_path: Path, name: str, command: str, depends: list[str] | None = None, **ann: str
+) -> dict:
+    uuid = str(uuid_mod.uuid4())
+    result = tmp_path / f"result-{uuid}.md"
+    return {
+        "uuid": uuid,
+        "command": command.replace("RESULT", str(result)),
+        "depends": depends or [],
+        "result_path": str(result),
+        "idempotency_key": "wf:h:1",
+        "annotations": {"step_name": name, **ann},
+    }
+
+
+def quick(tmp_path: Path, name: str, depends: list[str] | None = None, nap: float = 0.1, **ann: str) -> dict:
+    return record(tmp_path, name, f"sleep {nap}; echo ok > RESULT", depends, **ann)
+
+
+def write_exec(tmp_path: Path, *records: dict) -> Path:
+    path = tmp_path / "exec.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+    return path
+
+
+def append_exec(path: Path, rec: dict) -> None:
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec) + "\n")
+    st = path.stat()
+    # Guarantee a distinct mtime even on coarse filesystem clocks.
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 50_000_000))
+
+
+def marker(tmp_path: Path, uuid: str) -> str | None:
+    p = tmp_path / "done" / uuid
+    return p.read_text(encoding="utf-8") if p.exists() else None
+
+
+def run_engine(tmp_path: Path, hooks: Hooks, timeout: float = 15.0, **cfg) -> DagEngine:
+    config = DagConfig(
+        exec_jsonl_path=tmp_path / "exec.jsonl",
+        poll_interval=0.02,
+        launch_stagger=0.0,
+        **cfg,
+    )
+    engine = DagEngine(config, hooks)
+    timed_out = threading.Event()
+
+    def fire() -> None:
+        timed_out.set()
+        stop()
+        stop()
+
+    timer = threading.Timer(timeout, fire)
+    timer.start()
+    try:
+        engine.run()
+    finally:
+        timer.cancel()
+    assert not timed_out.is_set(), "engine did not stop in time"
+    return engine
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def wait_for(predicate: Callable[[], bool], timeout: float = 5.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+def test_dependents_start_after_dependencies_succeed(tmp_path: Path) -> None:
+    a = quick(tmp_path, "a")
+    b = quick(tmp_path, "b", [a["uuid"]])
+    c = quick(tmp_path, "c", [a["uuid"]])
+    d = quick(tmp_path, "d", [c["uuid"]])
+    write_exec(tmp_path, a, b, c, d)
+    hooks = Hooks()
+    hooks.callbacks[("success", d["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    for task in (a, b, c, d):
+        assert marker(tmp_path, task["uuid"]) == "0"
+    for task in (b, c, d):
+        for dep in task["depends"]:
+            assert hooks.stamp("success", dep) <= hooks.stamp("start", task["uuid"])
+
+
+def test_dependent_of_failed_task_is_dep_failed_without_start(tmp_path: Path) -> None:
+    f = record(tmp_path, "f", "exit 1")
+    g = quick(tmp_path, "g", [f["uuid"]])
+    write_exec(tmp_path, f, g)
+    hooks = Hooks()
+    hooks.callbacks[("dep_failed", g["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert marker(tmp_path, g["uuid"]) == DONE_DEP_FAILED
+    assert hooks.dep_failed == [(g["uuid"], f["uuid"])]
+    assert not hooks.has("start", g["uuid"])
+
+
+def test_shutdown_terminates_running_tasks_and_stops_launching(tmp_path: Path) -> None:
+    tasks = [
+        record(tmp_path, n, f"echo $$ > {tmp_path}/{n}.pid; exec sleep 30") for n in ("p", "q")
+    ]
+    path = write_exec(tmp_path, *tasks)
+    late = quick(tmp_path, "late")
+    hooks = Hooks()
+
+    def maybe_stop() -> None:
+        started = {u for n, u, _ in hooks.events if n == "start"}
+        if len(started) < 2:
+            return
+        assert wait_for(lambda: all((tmp_path / f"{n}.pid").read_text().strip() for n in "pq"))
+        stop()
+        append_exec(path, late)
+
+    for t in tasks:
+        hooks.callbacks[("start", t["uuid"])] = maybe_stop
+    t0 = time.monotonic()
+    run_engine(tmp_path, hooks)
+    assert time.monotonic() - t0 < 10
+    for n in "pq":
+        assert not alive(int((tmp_path / f"{n}.pid").read_text()))
+    assert not hooks.has("start", late["uuid"])
+    assert hooks.shutdowns == [signal.SIGTERM]
+
+
+def test_shutdown_returns_while_only_exclusive_task_runs(tmp_path: Path) -> None:
+    x = quick(tmp_path, "x", nap=0.5, _exclusive="true")
+    write_exec(tmp_path, x)
+    hooks = Hooks()
+    hooks.callbacks[("start", x["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert marker(tmp_path, x["uuid"]) is None
+    assert hooks.shutdowns == [signal.SIGTERM]
+    # The detached exclusive process finishes on its own.
+    assert wait_for(lambda: Path(x["result_path"]).exists())
+
+
+def test_second_signal_forces_shutdown(tmp_path: Path) -> None:
+    t = record(tmp_path, "t", f"echo $$ > {tmp_path}/t.pid; exec sleep 30")
+    write_exec(tmp_path, t)
+    hooks = Hooks()
+
+    def twice() -> None:
+        assert wait_for(lambda: (tmp_path / "t.pid").exists() and (tmp_path / "t.pid").read_text().strip())
+        stop()
+        stop()
+
+    hooks.callbacks[("start", t["uuid"])] = twice
+    run_engine(tmp_path, hooks, task_timeout=60)
+    assert hooks.shutdowns == [signal.SIGTERM]
+    # Forced shutdown leaves the child for the next runner to adopt; clean it up.
+    pid = int((tmp_path / "t.pid").read_text())
+    if alive(pid):
+        os.kill(pid, signal.SIGKILL)
+
+
+def test_exclusive_task_waits_for_running_and_blocks_later_tasks(tmp_path: Path) -> None:
+    a = quick(tmp_path, "a", nap=0.4)
+    x = quick(tmp_path, "x", nap=0.3, _exclusive="true")
+    b = quick(tmp_path, "b")
+    path = write_exec(tmp_path, a)
+    hooks = Hooks()
+
+    def add_rest() -> None:
+        append_exec(path, x)
+        append_exec(path, b)
+
+    hooks.callbacks[("start", a["uuid"])] = add_rest
+    hooks.callbacks[("success", b["uuid"])] = stop
+    state_file = tmp_path / "exclusive.json"
+    seen: set[str] = set()
+    sampling = threading.Event()
+
+    def sample() -> None:
+        while not sampling.is_set():
+            try:
+                seen.add(json.loads(state_file.read_text())["state"])
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.005)
+
+    sampler = threading.Thread(target=sample, daemon=True)
+    sampler.start()
+    try:
+        run_engine(tmp_path, hooks)
+    finally:
+        sampling.set()
+        sampler.join(timeout=2)
+    assert hooks.stamp("success", a["uuid"]) <= hooks.stamp("start", x["uuid"])
+    assert hooks.stamp("success", x["uuid"]) <= hooks.stamp("start", b["uuid"])
+    assert {"waiting", "running"} <= seen
+    assert not state_file.exists()
+
+
+def test_cancel_marker_cancels_running_task(tmp_path: Path) -> None:
+    t = record(tmp_path, "t", "sleep 30")
+    write_exec(tmp_path, t)
+    hooks = Hooks()
+    hooks.callbacks[("start", t["uuid"])] = lambda: request_cancel(tmp_path, t["uuid"])
+    hooks.callbacks[("cancelled", t["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert marker(tmp_path, t["uuid"]) == DONE_CANCELLED
+
+
+def test_cancel_marker_cancels_exclusive_task_waiting_at_gate(tmp_path: Path) -> None:
+    a = record(tmp_path, "a", "sleep 30")
+    x = quick(tmp_path, "x", _exclusive="true")
+    path = write_exec(tmp_path, a)
+    hooks = Hooks()
+    hooks.callbacks[("start", a["uuid"])] = lambda: append_exec(path, x)
+    hooks.callbacks[("cancelled", x["uuid"])] = lambda: request_cancel(tmp_path, a["uuid"])
+    hooks.callbacks[("cancelled", a["uuid"])] = stop
+    state_file = tmp_path / "exclusive.json"
+
+    def cancel_when_waiting() -> None:
+        def waiting() -> bool:
+            try:
+                return json.loads(state_file.read_text()) == {"uuid": x["uuid"], "state": "waiting"}
+            except (OSError, ValueError):
+                return False
+
+        if wait_for(waiting):
+            request_cancel(tmp_path, x["uuid"])
+
+    watcher = threading.Thread(target=cancel_when_waiting, daemon=True)
+    watcher.start()
+    run_engine(tmp_path, hooks)
+    watcher.join(timeout=5)
+    assert marker(tmp_path, x["uuid"]) == DONE_CANCELLED
+    assert hooks.has("cancelled", x["uuid"])
+    assert not hooks.has("start", x["uuid"])
+
+
+def test_exec_file_created_and_extended_while_running(tmp_path: Path) -> None:
+    first = quick(tmp_path, "first")
+    second = quick(tmp_path, "second")
+    path = tmp_path / "exec.jsonl"
+    hooks = Hooks()
+    hooks.callbacks[("start", first["uuid"])] = lambda: append_exec(path, second)
+    hooks.callbacks[("success", second["uuid"])] = stop
+    writer = threading.Timer(0.3, lambda: write_exec(tmp_path, first))
+    writer.start()
+    try:
+        run_engine(tmp_path, hooks)
+    finally:
+        writer.cancel()
+    assert marker(tmp_path, first["uuid"]) == "0"
+    assert marker(tmp_path, second["uuid"]) == "0"
+
+
+def test_line_appended_during_completion_is_reloaded_before_launch(tmp_path: Path) -> None:
+    first = quick(tmp_path, "first")
+    second = quick(tmp_path, "second", [first["uuid"]])
+    path = write_exec(tmp_path, first)
+    hooks = Hooks()
+    hooks.callbacks[("success", first["uuid"])] = lambda: append_exec(path, second)
+    hooks.callbacks[("success", second["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert hooks.stamp("success", first["uuid"]) <= hooks.stamp("start", second["uuid"])
+    assert marker(tmp_path, second["uuid"]) == "0"
+
+
+def intervals(hooks: Hooks, tasks: list[dict]) -> list[tuple[float, float]]:
+    return sorted((hooks.stamp("start", t["uuid"]), hooks.stamp("success", t["uuid"])) for t in tasks)
+
+
+def test_max_concurrency_one_serialises_tasks(tmp_path: Path) -> None:
+    tasks = [quick(tmp_path, n, nap=0.2) for n in "abc"]
+    write_exec(tmp_path, *tasks)
+    hooks = Hooks()
+    hooks.callbacks[("success", tasks[-1]["uuid"])] = stop
+    run_engine(tmp_path, hooks, max_concurrency=1)
+    spans = intervals(hooks, tasks)
+    assert len(spans) == 3
+    for (_, end), (start, _) in zip(spans, spans[1:]):
+        assert end <= start
+
+
+def test_serialize_mutating_separates_mutating_tasks_only(tmp_path: Path) -> None:
+    m1 = quick(tmp_path, "m1", nap=0.4, _mutates="true")
+    m2 = quick(tmp_path, "m2", nap=0.4, _mutates="true")
+    n = quick(tmp_path, "n", nap=0.4)
+    write_exec(tmp_path, m1, m2, n)
+    hooks = Hooks()
+    done = {m["uuid"] for m in (m1, m2, n)}
+
+    def stop_when_all() -> None:
+        if done <= {u for name, u, _ in hooks.events if name == "success"}:
+            stop()
+
+    for t in (m1, m2, n):
+        hooks.callbacks[("success", t["uuid"])] = stop_when_all
+    run_engine(tmp_path, hooks, serialize_mutating=True)
+    (_, first_end), (second_start, _) = intervals(hooks, [m1, m2])
+    assert first_end <= second_start
+    assert hooks.stamp("start", n["uuid"]) < hooks.stamp("success", m1["uuid"])
