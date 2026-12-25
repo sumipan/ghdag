@@ -175,6 +175,13 @@ class GitHubGraphQLError(GitHubApiError, RuntimeError):
     code = "GITHUB_GRAPHQL_ERROR"
 
 
+class GitHubCliError(GhdagError, RuntimeError):
+    """A ``python -m ghdag.github_cli`` command failed outside argument parsing."""
+
+    code = "GITHUB_CLI_ERROR"
+    exit_code = 1
+
+
 class LLMParseError(GhdagError):
     """Raised when a response violates the output_format contract."""
 

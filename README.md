@@ -296,7 +296,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 
 | Command | Purpose |
 |---|---|
-| `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Unknown arguments and unknown or missing subcommands exit `2` with `error[CLI_USAGE]:` and a `hint:` line. `issue create`, `issue edit` and `pr create` accept `--body-file` |
+| `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Command names are checked before the forge is built. Every error is printed as `error[<CODE>]:` with a `hint:` line when there is one; usage errors (unknown arguments, unknown or missing commands or subcommands) exit `2` and all other errors exit `1`. `issue create`, `issue edit` and `pr create` accept `--body-file` |
 | `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it. Exits `0`, `1` (`TRANSITION_REFUSED`), `2` (`CLI_USAGE`), `3` (missing or invalid workflow, no `transitions`), or the `exit_code` of a forge `GhdagError`; errors print `error[<CODE>]:` and a `hint:` line |
 | `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail` Exits `0`, `2` (usage and template errors, printed as `error[<CODE>]:` and a `hint:` line), otherwise the bash exit code |
 
@@ -1282,6 +1282,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 | `ForgeLockTimeoutError` | `GhdagError`, `TimeoutError` | `FORGE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | A `LocalForge` counter or comment lock was not acquired within 30 seconds |
 | `ForgeCapabilityError` | `GhdagError`, `NotImplementedError` | `FORGE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` | The forge backend does not support the operation (`LocalForge.graphql`) |
 | `GitHubGraphQLError` | `GitHubApiError`, `RuntimeError` | `GITHUB_GRAPHQL_ERROR` | 4 | `ghdag.core.exceptions` | `GitHubClient.pr_ready` got a GraphQL `errors` response, or the PR has no `node_id` (code `GITHUB_NODE_ID_MISSING`) |
+| `GitHubCliError` | `GhdagError`, `RuntimeError` | `GITHUB_CLI_ERROR` | 1 | `ghdag.core.exceptions` | A `python -m ghdag.github_cli` command failed outside argument parsing (also wraps uncoded `ValueError` / `KeyError` / `RuntimeError`) |
 | `LLMParseError` | `GhdagError` | `LLM_OUTPUT_NOT_JSON` | 3 | `ghdag.core.exceptions` | Engine output does not match `output_format`; has `raw`, `reason` |
 | `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
 | `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
@@ -1351,6 +1352,9 @@ Some errors use a base exception type with a more specific `code`:
 | `TASK_RESULT_TIMEOUT` | `TaskResultTimeoutError` | 1 | `wait_result` timed out before the task's done marker appeared |
 | `DAG_QUOTA_STATE_PATH_MISSING` | `ConfigError` | 3 | `DagConfig.quota_state_path` is not set when the DAG engine starts |
 | `FORGE_LOCK_TIMEOUT` | `ForgeLockTimeoutError` | 1 | A `LocalForge` counter or comment lock was not acquired in time |
+| `GITHUB_CLI_JQ_MISSING` | `GitHubCliError` | 1 | `github_cli` `--jq` query too complex for the built-in evaluator and no `jq` binary |
+| `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli api` path is not a typed route and the forge has no `api_request` |
+| `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` target repository does not exist |
 | `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
 | `EXEC_JSONL_NOT_A_FILE` | `GhdagError` | 1 | `ghdag run` when the `exec.jsonl` path is a directory or another non-regular file |
 | `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` is a regular file that cannot be opened |

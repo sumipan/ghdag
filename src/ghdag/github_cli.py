@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, NoReturn
 
-from ghdag.core.exceptions import CliUsageError
+from ghdag.core.exceptions import CliUsageError, GhdagError, GitHubCliError
 from ghdag.core.ports.forge import ForgePort
 from ghdag.forge import get_forge
 
@@ -148,7 +148,11 @@ def apply_jq(data: Any, query: str | None) -> Any:
             pass  # The simple evaluator could not handle the query; fall back to the jq binary below.
     jq_bin = shutil.which("jq")
     if not jq_bin:
-        raise RuntimeError(f"Complex --jq query requires jq binary: {q!r}")
+        raise GitHubCliError(
+            f"Complex --jq query requires jq binary: {q!r}",
+            code="GITHUB_CLI_JQ_MISSING",
+            hint="install `jq`, or use a simple `.field` query",
+        )
     proc = subprocess.run(
         [jq_bin, "-r" if q.startswith(".") and "{" not in q else "", q],
         input=json.dumps(data),
@@ -196,7 +200,7 @@ class _StrictParser(argparse.ArgumentParser):
         return "accepted arguments: " + " ".join(parts)
 
 
-def _print_cli_usage_error(exc: CliUsageError) -> None:
+def _print_cli_error(exc: GhdagError) -> None:
     print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
     if exc.hint:
         print(f"  hint: {exc.hint}", file=sys.stderr)
@@ -616,8 +620,14 @@ def _cli_api(client: ForgePort, args: list[str]) -> int:
     else:
         api_request = getattr(client, "api_request", None)
         if api_request is None:
-            raise RuntimeError(
-                f"Unsupported api path for forge without api_request: {ns.path!r}"
+            raise GitHubCliError(
+                f"Unsupported api path for forge without api_request: {ns.path!r}",
+                code="GITHUB_CLI_API_UNSUPPORTED",
+                hint=(
+                    "use GHDAG_FORGE=github, or one of the typed routes "
+                    "(milestones, issues, issues/<n>, issues/<n>/timeline, "
+                    "pulls, pulls/<n>, the repository root)"
+                ),
             )
         data = api_request(
             ns.path,
@@ -662,8 +672,11 @@ def _cli_repo_view(client: ForgePort, args: list[str]) -> int:
     ns = parser.parse_args(args)
     target = ns.repo or client.repo
     if not get_forge(repo=target).repo_exists(target):
-        print(f"repository {target} not found", file=sys.stderr)
-        return 1
+        raise GitHubCliError(
+            f"repository {target} not found",
+            code="GITHUB_CLI_REPO_NOT_FOUND",
+            hint="check the owner/repo spelling and that the token can read it",
+        )
     print(target)
     return 0
 
@@ -694,65 +707,58 @@ _COMMAND_HANDLERS: dict[str, dict[str, Callable[[ForgePort, list[str]], int]]] =
 }
 
 
-def cli_main(argv: list[str] | None = None) -> int:
-    from ghdag.core.exceptions import CliUsageError, GhdagError
+_CLI_COMMANDS_HINT = "available commands: api issue pr repo run"
 
-    argv = list(argv if argv is not None else sys.argv[1:])
-    if not argv:
-        exc = CliUsageError(
-            "missing command",
-            hint="available commands: api issue pr repo run",
-        )
-        _print_cli_usage_error(exc)
-        return exc.exit_code
+_Handler = Callable[[ForgePort, list[str]], int]
 
-    try:
-        client = get_forge()
-    except Exception as exc:
-        if isinstance(exc, (GhdagError, ValueError)):
-            print(str(exc), file=sys.stderr)
-            return 1
-        raise
 
+def _resolve_handler(argv: list[str]) -> tuple[_Handler, list[str]]:
+    """Find the handler for ``argv`` without building a forge."""
     cmd = argv[0]
     rest = argv[1:]
+    if cmd == "api":
+        return _cli_api, rest
+
+    sub_map = _COMMAND_HANDLERS.get(cmd)
+    if sub_map is None:
+        raise CliUsageError(f"unknown command: {cmd}", hint=_CLI_COMMANDS_HINT)
+
+    names = ", ".join(sorted(sub_map))
+    if not rest:
+        raise CliUsageError(
+            f"missing subcommand: {cmd}",
+            hint=f"available subcommands: {cmd} {{{names}}}",
+        )
+
+    sub = rest[0]
+    handler = sub_map.get(sub)
+    if handler is None:
+        raise CliUsageError(
+            f"unknown subcommand: {cmd} {sub}",
+            hint=f"available subcommands: {cmd} {{{names}}}",
+        )
+    return handler, rest[1:]
+
+
+def cli_main(argv: list[str] | None = None) -> int:
+    argv = list(argv if argv is not None else sys.argv[1:])
+    if not argv:
+        exc = CliUsageError("missing command", hint=_CLI_COMMANDS_HINT)
+        _print_cli_error(exc)
+        return exc.exit_code
 
     try:
-        if cmd == "api":
-            return _cli_api(client, rest)
-
-        sub_map = _COMMAND_HANDLERS.get(cmd)
-        if sub_map is None:
-            raise CliUsageError(
-                f"unknown command: {cmd}",
-                hint="available commands: api issue pr repo run",
-            )
-
-        if not rest:
-            names = ", ".join(sorted(sub_map))
-            raise CliUsageError(
-                f"missing subcommand: {cmd}",
-                hint=f"available subcommands: {cmd} {{{names}}}",
-            )
-
-        sub = rest[0]
-        handler = sub_map.get(sub)
-        if handler is None:
-            names = ", ".join(sorted(sub_map))
-            raise CliUsageError(
-                f"unknown subcommand: {cmd} {sub}",
-                hint=f"available subcommands: {cmd} {{{names}}}",
-            )
-
-        return int(handler(client, rest[1:]))
-
+        handler, args = _resolve_handler(argv)
+        client = get_forge()
+        return int(handler(client, args))
     except CliUsageError as exc:
-        _print_cli_usage_error(exc)
+        _print_cli_error(exc)
         return exc.exit_code
-    except Exception as exc:
-        if not isinstance(exc, (GhdagError, RuntimeError, ValueError, KeyError)):
-            raise
-        print(str(exc), file=sys.stderr)
+    except GhdagError as exc:
+        _print_cli_error(exc)
+        return 1
+    except (RuntimeError, ValueError, KeyError) as exc:
+        _print_cli_error(GitHubCliError(str(exc)))
         return 1
 
 
