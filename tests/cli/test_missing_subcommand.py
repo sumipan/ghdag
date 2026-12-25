@@ -8,9 +8,9 @@ from ghdag.cli.main import main
 @pytest.mark.parametrize(
     "group, subs",
     [
-        ("quota", []),
+        ("quota", ["report", "clear", "drain", "resume", "status", "probe"]),
         ("dag", ["recover", "cancel"]),
-        ("tools", []),
+        ("tools", ["list"]),
         ("schema", ["list", "show"]),
     ],
 )
