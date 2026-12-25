@@ -13,7 +13,7 @@ from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.workflow import StepConfig
-from ghdag.io import exec_jsonl
+from ghdag.io import read_jsonl
 from ghdag.io.audit import AuditContext
 from ghdag.io.done import TaskOutcome, done_failure_class, interpret_done, read_done_content
 from ghdag.operations import mcp_operations
@@ -462,18 +462,9 @@ class McpToolRegistry:
 
     def _task_records(self) -> dict[str, dict[str, Any]]:
         path = self._runtime.task_queue.exec_jsonl_path
-        if not path.is_file():
-            return {}
         out: dict[str, dict[str, Any]] = {}
-        text = exec_jsonl.read(path)
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                data = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+        records, _ = read_jsonl(path)
+        for data in records:
             if isinstance(data.get("uuid"), str):
                 out[data["uuid"]] = data
         return out

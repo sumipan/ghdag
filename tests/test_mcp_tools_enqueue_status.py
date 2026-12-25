@@ -268,3 +268,17 @@ def test_include_result_pending(env: _Env, tmp_path: Path) -> None:
     task = _task(env, uid)
     assert task["result"] is None
     assert task["result_reason"] == "not_finished"
+
+
+def test_status_by_uuids_skips_broken_line(env: _Env) -> None:
+    u1, u2 = str(uuid.uuid4()), str(uuid.uuid4())
+    recs = [
+        {"uuid": u1, "result_path": "out/one.md"},
+        {"uuid": u2, "result_path": "out/two.md"},
+    ]
+    env.exec_jsonl.write_text(
+        json.dumps(recs[0]) + "\n{not json\n" + json.dumps(recs[1]) + "\n",
+        encoding="utf-8",
+    )
+    tasks = env.status({"uuids": [u1, u2]})["tasks"]
+    assert [t["result_path"] for t in tasks] == ["out/one.md", "out/two.md"]

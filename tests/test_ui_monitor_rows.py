@@ -127,3 +127,18 @@ def test_cmd_preview_truncation_and_idempotency_key(built):
 def test_build_rows_without_exec_file_is_empty(tmp_path):
     rows, tasks, order = build_rows(tmp_path)
     assert (rows, tasks, order) == ([], {}, [])
+
+
+def test_build_rows_skips_broken_and_non_object_lines(tmp_path):
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    rec_a = {"uuid": UUID_A, "command": CMD_A, "depends": []}
+    rec_b = {"uuid": UUID_B, "command": CMD_B, "depends": []}
+    (jobs / "exec.jsonl").write_text(
+        json.dumps(rec_a) + "\n{not json\n[]\n" + json.dumps(rec_b) + "\n",
+        encoding="utf-8",
+    )
+    rows, tasks, order = build_rows(tmp_path)
+    assert order == [UUID_A, UUID_B]
+    assert [r.uuid for r in rows] == [UUID_A, UUID_B]
+    assert set(tasks) == {UUID_A, UUID_B}

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 from collections import defaultdict
@@ -13,6 +12,7 @@ from typing import Iterable, Optional, cast
 
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+from ghdag.io import read_jsonl
 from ghdag.io.done import dep_succeeded, interpret_done, read_done_content
 from ghdag.metrics.parsers import parse_engine_model
 from ghdag.pipeline.status import (
@@ -360,23 +360,11 @@ def _rows_with_tree_layout(
 
 def _parse_exec_jsonl(path: str) -> tuple[dict[str, MonitorTask], list[str]]:
     """Parse a JSONL exec file into MonitorTask entries."""
-    from ghdag.io import exec_jsonl
-
     tasks: dict[str, MonitorTask] = {}
     file_order: list[str] = []
-    try:
-        text = exec_jsonl.read(Path(path))
-    except FileNotFoundError:
-        return tasks, file_order
+    records, _ = read_jsonl(path)
 
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            data = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for data in records:
         uuid = data.get("uuid", "").strip()
         command = data.get("command", "").strip()
         if not uuid or not command:
