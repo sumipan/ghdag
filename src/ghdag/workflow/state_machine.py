@@ -72,13 +72,20 @@ def _label_names(client: ForgePort, issue_number: int) -> list[str]:
     return [lbl["name"] for lbl in data.get("labels", [])]
 
 
+class TransitionRefusedError(ConfigError):
+    """A label transition was refused or was not applied (still a ``ValueError``)."""
+
+    code = "TRANSITION_REFUSED"
+    exit_code = 1
+
+
 def transition(
     issue_number: int,
     target: str,
     transitions: dict[str, list[str]],
     reset_label: str | None = None,
 ) -> None:
-    """Transition in 3 steps: validate -> relabel -> verify. Raises ValueError on failure."""
+    """Transition in 3 steps: validate -> relabel -> verify. Raises TransitionRefusedError (a ValueError) on failure."""
     client = get_forge()
     current_labels = _label_names(client, issue_number)
 
@@ -86,7 +93,10 @@ def transition(
         current_labels, target, transitions, reset_label
     )
     if not valid:
-        raise ValueError(f"#{issue_number}: {reason}")
+        raise TransitionRefusedError(
+            f"#{issue_number}: {reason}",
+            hint="check the issue's current phase label and the workflow's transitions",
+        )
 
     current_phase = get_current_phase(current_labels, transitions)
     if current_phase is not None:
@@ -100,9 +110,10 @@ def transition(
 
     new_labels = _label_names(client, issue_number)
     if target not in new_labels:
-        raise ValueError(
+        raise TransitionRefusedError(
             f"#{issue_number}: {target} not found after adding the label. "
-            f"current labels: {new_labels}"
+            f"current labels: {new_labels}",
+            hint="the forge did not apply the label; check the issue's labels and retry",
         )
 
 
@@ -141,6 +152,13 @@ def _run(argv: list[str]) -> int:
         raise InputFileNotFoundError(
             f"workflow file not found: {workflow_path}",
             hint=f"check the --workflow path: {workflow_path}",
+        )
+
+    if not workflow_path.is_file():
+        raise ConfigError(
+            f"workflow path is not a regular file: {workflow_path}",
+            code="WORKFLOW_NOT_A_FILE",
+            hint=f"pass a workflow YAML file to --workflow, not a directory: {workflow_path}",
         )
 
     config = load_workflow_file(workflow_path)

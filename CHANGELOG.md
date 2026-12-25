@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `GitHubClient` accepts optional `api_base` (REST base URL; GraphQL is `<api_base>/graphql`) and `sleep` (wait function for retry backoff and rate-limit waits) arguments. Defaults are unchanged: `https://api.github.com` and `time.sleep`.
 - `Operation.no_cli_reason` states why an operation without a CLI command (`enqueue`, `read`) has none; the operations table test requires it.
 
+### Fixed
+
+- `ghdag watch` without a configured repository now reports `FORGE_REPO_MISSING` with a hint instead of a traceback. The error is a `GhdagError` and still an `OSError`.
+- `python -m ghdag.workflow.render` and `python -m ghdag.workflow.state_machine transition` report a directory path as `RENDER_TEMPLATE_NOT_A_FILE` and `WORKFLOW_NOT_A_FILE` instead of an `IsADirectoryError` traceback.
+- `ghdag.workflow.transition` raises `TransitionRefusedError` (code `TRANSITION_REFUSED`, with a hint) instead of a bare `ValueError`. It is still a `ValueError`.
+
 ### Changed
 
 - The vcs file now checks every sink for missing required keys and wrongly typed values when it loads, and reports `VCS_CONFIG_INVALID` with a hint naming `sinks.<sink>.<key>`, instead of only when that sink is requested. `push: null` now reports this error instead of an `AttributeError`.

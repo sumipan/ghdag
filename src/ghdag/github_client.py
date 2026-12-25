@@ -132,6 +132,13 @@ def _repositories_raw() -> str:
     return ",".join(load_project_config().repositories)
 
 
+class RepositoryNotConfiguredError(GhdagError, OSError):
+    """No repository is configured for the GitHub forge."""
+
+    code = "FORGE_REPO_MISSING"
+    exit_code = 1
+
+
 def _resolve_repos() -> list[tuple[str, str]]:
     """Resolve GITHUB_REPOSITORIES or ``repositories`` in config (comma-separated owner/repo list)."""
     raw = _repositories_raw()
@@ -144,9 +151,11 @@ def _resolve_repos() -> list[tuple[str, str]]:
         if owner and repo:
             repos.append((owner, repo))
     if not repos:
-        raise EnvironmentError(
+        raise RepositoryNotConfiguredError(
             "GITHUB_REPOSITORIES or repositories in .ghdag/config.yml is required "
-            "(comma-separated 'owner/repo' list)"
+            "(comma-separated 'owner/repo' list)",
+            hint="set GITHUB_REPOSITORIES=owner/repo[,owner/repo...] "
+            "or add repositories to .ghdag/config.yml",
         )
     return repos
 

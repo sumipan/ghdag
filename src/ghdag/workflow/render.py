@@ -68,6 +68,12 @@ def _prepare(args: list[str]) -> tuple[Path, dict[str, str], str, str]:
     if not args:
         raise CliUsageError("a template path is required", hint=f"usage: {_USAGE}")
     template_path = Path(args[0])
+    if template_path.exists() and not template_path.is_file():
+        raise CliUsageError(
+            f"not a regular file: {template_path}",
+            code="RENDER_TEMPLATE_NOT_A_FILE",
+            hint=f"pass the path of a template file, not a directory or special file: {template_path}",
+        )
     try:
         context = parse_context(args[1:])
         body, digest = render_template(template_path, context)
