@@ -9,7 +9,7 @@ import pytest
 from ghdag.cli.main import _build_parser
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.mcp.tools import McpRuntime, McpToolRegistry
-from ghdag.operations import OPERATIONS, mcp_operations
+from ghdag.operations import OPERATIONS, Operation, mcp_operations
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
 
@@ -44,23 +44,35 @@ def test_cli_leaf_commands_match_operations_table() -> None:
     )
 
 
+def _check_row(op: Operation, names: set[str], cli_paths: set, mcp_tools: set) -> None:
+    assert op.cli_path is not None or op.mcp_tool is not None
+    assert op.name not in names, f"duplicate operation name: {op.name!r}"
+    names.add(op.name)
+    if op.cli_path is not None:
+        assert op.cli_path not in cli_paths, f"duplicate cli_path: {op.cli_path!r}"
+        cli_paths.add(op.cli_path)
+    else:
+        assert op.no_cli_reason
+    if op.mcp_tool is not None:
+        assert op.mcp_tool not in mcp_tools, f"duplicate mcp_tool: {op.mcp_tool!r}"
+        mcp_tools.add(op.mcp_tool)
+        assert op.mcp_description
+    else:
+        assert op.not_exposed_reason
+
+
 def test_operations_table_rows_are_consistent() -> None:
     names: set[str] = set()
     cli_paths: set[tuple[str, ...]] = set()
     mcp_tools: set[str] = set()
     for op in OPERATIONS:
-        assert op.cli_path is not None or op.mcp_tool is not None
-        assert op.name not in names, f"duplicate operation name: {op.name!r}"
-        names.add(op.name)
-        if op.cli_path is not None:
-            assert op.cli_path not in cli_paths, f"duplicate cli_path: {op.cli_path!r}"
-            cli_paths.add(op.cli_path)
-        if op.mcp_tool is not None:
-            assert op.mcp_tool not in mcp_tools, f"duplicate mcp_tool: {op.mcp_tool!r}"
-            mcp_tools.add(op.mcp_tool)
-            assert op.mcp_description
-        else:
-            assert op.not_exposed_reason
+        _check_row(op, names, cli_paths, mcp_tools)
+
+
+def test_row_without_cli_and_reason_fails_check() -> None:
+    op = Operation(name="x", cli_path=None, mcp_tool="t", mcp_description="d")
+    with pytest.raises(AssertionError):
+        _check_row(op, set(), set(), set())
 
 
 def test_mcp_registry_serves_table_tools(tmp_path) -> None:

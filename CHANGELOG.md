@@ -10,9 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `GitHubClient` accepts optional `api_base` (REST base URL; GraphQL is `<api_base>/graphql`) and `sleep` (wait function for retry backoff and rate-limit waits) arguments. Defaults are unchanged: `https://api.github.com` and `time.sleep`.
+- `Operation.no_cli_reason` states why an operation without a CLI command (`enqueue`, `read`) has none; the operations table test requires it.
 
 ### Changed
 
+- The vcs file now checks every sink for missing required keys and wrongly typed values when it loads, and reports `VCS_CONFIG_INVALID` with a hint naming `sinks.<sink>.<key>`, instead of only when that sink is requested. `push: null` now reports this error instead of an `AttributeError`.
+- The four models-file structure errors (missing `engines`, `engines` not a mapping, an engine value not a list, a model id not a string) now carry a hint.
 - `ENABLE_GIT` is not read; setting it is not an error. The git sink is on when the `vcs` file exists.
 - ghdag does not write the `REJECTED` done marker; it is still read as a rejection.
 - `ghdag dag`, `tools`, `quota` and `schema` without a subcommand now exit `2` with `error[CLI_USAGE]` and list the subcommands, instead of printing help with exit `0`. `ghdag node` lists its subcommands the same way instead of naming `node_cmd`. Hints for unrecognized arguments name the deepest command (for example `ghdag node status --help`).

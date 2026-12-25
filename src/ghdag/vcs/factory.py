@@ -17,6 +17,16 @@ VCS_CONFIG_KEYS: frozenset[str] = frozenset({"sinks", "audit_path"})
 VCS_SINK_KEYS: frozenset[str] = frozenset(
     {"repo_root", "branch", "owner", "allow_prefixes", "remote", "push", "layer"}
 )
+_VCS_SINK_REQUIRED: tuple[str, ...] = ("repo_root", "branch", "owner", "allow_prefixes")
+# key -> (accepts None, expected-form hint)
+_VCS_SINK_STR_KEYS: dict[str, tuple[bool, str]] = {
+    "repo_root": (False, "set a string path (required)"),
+    "branch": (False, "set a string branch name (required)"),
+    "owner": (False, "set a string owner (required)"),
+    "remote": (True, "use a string remote name or omit it"),
+    "layer": (True, "use a string layer name or omit it"),
+    "push": (False, "use a string push spec, e.g. push: auto"),
+}
 
 
 def git_enabled() -> bool:
@@ -32,6 +42,35 @@ def _unknown_keys_error(
         code="VCS_CONFIG_UNKNOWN_KEY",
         hint=f"Allowed: {', '.join(sorted(allowed))}",
     )
+
+
+def _invalid_sink(message: str, hint: str, path: str) -> ConfigError:
+    return ConfigError(f"{path}: {message}", code="VCS_CONFIG_INVALID", hint=hint)
+
+
+def _check_sink_shape(sink_name: Any, sink: dict[str, Any], path: str) -> None:
+    """Raise ``ConfigError`` for the first missing required key or wrongly typed value."""
+    for key in _VCS_SINK_REQUIRED:
+        if key not in sink:
+            where = f"sinks.{sink_name}.{key}"
+            if key == "allow_prefixes":
+                hint = f"{where}: use a list of strings, e.g. [notes/] (required)"
+            else:
+                hint = f"{where}: {_VCS_SINK_STR_KEYS[key][1]}"
+            raise _invalid_sink(f"{where} is required", hint, path)
+    for key, value in sink.items():
+        where = f"sinks.{sink_name}.{key}"
+        if key == "allow_prefixes":
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise _invalid_sink(
+                    f"{where} must be a list of strings",
+                    f"{where}: use a list of strings, e.g. [notes/]",
+                    path,
+                )
+        elif key in _VCS_SINK_STR_KEYS:
+            nullable, expected = _VCS_SINK_STR_KEYS[key]
+            if not (isinstance(value, str) or (nullable and value is None)):
+                raise _invalid_sink(f"{where} must be a string", f"{where}: {expected}", path)
 
 
 def _load_config(path: str) -> dict[str, Any]:
@@ -81,6 +120,8 @@ def _load_config(path: str) -> dict[str, Any]:
         )
     if unknown_sink_keys:
         raise _unknown_keys_error(sorted(unknown_sink_keys), VCS_SINK_KEYS, "sinks", path)
+    for sink_name, sink in sinks.items():
+        _check_sink_shape(sink_name, sink, path)
     return data
 
 

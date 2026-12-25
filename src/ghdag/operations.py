@@ -12,6 +12,7 @@ class Operation:
     mcp_tool: str | None = None
     mcp_description: str = ""
     not_exposed_reason: str = ""
+    no_cli_reason: str = ""
 
 
 OPERATIONS: tuple[Operation, ...] = (
@@ -20,6 +21,7 @@ OPERATIONS: tuple[Operation, ...] = (
         cli_path=None,
         mcp_tool="ghdag_enqueue",
         mcp_description="Enqueue one or more dependent steps through TaskQueue.enqueue",
+        no_cli_reason="Agents enqueue steps through MCP; operators use ghdag trigger or workflow runs.",
     ),
     Operation(
         name="status",
@@ -32,6 +34,7 @@ OPERATIONS: tuple[Operation, ...] = (
         cli_path=None,
         mcp_tool="ghdag_read",
         mcp_description="Read a repo file listed by ghdag mcp --read-path",
+        no_cli_reason="Reads repo files for MCP clients; on the host, read the file directly.",
     ),
     Operation(
         name="run",

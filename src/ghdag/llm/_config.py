@@ -110,7 +110,8 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
     if not isinstance(data, dict) or "engines" not in data:
         raise ConfigLoadError(
             f"Invalid config structure: {path}\n"
-            f"Top-level 'engines' key is required."
+            f"Top-level 'engines' key is required.",
+            hint="use a top-level engines mapping, e.g. engines: {claude: [model-id]}",
         )
 
     unknown = sorted(str(k) for k in data if k not in MODELS_FILE_KEYS)
@@ -125,7 +126,8 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
     if not isinstance(engines, dict):
         raise ConfigLoadError(
             f"Invalid config structure: {path}\n"
-            f"'engines' value must be a dict."
+            f"'engines' value must be a dict.",
+            hint="engines must map engine name to a model list, e.g. engines: {claude: [model-id]}",
         )
 
     for engine_name, models in engines.items():
@@ -133,14 +135,22 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
             raise ConfigLoadError(
                 f"Invalid config structure: {path}\n"
                 f"engines.{engine_name} value must be list[str]. "
-                f"Got: {type(models).__name__}"
+                f"Got: {type(models).__name__}",
+                hint=(
+                    f"engines.{engine_name} must be a list of model ids, "
+                    f"e.g. {engine_name}: [model-id]"
+                ),
             )
         for item in models:
             if not isinstance(item, str):
                 raise ConfigLoadError(
                     f"Invalid config structure: {path}\n"
                     f"engines.{engine_name} list elements must be str. "
-                    f"Got: {type(item).__name__}"
+                    f"Got: {type(item).__name__}",
+                    hint=(
+                        f"quote each model id under engines.{engine_name} as a string, "
+                        f'e.g. {engine_name}: ["model-id"]'
+                    ),
                 )
 
     return engines

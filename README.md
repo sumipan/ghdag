@@ -764,7 +764,7 @@ Some errors use a base exception type with a more specific `code`:
 | `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` has an unknown key |
 | `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured under `.ghdag/`; move it to `.ghdag/models.yml` |
 | `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
-| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, has a `sinks` or `sinks.<name>` value that is not a mapping, lacks `sinks.<name>`, or a sink lacks a required key |
+| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, has a `sinks` or `sinks.<name>` value that is not a mapping, lacks `sinks.<name>`, or a sink lacks a required key, or a sink value has the wrong type (checked for every sink, not only the requested one) |
 | `VCS_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | The VCS sink config has a top-level key other than `sinks` / `audit_path`, or a sink key not in the key table; the hint lists the allowed keys |
 | `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
 | `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
