@@ -221,6 +221,15 @@ def test_mergeable_conflicting(repo: Path) -> None:
     assert forge.pr_get(n)["mergeable"] == "CONFLICTING"
 
 
+def test_mergeable_conflicting_modify_delete(repo: Path) -> None:
+    make_branch(repo, "feat", "a.txt", "from feat\n")
+    git(repo, "rm", "a.txt")
+    git(repo, "commit", "-m", "delete a.txt on main")
+    forge = LocalForge(repo)
+    n = int(forge.pr_create("main", "feat", "t", "b").rsplit("/", 1)[1])
+    assert forge.pr_get(n)["mergeable"] == "CONFLICTING"
+
+
 def test_mergeable_unknown_without_git(tmp_path: Path) -> None:
     forge = LocalForge(tmp_path)
     n = int(forge.pr_create("main", "feat", "t", "b").rsplit("/", 1)[1])
