@@ -282,7 +282,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 |---|---|
 | Working directory of tasks | `ghdag run` starts tasks with `cwd` set to the parent of the directory that holds `exec.jsonl` (for `jobs/exec.jsonl`, the repository root) |
 | One runner per queue | `DagEngine` holds `<queue dir>/.ghdag.lock`; a second runner on the same queue logs "Another DagEngine is already running", then exits with `error[RUNNER_LOCKED]: ...` (or the JSON error object with `--json`) and exit code 1 |
-| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see [Reply block](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND` before the runner starts |
+| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see [Reply block](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND`, a directory or other non-regular file raises `EXEC_JSONL_NOT_A_FILE`, and a file that cannot be opened raises `EXEC_JSONL_UNREADABLE`, all before the runner starts |
 | `watch` and rate limits | `watch` never sleeps on a rate limit. After a `RateLimitError` it skips polls until the reset time (log: `rate limited: skip poll until <ISO8601>`), and it doubles the polling interval while the remaining quota is low. Pause-file checks and workflow hot reload keep running |
 | `trigger --redispatch` | Increments the handler generation and starts a new run, for when `dag recover` is not possible; `--reason` is written to `audit.jsonl` |
 | `dag recover` | Clears the done markers of failed and pending steps so the runner runs them again; running steps are left alone. Existing result files are first moved to `<result>.prev-<timestamp>` unless `--keep-results` is given |
@@ -1344,6 +1344,8 @@ Some errors use a base exception type with a more specific `code`:
 | `ENGINE_UNKNOWN` | `ConfigError` | 3 | `build_permission_flags` with an engine that is not registered |
 | `TASK_RESULT_TIMEOUT` | `TaskResultTimeoutError` | 1 | `wait_result` timed out before the task's done marker appeared |
 | `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
+| `EXEC_JSONL_NOT_A_FILE` | `GhdagError` | 1 | `ghdag run` when the `exec.jsonl` path is a directory or another non-regular file |
+| `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` is a regular file that cannot be opened |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |
 | `TOOLS_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag tools list` when the `--path` directory does not exist |
 | `HOOKS_IMPORT_FAILED` | `GhdagError` | 1 | `ghdag run --hooks` when a hook module cannot be imported |

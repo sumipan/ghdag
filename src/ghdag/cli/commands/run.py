@@ -176,6 +176,21 @@ def cmd_run(args) -> None:
                 "the path of an existing exec.jsonl"
             ),
         )
+    if not os.path.isfile(args.exec_jsonl):
+        raise GhdagError(
+            f"not a regular file: {args.exec_jsonl}",
+            code="EXEC_JSONL_NOT_A_FILE",
+            hint="pass the path of an exec.jsonl file, not a directory or special file",
+        )
+    try:
+        with open(args.exec_jsonl, "rb"):
+            pass
+    except OSError as exc:
+        raise GhdagError(
+            f"cannot open {args.exec_jsonl}: {exc.strerror or exc}",
+            code="EXEC_JSONL_UNREADABLE",
+            hint="check that the file is readable by the user running ghdag run",
+        ) from exc
 
     from ghdag.dag.engine import DagEngine
     from ghdag.dag.models import DagConfig

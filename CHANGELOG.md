@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ghdag run` reports a directory or unopenable `exec.jsonl` path as `EXEC_JSONL_NOT_A_FILE` / `EXEC_JSONL_UNREADABLE` instead of a traceback.
+
 ## 0.168.0 - 2026-12-25
 
 ### Fixed
