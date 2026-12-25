@@ -150,10 +150,6 @@ def _task_resumed(exec_done_dir: Path, uuid: str) -> bool:
     return raw if isinstance(raw, bool) else False
 
 
-def _read_result_text(jobs_dir: Path, exec_done_dir: Path, uuid: str) -> str:
-    return _read_result_text_from_store(QueueTaskStore(jobs_dir, exec_done_dir), uuid)
-
-
 def _read_result_text_from_store(store: QueueTaskStore, uuid: str) -> str:
     path = store.get_result_path(uuid)
     if path is None:

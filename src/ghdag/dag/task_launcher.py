@@ -249,7 +249,11 @@ def _stdout_line_reader_redacting(
     events_path: Path,
     on_event: Callable[[dict], None] | None = None,
 ) -> None:
-    """Like ``_util._stdout_line_reader`` but redacts secrets before writing events."""
+    """Read stdout line-by-line into buf, redacting secrets in each line.
+
+    Each redacted line is appended to events_path. on_event is called only for
+    lines that parse as a JSON object.
+    """
     redacted_total = 0
     try:
         stdout = proc.stdout

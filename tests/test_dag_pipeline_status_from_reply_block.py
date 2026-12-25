@@ -47,7 +47,3 @@ def test_exports_and_alias() -> None:
     from ghdag.dag import PIPELINE_WAIT_SLOT as exported_wait_slot
 
     assert exported_wait_slot is PIPELINE_WAIT_SLOT
-    assert (
-        ghdag.dag.pipeline_status_from_reply_block
-        is ghdag.dag._util._pipeline_status_from_block
-    )

@@ -230,13 +230,6 @@ def _resolve_engine_model_display(
     return _format_engine_model_display(engine, model)
 
 
-def extract_engine_model(cmd: str) -> str:
-    engine, model = parse_engine_model(cmd)
-    if engine is None:
-        return ""
-    return _format_engine_model_display(engine, model)
-
-
 _ORDER_PATH_RE = re.compile(r"(?:queue|jobs)/\S+-order-\S+\.md")
 _TASK_NAME_MAX = 30
 

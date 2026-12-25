@@ -1,5 +1,5 @@
 """
-pipeline/state.py — pipeline helpers (frontmatter, status rank, idempotency key aliases)
+pipeline/state.py — pipeline helpers (frontmatter, idempotency key aliases)
 
 Persistence and enqueue live in ``TaskQueue`` (``task_queue.py``).
 """
@@ -14,14 +14,6 @@ from ghdag.io import exec_jsonl
 
 build_idempotency_key = exec_jsonl.build_idempotency_key
 handler_generation_key = exec_jsonl.handler_generation_key
-
-
-def status_rank(status: str, status_order: tuple[str, ...]) -> int:
-    """Return the index of status in status_order, or -1 if unknown."""
-    try:
-        return status_order.index(status)
-    except ValueError:
-        return -1
 
 
 def parse_frontmatter(path: str | Path) -> dict:

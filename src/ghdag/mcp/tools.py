@@ -23,10 +23,6 @@ from ghdag.status import issue_status, read_exclusive_gate, running_tasks
 
 MAX_READ_BYTES = 65536
 
-TOOL_NAMES: tuple[str, ...] = tuple(
-    op.mcp_tool for op in mcp_operations() if op.mcp_tool is not None
-)
-
 _ENQUEUE_KEYS = frozenset({"steps", "correlation_id"})
 _DAG_STEP_KEYS = frozenset(
     {"id", "engine", "prompt", "command", "model", "depends", "permission", "exclusive"}

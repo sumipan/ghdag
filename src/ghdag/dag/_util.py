@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import io
-import json
 import logging
 import re
 import subprocess
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -86,9 +84,6 @@ def pipeline_status_from_reply_block(block: ReplyBlock) -> str | None:
     if code.endswith("_FAILED"):
         return code
     return f"{code}_FAILED"
-
-
-_pipeline_status_from_block = pipeline_status_from_reply_block
 
 
 def check_pipeline_status(result_path: str) -> str | None:
@@ -205,18 +200,6 @@ def parse_wait_quota_signal(
     return WaitQuotaParseError("missing reply block status: wait_quota")
 
 
-def parse_wait_quota_result_path(
-    result_path: str,
-    *,
-    known_engines: frozenset[str],
-) -> WaitQuotaSignal | WaitQuotaParseError:
-    try:
-        content = Path(result_path).read_text(encoding="utf-8", errors="replace")
-    except (OSError, FileNotFoundError) as exc:
-        return WaitQuotaParseError(f"cannot read result: {exc}")
-    return parse_wait_quota_signal(content, known_engines=known_engines)
-
-
 def _stderr_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
     """Read stderr from proc into buf in a daemon thread."""
     stderr = proc.stderr
@@ -247,58 +230,6 @@ def _stdout_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
     finally:
         try:
             stdout.close()
-        except (OSError, ValueError):
-            pass  # pipe already closed or broken; nothing left to release
-
-
-def _stdout_line_reader(
-    proc: subprocess.Popen,
-    buf: io.BytesIO,
-    events_path: Path,
-    on_event: Callable[[dict], None] | None = None,
-) -> None:
-    """Read stdout line-by-line into buf, appending each line to events_path.
-
-    Used for stream-json engines (claude). Non-stream engines keep `_stdout_reader`.
-    No fsync needed (append-only). on_event is called only for lines that parse as JSON.
-    """
-    try:
-        stdout = proc.stdout
-        if stdout is None:
-            return
-        events_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(events_path, "ab") as events_f:
-            while True:
-                line = stdout.readline()
-                if not line:
-                    break
-                buf.write(line)
-                events_f.write(line)
-                events_f.flush()
-                if on_event is None:
-                    continue
-                try:
-                    text = line.decode("utf-8", errors="replace").strip()
-                    if not text:
-                        continue
-                    obj = json.loads(text)
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    continue
-                if isinstance(obj, dict):
-                    try:
-                        on_event(obj)
-                    except Exception:
-                        logger.warning(
-                            "on_event callback failed for %s", events_path, exc_info=True,
-                        )
-    except (OSError, ValueError):
-        logger.warning(
-            "stream reader failed for %s (pid %s)", events_path, proc.pid, exc_info=True,
-        )
-    finally:
-        try:
-            if proc.stdout is not None:
-                proc.stdout.close()
         except (OSError, ValueError):
             pass  # pipe already closed or broken; nothing left to release
 

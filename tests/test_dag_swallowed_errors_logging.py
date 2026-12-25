@@ -7,11 +7,10 @@ import sys
 
 import pytest
 
-from ghdag.dag import _util, task_launcher
+from ghdag.dag import task_launcher
 from ghdag.dag._process_host import LocalProcessHost
 
 _READERS = (
-    (_util._stdout_line_reader, "ghdag.dag._util"),
     (task_launcher._stdout_line_reader_redacting, "ghdag.dag.task_launcher"),
 )
 
