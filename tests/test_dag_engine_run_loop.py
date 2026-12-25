@@ -1,4 +1,9 @@
-"""Main-thread behaviour of DagEngine.run: ordering, shutdown, gate, cancel, limits."""
+"""Main-thread behaviour of DagEngine.run: ordering, shutdown, gate, cancel, limits.
+
+Repeat check (the tests must not depend on timing):
+
+    for i in $(seq 20); do python -m pytest -q -p no:randomly tests/test_dag_engine_run_loop.py || break; done
+"""
 
 from __future__ import annotations
 
@@ -24,6 +29,22 @@ def _restore_signal_handlers() -> Iterator[None]:
     yield
     for sig, handler in saved.items():
         signal.signal(sig, handler)
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_threads_or_children(tmp_path: Path) -> Iterator[None]:
+    before = set(threading.enumerate())
+    yield
+    leaked = []
+    for t in threading.enumerate():
+        if t in before:
+            continue
+        t.join(timeout=1)
+        if t.is_alive():
+            leaked.append(t.name)
+    assert not leaked, f"threads still alive after test: {leaked}"
+    running = [pid for f in tmp_path.glob("*.pid") if (pid := pid_of(f)) is not None and alive(pid)]
+    assert not running, f"child processes still alive after test: {running}"
 
 
 def stop() -> None:
@@ -140,7 +161,21 @@ def alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    return True
+    try:
+        # A killed child that nobody reaped is a zombie: gone for our purposes.
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
+
+
+def pid_of(path: Path) -> int | None:
+    """Pid written to ``path``, or None while the file is missing or still empty."""
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return None
+    return int(text) if text.isdigit() else None
 
 
 def wait_for(predicate: Callable[[], bool], timeout: float = 5.0) -> bool:
@@ -187,22 +222,38 @@ def test_shutdown_terminates_running_tasks_and_stops_launching(tmp_path: Path) -
     path = write_exec(tmp_path, *tasks)
     late = quick(tmp_path, "late")
     hooks = Hooks()
+    both_started = threading.Event()
 
-    def maybe_stop() -> None:
+    def on_start() -> None:
         started = {u for n, u, _ in hooks.events if n == "start"}
-        if len(started) < 2:
-            return
-        assert wait_for(lambda: all((tmp_path / f"{n}.pid").read_text().strip() for n in "pq"))
+        if len(started) >= 2:
+            both_started.set()
+
+    for t in tasks:
+        hooks.callbacks[("start", t["uuid"])] = on_start
+
+    def pids_written() -> bool:
+        return all(pid_of(tmp_path / f"{n}.pid") is not None for n in "pq")
+
+    def watch() -> None:
+        # Bounded only by run_engine's safety timer, which stops the engine.
+        both_started.wait()
+        while not pids_written():
+            time.sleep(0.01)
         stop()
         append_exec(path, late)
 
-    for t in tasks:
-        hooks.callbacks[("start", t["uuid"])] = maybe_stop
-    t0 = time.monotonic()
-    run_engine(tmp_path, hooks)
-    assert time.monotonic() - t0 < 10
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        run_engine(tmp_path, hooks)
+    finally:
+        both_started.set()
+        watcher.join(timeout=5)
+    assert not watcher.is_alive()
     for n in "pq":
-        assert not alive(int((tmp_path / f"{n}.pid").read_text()))
+        pid = pid_of(tmp_path / f"{n}.pid")
+        assert pid is not None and not alive(pid)
     assert not hooks.has("start", late["uuid"])
     assert hooks.shutdowns == [signal.SIGTERM]
 
@@ -225,7 +276,7 @@ def test_second_signal_forces_shutdown(tmp_path: Path) -> None:
     hooks = Hooks()
 
     def twice() -> None:
-        assert wait_for(lambda: (tmp_path / "t.pid").exists() and (tmp_path / "t.pid").read_text().strip())
+        assert wait_for(lambda: pid_of(tmp_path / "t.pid") is not None)
         stop()
         stop()
 
@@ -233,9 +284,11 @@ def test_second_signal_forces_shutdown(tmp_path: Path) -> None:
     run_engine(tmp_path, hooks, task_timeout=60)
     assert hooks.shutdowns == [signal.SIGTERM]
     # Forced shutdown leaves the child for the next runner to adopt; clean it up.
-    pid = int((tmp_path / "t.pid").read_text())
+    pid = pid_of(tmp_path / "t.pid")
+    assert pid is not None
     if alive(pid):
         os.kill(pid, signal.SIGKILL)
+        assert wait_for(lambda: not alive(pid))
 
 
 def test_exclusive_task_waits_for_running_and_blocks_later_tasks(tmp_path: Path) -> None:

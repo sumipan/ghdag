@@ -2,13 +2,19 @@
 
 Real dispatcher, loader, TaskQueue and files under tmp_path. Only the GitHub
 boundary is scripted, through small LocalForge subclasses.
+
+Repeat check (the tests must not depend on timing or on other tests):
+
+    for i in $(seq 20); do python -m pytest -q -p no:randomly tests/test_workflow_dispatcher_poll_paths.py || break; done
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import threading
 import time
+from collections.abc import Iterator
 from types import SimpleNamespace
 
 import pytest
@@ -84,6 +90,20 @@ class ScriptedForge(LocalForge):
         return super().issue_comment(number, body)
 
 
+@pytest.fixture(autouse=True)
+def _no_leaked_threads() -> Iterator[None]:
+    before = set(threading.enumerate())
+    yield
+    leaked = []
+    for t in threading.enumerate():
+        if t in before:
+            continue
+        t.join(timeout=1)
+        if t.is_alive():
+            leaked.append(t.name)
+    assert not leaked, f"threads still alive after test: {leaked}"
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
@@ -91,7 +111,12 @@ def env(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "queue").mkdir()
     sleeps: list[float] = []
-    monkeypatch.setattr("ghdag.workflow.dispatcher.time.sleep", sleeps.append)
+    # Patch only the dispatcher module's own `time` name; the shared `time`
+    # module (and so every other thread's sleep) stays untouched.
+    monkeypatch.setattr(
+        "ghdag.workflow.dispatcher.time",
+        SimpleNamespace(sleep=sleeps.append, time=time.time),
+    )
 
     def build(*, interval=0, action="reopen", trigger="p:a-ready", forges=None):
         d = tmp_path / "workflows" / "wf"
