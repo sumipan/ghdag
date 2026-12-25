@@ -290,7 +290,7 @@ def load_workflows(directory: str | Path) -> list[WorkflowConfig]:
     Returns:
         list of WorkflowConfig
     Raises:
-        FileNotFoundError: directory does not exist
+        InputFileNotFoundError: directory does not exist (a FileNotFoundError)
         ValidationError: YAML parse error or missing required fields
     """
     directory = Path(directory)

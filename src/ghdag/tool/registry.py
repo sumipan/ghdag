@@ -24,7 +24,7 @@ class ToolRegistry:
         the `tool` variable is read.
 
         Raises:
-            FileNotFoundError: If path does not exist.
+            InputFileNotFoundError: If path does not exist (a FileNotFoundError).
             ToolRegistryError: On a file naming violation or duplicate Tool names.
         """
         if not path.exists():

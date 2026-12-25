@@ -51,10 +51,13 @@ def test_pr_ready(tmp_path, monkeypatch):
 def test_missing_path_sites(tmp_path):
     from ghdag.io.exec_jsonl import validate
     from ghdag.tool.registry import ToolRegistry
-    from ghdag.workflow.loader import collect_workflows
+    from ghdag.workflow.loader import collect_workflows, load_workflows
     missing = tmp_path / "nope"
-    for fn in (lambda: collect_workflows(missing), lambda: ToolRegistry.discover(missing), lambda: validate(missing)):
-        _raises("INPUT_FILE_NOT_FOUND", fn, InputFileNotFoundError, FileNotFoundError)
+    for fn in (lambda: collect_workflows(missing), lambda: load_workflows(missing), lambda: ToolRegistry.discover(missing)):
+        exc = _raises("INPUT_FILE_NOT_FOUND", fn, InputFileNotFoundError, FileNotFoundError)
+        assert str(exc) == f"Directory not found: {missing}"
+    exc = _raises("INPUT_FILE_NOT_FOUND", lambda: validate(missing), InputFileNotFoundError, FileNotFoundError)
+    assert str(exc) == f"File not found: {missing}"
 def test_dag_engine_quota_state_path_missing(tmp_path):
     from ghdag.dag.engine import DagConfig, DagEngine
     config = DagConfig(exec_jsonl_path=tmp_path / "q")
@@ -62,20 +65,40 @@ def test_dag_engine_quota_state_path_missing(tmp_path):
     exc = _raises("DAG_QUOTA_STATE_PATH_MISSING", lambda: DagEngine(config), ConfigError, ValueError)
     assert str(exc) == "DagConfig.quota_state_path must be set"
 def test_local_forge_lock_timeouts(tmp_path, monkeypatch):
+    import itertools
+    from types import SimpleNamespace
     from ghdag.core.exceptions import ForgeLockTimeoutError
     forge = LocalForge(tmp_path)
-    ticks = iter(range(0, 10_000, 31))
-    monkeypatch.setattr("ghdag.forge.local.time.monotonic", lambda: next(ticks))
+    monkeypatch.setattr(
+        "ghdag.forge.local.time",
+        SimpleNamespace(monotonic=itertools.count(0, 100).__next__, sleep=lambda s: None),
+    )
     forge._forge.mkdir(parents=True, exist_ok=True)
     forge._lock_path.touch()
     exc = _raises("FORGE_LOCK_TIMEOUT", forge._allocate_number, ForgeLockTimeoutError, TimeoutError)
     assert "forge counter lock" in str(exc)
+    assert str(forge._lock_path) in exc.hint
     forge._issues_dir.mkdir(parents=True, exist_ok=True)
-    (forge._issues_dir / "1.comments.lock").touch()
+    comments_lock = forge._issues_dir / "1.comments.lock"
+    comments_lock.touch()
     def enter():
         with forge._comments_lock(1): pass
     exc = _raises("FORGE_LOCK_TIMEOUT", enter, ForgeLockTimeoutError, TimeoutError)
     assert "comment lock" in str(exc)
+    assert str(comments_lock) in exc.hint
+    assert forge._lock_path.exists() and comments_lock.exists()
 def test_builtin_catch_compat(tmp_path):
+    import argparse
+    from ghdag.dag.engine import DagConfig, DagEngine
+    from ghdag.tool.cli import cmd_tools_list
     from ghdag.tool.registry import ToolRegistry
-    with pytest.raises(FileNotFoundError): ToolRegistry.discover(tmp_path / "nope")
+    from ghdag.workflow.loader import load_workflows
+    missing = tmp_path / "nope"
+    with pytest.raises(FileNotFoundError): ToolRegistry.discover(missing)
+    with pytest.raises(FileNotFoundError): load_workflows(missing)
+    config = DagConfig(exec_jsonl_path=tmp_path / "q")
+    config.quota_state_path = None
+    with pytest.raises(ValueError): DagEngine(config)
+    with pytest.raises(GhdagError) as ei:
+        cmd_tools_list(argparse.Namespace(path=str(missing), output_json=False))
+    assert ei.value.code == "TOOLS_DIR_NOT_FOUND"

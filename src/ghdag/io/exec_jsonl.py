@@ -535,7 +535,7 @@ def validate(exec_jsonl_path: Path) -> list[tuple[int, str]]:
     path = Path(exec_jsonl_path)
     if not path.exists():
         raise InputFileNotFoundError(
-            str(path), hint="Check the exec.jsonl path exists"
+            f"File not found: {path}", hint="Check the exec.jsonl path exists"
         )
 
     invalid: list[tuple[int, str]] = []

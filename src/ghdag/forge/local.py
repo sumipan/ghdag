@@ -104,7 +104,10 @@ class LocalForge:
                 if time.monotonic() > deadline:
                     raise ForgeLockTimeoutError(
                         f"timed out waiting for forge counter lock at {self._lock_path}",
-                        hint="Remove a stale lock file if no other process holds it",
+                        hint=(
+                            "another process may hold the lock; if none does, "
+                            f"remove the stale lock file {self._lock_path}"
+                        ),
                     )
                 time.sleep(0.01)
                 continue
@@ -142,7 +145,10 @@ class LocalForge:
                 if time.monotonic() > deadline:
                     raise ForgeLockTimeoutError(
                         f"timed out waiting for comment lock at {lock_path}",
-                        hint="Remove a stale lock file if no other process holds it",
+                        hint=(
+                            "another process may hold the lock; if none does, "
+                            f"remove the stale lock file {lock_path}"
+                        ),
                     )
                 time.sleep(0.01)
         try:
