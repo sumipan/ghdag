@@ -88,27 +88,6 @@ class SessionStore:
             resumed=resumed,
         )
 
-    def invalidate(self, key: str) -> bool:
-        path = self._record_path(key)
-        if not path.exists():
-            return False
-        path.unlink()
-        return True
-
-    def gc(self, *, max_age: timedelta) -> int:
-        now = datetime.now(timezone.utc)
-        deleted = 0
-        if not self._store_dir.exists():
-            return 0
-        for path in self._store_dir.glob("*.json"):
-            record = self.lookup(path.stem)
-            if record is None:
-                continue
-            if record.created_at + max_age <= now:
-                path.unlink(missing_ok=True)
-                deleted += 1
-        return deleted
-
     def _atomic_write(self, key: str, payload: dict) -> None:
         self._store_dir.mkdir(parents=True, exist_ok=True)
         atomic_write_text(

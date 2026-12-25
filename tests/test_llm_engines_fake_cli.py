@@ -82,6 +82,10 @@ def result_line(stdout: str) -> dict:
     return [d for d in lines if d.get("type") == "result"][-1]
 
 
+def _strikes(gate, engine):
+    return gate.read_state().get("auth_strikes", {}).get(engine, 0)
+
+
 def route_of(*specs):
     return [(s.name, None) for s in specs]
 
@@ -211,7 +215,7 @@ def test_auth_failure_pauses_only_on_second_strike(env):
 
     assert first.failure_class is FailureClass.AUTH
     assert not first.quota_reported
-    assert gate.auth_strike_count(engine=STREAM.name) == 1
+    assert _strikes(gate, STREAM.name) == 1
     assert STREAM.name not in gate.snapshot().engines or (
         gate.snapshot().engines[STREAM.name].status != "paused"
     )
@@ -225,14 +229,14 @@ def test_auth_failure_pauses_only_on_second_strike(env):
 def test_success_records_usage_windows_and_resets_auth_strikes(env):
     gate = gate_of(env)
     gate.increment_auth_strike(engine=STREAM.name, observed_at=datetime.now(timezone.utc))
-    assert gate.auth_strike_count(engine=STREAM.name) == 1
+    assert _strikes(gate, STREAM.name) == 1
     install_success(env, STREAM)
 
     result = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert result.ok
     assert gate.read_state()["usage"][STREAM.name]["windows"]
-    assert gate.auth_strike_count(engine=STREAM.name) == 0
+    assert _strikes(gate, STREAM.name) == 0
 
 
 def test_all_candidates_paused_returns_without_running_anything(env):

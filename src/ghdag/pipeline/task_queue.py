@@ -204,28 +204,6 @@ class TaskQueue:
 
         return exec_jsonl.remove_by_predicate(self._exec_jsonl_path, should_remove)
 
-    def remove_idempotency_for_handler(
-        self,
-        workflow_name: str,
-        handler_name: str,
-        issue_number: int,
-    ) -> int:
-        def should_remove(rec: dict) -> bool:
-            key = rec.get("idempotency_key")
-            if not isinstance(key, str):
-                return False
-            parsed = exec_jsonl.parse_idempotency_key(key)
-            if parsed is None:
-                return False
-            wf, handler, issue, _gen = parsed
-            return (
-                wf == workflow_name
-                and handler == handler_name
-                and issue == issue_number
-            )
-
-        return exec_jsonl.remove_by_predicate(self._exec_jsonl_path, should_remove)
-
     def enqueue_records(
         self,
         records: list[dict],

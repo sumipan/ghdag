@@ -29,6 +29,10 @@ def gate(tmp_path):
     return QuotaGate(tmp_path / "quota.json", audit_path=tmp_path / "gate-audit.jsonl")
 
 
+def _strikes(gate, engine):
+    return gate.read_state().get("auth_strikes", {}).get(engine, 0)
+
+
 def read_jsonl(path):
     if not path.exists():
         return []
@@ -148,14 +152,14 @@ def test_refresh_drops_expired_sources(gate):
 
 
 def test_auth_strikes(gate):
-    assert gate.auth_strike_count(engine="claude") == 0
+    assert _strikes(gate, "claude") == 0
     assert gate.increment_auth_strike(engine="claude", observed_at=T0) == 1
     assert gate.increment_auth_strike(engine="claude", observed_at=T0) == 2
-    assert gate.auth_strike_count(engine="claude") == 2
-    assert gate.auth_strike_count(engine="cursor") == 0
+    assert _strikes(gate, "claude") == 2
+    assert _strikes(gate, "cursor") == 0
 
     gate.reset_auth_strike(engine="claude")
-    assert gate.auth_strike_count(engine="claude") == 0
+    assert _strikes(gate, "claude") == 0
 
 
 def test_reset_without_strikes_leaves_state_unchanged(gate):
@@ -193,7 +197,7 @@ def test_apply_task_reports_skips_broken_lines_and_applies_rest(gate, tmp_path):
     apply_task_reports(gate, lines, task_uuid="u-1", audit_path=audit)
 
     assert gate.snapshot(now=T0 + mins(1)).engines["claude"].status == "paused"
-    assert gate.auth_strike_count(engine="claude") == 1
+    assert _strikes(gate, "claude") == 1
 
     records = read_jsonl(audit)
     assert [r["event_type"] for r in records] == ["quota_report_skipped"] * 4
@@ -226,7 +230,7 @@ def test_apply_task_reports_observe_and_reset(gate):
     )
     usage = gate.snapshot(now=T0).usage["claude"]
     assert usage.windows[0].used_percent == 42.0
-    assert gate.auth_strike_count(engine="claude") == 0
+    assert _strikes(gate, "claude") == 0
 
 
 # 7. build_task_view / task_quota

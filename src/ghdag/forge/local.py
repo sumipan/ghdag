@@ -210,15 +210,6 @@ class LocalForge:
         self._ensure_layout()
         self._counter_path.write_text(f"{number - 1}\n", encoding="utf-8")
 
-    def _write_pull(self, data: dict[str, Any]) -> None:
-        """Test seam / internal: persist a pull record as-is."""
-        number = int(data["number"])
-        self._write_json(self._pull_path(number), data)
-        # Keep counter ahead of manually written numbers
-        current = int(self._counter_path.read_text(encoding="utf-8").strip() or "0")
-        if number > current:
-            self._counter_path.write_text(f"{number}\n", encoding="utf-8")
-
     def _load_issue(self, number: int) -> dict[str, Any]:
         path = self._issue_path(number)
         if not path.exists():

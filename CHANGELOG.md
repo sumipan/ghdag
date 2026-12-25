@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `ghdag dag`, `tools`, `quota` and `schema` without a subcommand now exit `2` with `error[CLI_USAGE]` and list the subcommands, instead of printing help with exit `0`. `ghdag node` lists its subcommands the same way instead of naming `node_cmd`. Hints for unrecognized arguments name the deepest command (for example `ghdag node status --help`).
 
+### Removed
+
+- **Breaking:** Removed the unused methods `TaskQueue.remove_idempotency_for_handler`, `SessionStore.invalidate`, `SessionStore.gc`, `QuotaGate.auth_strike_count` and `LocalForge._write_pull`. Migration: read `QuotaGate.read_state()["auth_strikes"]` (a missing engine means 0) instead of `auth_strike_count`. The other four have no replacement.
+
 ### Fixed
 
 - Workflow validation errors from the loader (`ghdag validate`) now print a `hint:` line with the expected shape of the key or a pointer to `ghdag schema show workflow-config`. A handler `steps` that is not a list is now reported as `WORKFLOW_INVALID` naming `steps` instead of a bogus `step[0]` error.

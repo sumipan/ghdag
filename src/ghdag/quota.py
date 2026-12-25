@@ -604,15 +604,6 @@ class QuotaGate:
                 del strikes[engine_name]
                 self._write_state_unlocked(state)
 
-    def auth_strike_count(self, *, engine: str) -> int:
-        engine_name = _require_non_empty(engine, "engine")
-        with self._lock(exclusive=False):
-            state = self._load_state_unlocked()
-            strikes = state.get("auth_strikes")
-            if not isinstance(strikes, dict):
-                return 0
-            return int(strikes.get(engine_name, 0))
-
     def observe(
         self,
         *,
