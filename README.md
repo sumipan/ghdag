@@ -344,7 +344,7 @@ Intake:
 | `TaskQueue.write_order` | `(ts, order_uuid, content, queue_dir, engine="claude", order_footer_fn=None) -> str` |
 | `TaskQueue.set_order_builders` | `(mapping) -> None`; replaces the per-workflow builders |
 | `ghdag.forge.get_forge` | `(repo=None) -> ForgePort` |
-| `ghdag.forge.GitHubClient` | `(token=None, repo=None, etag_cache_path=None, rate_limit_max_wait_sec=None)` |
+| `ghdag.forge.GitHubClient` | `(token=None, repo=None, etag_cache_path=None, rate_limit_max_wait_sec=None, api_base=None, sleep=None)`; `api_base` is the REST base URL (GraphQL is `<api_base>/graphql`, default `https://api.github.com`), `sleep` is the wait function used for retry backoff and rate-limit waits (default `time.sleep`) |
 | `ghdag.forge.LocalForge` | `(root, *, repo="local/forge", checks_command=None)` |
 
 Execution and inspection:

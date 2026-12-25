@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -70,15 +71,21 @@ _ETAG_ENTRY_MAX_BYTES = 16 * 1024 * 1024
 _ETAG_PRUNE_INTERVAL_SEC = 60.0
 
 
-def _backoff_sleep(attempt: int, retry_after: str | None = None) -> None:
+def _backoff_sleep(
+    attempt: int,
+    retry_after: str | None = None,
+    *,
+    sleep: Callable[[float], None] | None = None,
+) -> None:
+    do_sleep = sleep or time.sleep
     if retry_after:
         try:
-            time.sleep(min(float(retry_after), 30.0))
+            do_sleep(min(float(retry_after), 30.0))
             return
         except ValueError:
             pass  # Non-numeric Retry-After falls back to exponential backoff.
     delay = min(_BACKOFF_BASE_SEC * (2**attempt), _BACKOFF_CAP_SEC)
-    time.sleep(delay + random.uniform(0, 0.25))
+    do_sleep(delay + random.uniform(0, 0.25))
 
 
 def _rate_limit_wait_seconds(headers: Any, now: float) -> tuple[float, int | None]:
@@ -209,7 +216,12 @@ class GitHubClient:
         repo: str | None = None,
         etag_cache_path: Path | None = None,
         rate_limit_max_wait_sec: int | None = None,
+        api_base: str | None = None,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
+        self._api_base = (api_base or API_BASE).rstrip("/")
+        self._graphql_url = f"{self._api_base}/graphql"
+        self._sleep = sleep
         self._token = _resolve_token(token)
         if rate_limit_max_wait_sec is None:
             rate_limit_max_wait_sec = _RATE_LIMIT_MAX_WAIT_SEC
@@ -247,6 +259,9 @@ class GitHubClient:
                 logger.warning(
                     "failed to initialize ETag cache directory %s: %s", cache_path, exc
                 )
+
+    def _wait(self, seconds: float) -> None:
+        (self._sleep or time.sleep)(seconds)
 
     def _etag_disk_key(self, url: str) -> str:
         return self._etag_key_prefix + url
@@ -409,9 +424,9 @@ class GitHubClient:
         if path.startswith("http"):
             url = path
         elif path.startswith("/"):
-            url = f"{API_BASE}{path}"
+            url = f"{self._api_base}{path}"
         else:
-            url = f"{API_BASE}{_api_path(path, owner, repo_name)}"
+            url = f"{self._api_base}{_api_path(path, owner, repo_name)}"
 
         if params:
             qs = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
@@ -474,7 +489,7 @@ class GitHubClient:
                             return cached_body
                     if exc.code in _TRANSIENT_HTTP_STATUS and attempt < _MAX_ATTEMPTS - 1:
                         retry_after = exc.headers.get("Retry-After") if exc.headers else None
-                        _backoff_sleep(attempt, retry_after)
+                        _backoff_sleep(attempt, retry_after, sleep=self._wait)
                         continue
                     msg = exc.read().decode("utf-8", errors="replace")
                     try:
@@ -497,7 +512,7 @@ class GitHubClient:
                                 and wait <= self._rate_limit_max_wait_sec
                             ):
                                 if wait > 0:
-                                    time.sleep(wait)
+                                    self._wait(wait)
                                 break  # outer rate-limit retry
                             raise RateLimitError(
                                 error_msg, status_code=403, reset_at=reset_at
@@ -508,12 +523,12 @@ class GitHubClient:
                     # urlopen may let connection drops through without wrapping them in URLError
                     # (a raw RemoteDisconnected was actually raised)
                     if attempt < _MAX_ATTEMPTS - 1:
-                        _backoff_sleep(attempt)
+                        _backoff_sleep(attempt, sleep=self._wait)
                         continue
                     raise NetworkError(f"Network error: {exc}") from exc
                 except urllib.error.URLError as exc:
                     if attempt < _MAX_ATTEMPTS - 1:
-                        _backoff_sleep(attempt)
+                        _backoff_sleep(attempt, sleep=self._wait)
                         continue
                     raise NetworkError(f"Network error: {exc.reason}") from exc
             if succeeded:
@@ -1104,7 +1119,7 @@ class GitHubClient:
         """
         payload = json.dumps({"query": mutation, "variables": {"id": node_id}}).encode()
         req = urllib.request.Request(
-            GRAPHQL_URL,
+            self._graphql_url,
             data=payload,
             method="POST",
             headers={
@@ -1125,7 +1140,7 @@ class GitHubClient:
         """
         result = self._request(
             "POST",
-            GRAPHQL_URL,
+            self._graphql_url,
             body={"query": query, "variables": variables or {}},
         )
         if not isinstance(result, dict):
@@ -1158,7 +1173,7 @@ class GitHubClient:
         if not failed:
             return ""
 
-        zip_url = f"{API_BASE}/repos/{owner}/{repo_name}/actions/runs/{run_id}/logs"
+        zip_url = f"{self._api_base}/repos/{owner}/{repo_name}/actions/runs/{run_id}/logs"
         req = urllib.request.Request(zip_url, headers=self._headers())
         with urllib.request.urlopen(req, timeout=120) as resp:
             zdata = resp.read()

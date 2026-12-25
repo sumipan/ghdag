@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `GitHubClient` accepts optional `api_base` (REST base URL; GraphQL is `<api_base>/graphql`) and `sleep` (wait function for retry backoff and rate-limit waits) arguments. Defaults are unchanged: `https://api.github.com` and `time.sleep`.
+
 ### Changed
 
 - `ghdag dag`, `tools`, `quota` and `schema` without a subcommand now exit `2` with `error[CLI_USAGE]` and list the subcommands, instead of printing help with exit `0`. `ghdag node` lists its subcommands the same way instead of naming `node_cmd`. Hints for unrecognized arguments name the deepest command (for example `ghdag node status --help`).
