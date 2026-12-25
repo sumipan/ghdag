@@ -269,7 +269,7 @@ def _load_unreachable(path: Path) -> dict[str, dict[str, object]]:
         if not isinstance(until, str) or not isinstance(at, str):
             continue
         try:
-            until_dt = datetime.fromisoformat(until.replace("Z", "+00:00"))
+            until_dt = datetime.fromisoformat(until)
             until_ts = until_dt.timestamp()
         except ValueError:
             continue

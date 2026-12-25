@@ -134,7 +134,7 @@ def _wait_reply_from_block(
     after = None
     if block.status == "wait_quota" and block.after is not None:
         try:
-            after = datetime.fromisoformat(block.after.replace("Z", "+00:00"))
+            after = datetime.fromisoformat(block.after)
         except ValueError:
             return WaitReplyParseError(f"invalid after datetime: {block.after}")
         if after.tzinfo is None or after.tzinfo.utcoffset(after) is None:

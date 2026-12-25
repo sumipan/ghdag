@@ -419,7 +419,7 @@ def _parse_children(value: object) -> tuple[dict[str, Any], ...]:
 
 def _validate_after_tz(after: str) -> None:
     try:
-        parsed = datetime.fromisoformat(after.replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(after)
     except ValueError as exc:
         raise ReplyBlockError(f"invalid after datetime: {after}") from exc
     if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:

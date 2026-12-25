@@ -240,7 +240,7 @@ def _parse_reset_at(message: str) -> datetime | None:
     m = _RESET_AT_RE.search(message)
     if not m:
         return None
-    candidate = m.group(1).strip().replace("Z", "+00:00")
+    candidate = m.group(1).strip()
     try:
         parsed = datetime.fromisoformat(candidate)
     except ValueError:
