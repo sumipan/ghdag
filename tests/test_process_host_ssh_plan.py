@@ -39,7 +39,7 @@ from ghdag.dag._process_host import (
 
 FAKE_SSH = """#!/bin/bash
 d="$GHDAG_FAKE_SSH_DIR"
-n=$(find "$d" -name 'argv.*' | wc -l)
+n=$(( $(find "$d" -name 'argv.*' | wc -l) ))
 printf '%s\\0' "$@" > "$d/argv.$n"
 cat > "$d/stdin.$n"
 if [ -n "$GHDAG_FAKE_SSH_ERR" ]; then printf '%b' "$GHDAG_FAKE_SSH_ERR" >&2; fi
@@ -458,6 +458,23 @@ def test_start_without_redirect_gives_empty_stdin(node, fake_ssh, tmp_path):
     )
     proc.communicate(timeout=30)
     assert fake_ssh.stdin() == b""
+
+
+def test_fake_ssh_records_call_zero_when_wc_pads_output(node, fake_ssh, tmp_path):
+    fake_wc = tmp_path / "bin" / "wc"
+    fake_wc.write_text(
+        "#!/bin/bash\n"
+        "c=0\n"
+        "while read -r _; do c=$((c + 1)); done\n"
+        "printf '%8d\\n' \"$c\"\n"
+    )
+    fake_wc.chmod(fake_wc.stat().st_mode | stat.S_IXUSR)
+    proc = SshProcessHost(node).start(
+        "true", cwd=str(tmp_path), env=_start_env(), capture_stdout=True,
+    )
+    proc.communicate(timeout=30)
+    assert fake_ssh.stdin(0) == b""
+    assert (fake_ssh.dir / "argv.0").exists()
 
 
 def test_terminate_tree_signals_remote_then_local(node, fake_ssh, tmp_path):
