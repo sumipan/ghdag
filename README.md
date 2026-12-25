@@ -202,125 +202,75 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 
 ### Project settings (`.ghdag/`)
 
-Project settings live in files under `.ghdag/` in the **working directory of the process**. ghdag does not search parent directories; when `.ghdag/` (or a file in it) is missing, the built-in default applies. `ghdag ui --repo-root` and `ghdag mcp --repo-root` do not change where `.ghdag/` is read from.
+Project settings live in files under `.ghdag/` in the **working directory of the process** (not searched upward; a missing file means the built-in default; `--repo-root` of `ui` and `mcp` does not move it). `ghdag run` starts tasks in the parent of the directory that holds `exec.jsonl`, so a `ghdag` command run inside a task reads the `.ghdag/` of that directory. Paths are resolved against the working directory and `~` is expanded. Precedence: explicit CLI options and API arguments, then the [environment variables](#environment-variables) (only `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES` have a `config.yml` counterpart), then `.ghdag/`, then the built-in defaults.
 
-`ghdag run` starts tasks in the parent of the directory that holds `exec.jsonl`, so a `ghdag` command run inside a task reads the `.ghdag/` of that directory.
-
-Paths in the settings are resolved against the working directory (not against `.ghdag/`), and `~` is expanded. Precedence is: explicit CLI options and API arguments, then `.ghdag/`, then the built-in defaults. Moved environment variables are not read at all (see [Moved environment variables](#moved-environment-variables)). For `forge`, `forge_root` and `repositories`, the environment variables `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES` win over `.ghdag/config.yml` when set.
-
-| File | Decides | When it is missing |
-|---|---|---|
-| `config.yml` | The keys in the next table | Every key takes its default |
-| `models.yml` | Optional engine -> allowed-model lists ([format](#models-file-modelsyml)) | No restriction |
-| `language.yml` | State labels, Web UI strings and question suffixes ([format](#language-pack-languageyml)) | The bundled English pack |
-| `redact.txt` | Secret patterns for audit records, task events and stderr artifacts ([format](#task-environment)) | The built-in patterns |
-| `vcs.yml` | Git sinks for `ghdag.vcs.get_sink` ([format](#vcs-sink-config-vcsyml)) | `get_sink` returns `NullSink` |
-
-`config.yml` keys (the bundled schema `project-config` describes the document):
+`config.yml` keys (schema `project-config`); the other files are `models.yml`, `language.yml`, `redact.txt` and `vcs.yml` (formats below):
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `engine_modules` | list of strings | `[]` | Modules that call `register_engine`; each is imported once per process. A failed import raises `ENGINE_MODULE_IMPORT_FAILED` |
-| `task_env_deny` | list of strings | `[]` | `fnmatch` patterns; matching variables are not passed to tasks ([Task environment](#task-environment)) |
-| `call_observers` | list of `module:callable` strings | `[]` | Called once for every route entry `ghdag.llm.call` tries. A failed import raises `CALL_OBSERVER_IMPORT_FAILED` |
-| `etag_cache` | path | in-memory only | **Directory** of the persistent GitHub ETag cache. A file at that path is removed and replaced by a directory |
-| `audit_path` | path | Web UI and `ghdag audit-query`: `jobs/audit.jsonl`; `ghdag llm`: no audit | Audit log written or read by the Web UI, `ghdag audit-query`, `ghdag llm`, git sinks and `md_write` |
-| `models` | path | `.ghdag/models.yml` | Use only to keep the models file elsewhere |
-| `language` | path | `.ghdag/language.yml` | Use only to keep the language pack elsewhere |
-| `redact` | path | `.ghdag/redact.txt` | Use only to keep the redact patterns elsewhere |
-| `vcs` | path | `.ghdag/vcs.yml` | Use only to keep the VCS sink config elsewhere |
-| `forge` | string | `github` | Issue backend: `github` or `local`; overridden by `GHDAG_FORGE` when set |
-| `forge_root` | path | none | Data directory for `LocalForge`; overridden by `GHDAG_FORGE_ROOT` when set |
-| `repositories` | list of `owner/repo` strings | `[]` | GitHub repositories; the first entry is the default; overridden by `GITHUB_REPOSITORIES` when set |
+| `engine_modules`, `call_observers` | list | `[]` | Modules that call `register_engine` (each imported once per process); `module:callable` entries called for every route entry `ghdag.llm.call` tries |
+| `task_env_deny` | list of strings | `[]` | `fnmatch` patterns of variables not passed to tasks ([Task environment](#task-environment)) |
+| `etag_cache` | path | in-memory only | **Directory** of the persistent GitHub ETag cache; a file there is replaced by a directory |
+| `audit_path` | path | `jobs/audit.jsonl` (Web UI, `audit-query`); none for `ghdag llm` | Audit log read or written by the Web UI, `audit-query`, `llm`, git sinks and `md_write` |
+| `models`, `language`, `redact`, `vcs` | path | `.ghdag/models.yml`, `language.yml`, `redact.txt`, `vcs.yml` | Keep that file elsewhere |
+| `forge`, `forge_root` | string, path | `github`, none | Issue backend `github` or `local` and the data directory of `LocalForge`; variables `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` |
+| `repositories` | list of `owner/repo` | `[]` | GitHub repositories, the first is the default; variable `GITHUB_REPOSITORIES` |
 
 ```yaml
 # .ghdag/config.yml
 engine_modules: [my_engines]
 task_env_deny: ["AWS_*", "*_SECRET"]
-etag_cache: ~/.cache/ghdag/etag
-audit_path: jobs/audit.jsonl
 ```
 
-These raise `ConfigError` (exit code 3):
-
-- `PROJECT_CONFIG_UNKNOWN_KEY`: `config.yml` has a key not listed above.
-- `PROJECT_CONFIG_TYPE`: a value has the wrong type (for example a path that is not a non-empty string).
-- `PROJECT_CONFIG_INVALID`: `config.yml` is not valid YAML, its top level is not a mapping, a `call_observers` entry is not `module:callable`, or a `repositories` entry is not `owner/repo`.
-- `PROJECT_FILE_RENAMED`: `.ghdag/redact.yml` exists and `config.yml` has no `redact` key; rename it to `redact.txt`.
-
-A `models` path that points at a missing file raises `ConfigLoadError` (`LLM_MODELS_CONFIG_INVALID`). An `llm-models.yml` in the working directory with no models file under `.ghdag/` raises `ConfigError` (`LLM_MODELS_FILE_MOVED`).
+Invalid settings raise `ConfigError` (exit code 3); the codes are in the [Error Reference](#error-reference).
 
 ### Environment variables
 
-The variables ghdag still reads. Explicit CLI options and API arguments win over these.
-
 | Variable | Default | Read by | Meaning |
 |---|---|---|---|
-| `GITHUB_TOKEN` | none | `config.env.github_token` | GitHub token; required by the GitHub forge |
-| `GH_TOKEN` | none | `config.env.github_token` | Fallback when `GITHUB_TOKEN` is unset |
-| `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; when unset, `repositories` in `.ghdag/config.yml` is used; the first entry is the default repository, and `ghdag watch` polls all of them |
-| `GHDAG_FORGE` | `github` | `forge.get_forge` | Forge backend: `github` or `local`; when unset, `forge` in `.ghdag/config.yml` is used |
-| `GHDAG_FORGE_ROOT` | none | `forge.get_forge` | Data root of `LocalForge`; when unset, `forge_root` in `.ghdag/config.yml` is used; required when the backend is `local` |
+| `GITHUB_TOKEN`, `GH_TOKEN` | none | `config.env.github_token` | GitHub token (`GH_TOKEN` is the fallback); required by the GitHub forge |
+| `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; the first is the default and `ghdag watch` polls all of them |
+| `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` | `github`, none | `config.env.ghdag_forge`, `config.env.ghdag_forge_root` | Forge backend `github` or `local`; data root of `LocalForge` (required for `local`) |
 | `CODEX_HOME` | `~/.codex` | `config.env.codex_home` | Directory of the codex configuration |
+| `GHDAG_QUOTA_VIEW`, `GHDAG_TASK_RECORDS` | none | `config.env.ghdag_quota_view`, `config.env.ghdag_task_records` | Set by the runner for the task; not a user setting |
 
 ### Task environment
 
-The runner builds each task's environment from its own, then drops the variables that match a `task_env_deny` pattern in `.ghdag/config.yml`. This applies to `GHDAG_*` variables too. A workflow step can exempt names from the deny list with `env_passthrough`; `TaskQueue.enqueue` copies the list to `annotations.env_passthrough` on the task line. Names listed in `env_passthrough` and the variables the runner sets at launch (below) are always kept. The number of dropped variables is recorded on the `task_started` audit event.
-
-The runner adds these variables:
+The runner drops the variables that match `task_env_deny` (`GHDAG_*` included) unless a step lists them in `env_passthrough`; the count is recorded on `task_started`. It always adds:
 
 | Variable | Set for | Value |
 |---|---|---|
-| `GHDAG_TASK_UUID` | Every task | The task UUID (the name is available as `ghdag.dag.ENV_TASK_UUID`) |
-| `GHDAG_RESULT_PATH` | Every task | The task's `result_path`, or `""` |
-| `GHDAG_PREVIOUS_ATTEMPT` | Tasks relaunched after an interrupted run | `interrupted` |
-| `GHDAG_WORKFLOW_DIR` | Workflow-handler tasks | Absolute path of the workflow's resolved `template_dir`; also available as `${workflow_dir}` in order templates |
-| `GHDAG_QUOTA_VIEW` | Tasks sent to an [execution node](#execution-nodes) | Path of the quota snapshot ghdag passes to the node. Not a setting: ghdag sets it, and `config/env.py` reads it inside the task |
+| `GHDAG_TASK_UUID`, `GHDAG_RESULT_PATH` | Every task | The task UUID (`ghdag.dag.ENV_TASK_UUID`); the task's `result_path` or `""` |
+| `GHDAG_PREVIOUS_ATTEMPT`, `GHDAG_WORKFLOW_DIR` | Tasks relaunched after an interrupted run; workflow-handler tasks | `interrupted`; absolute `template_dir` of the workflow (also `${workflow_dir}` in templates) |
+| `GHDAG_QUOTA_VIEW`, `GHDAG_TASK_RECORDS` | Tasks sent to an [execution node](#execution-nodes); tasks run on the runner machine | Path of the quota snapshot passed to the node; path of the task's metrics records file |
+| `GHDAG_REDO_ATTEMPT`, `GHDAG_REDO_REASON_PATH`, `GHDAG_REDO_PREVIOUS_RESULT` | Tasks of a step rerun by `redo` | Attempt number; paths of the rejection reason and of the previous result (when present) |
 
-Secrets are redacted before anything is written to `audit.jsonl`, `events/<uuid>.jsonl` or the stderr artifacts. The built-in patterns cover GitHub tokens, Slack tokens and common API key shapes. When `.ghdag/redact.txt` holds at least one pattern, it **replaces** the built-in patterns (it does not add to them); copy the built-in patterns into the file if you still need them. Each line is `name<TAB>regex` or a single regex; empty lines and lines starting with `#` are skipped. Matches become `[REDACTED:<name>]`.
+Secrets are redacted in `audit.jsonl`, `events/<uuid>.jsonl` and stderr artifacts. Patterns in `.ghdag/redact.txt` (`name<TAB>regex` or a regex per line; `#` comments) **replace** the built-in ones; matches become `[REDACTED:<name>]`.
 
 ### Workflow YAML
 
-Workflow definitions live under one directory, one definition per subfolder at `<dir>/<folder>/workflow.yml`. A `*.yml` or `*.yaml` file directly under `<dir>` is an error (`WORKFLOW_FILE_MISPLACED`); move it to `<dir>/<name>/workflow.yml`. The bundled schema `workflow-config` describes the document.
-
-`ghdag validate <dir>` loads every file via `collect_workflows`: valid definitions are listed and invalid files are reported, then skipped. `load_workflows(dir)` loads the same paths but raises `ValidationError` on the first invalid file (useful when you want a hard failure). `ghdag watch` and hot reload log warnings for files that fail validation and continue with the rest. `template_dir` defaults to the folder that holds `workflow.yml`; a relative value is resolved against that folder.
+Workflow definitions live at `<dir>/<folder>/workflow.yml` (schema `workflow-config`); a `*.yml` file directly under `<dir>` raises `WORKFLOW_FILE_MISPLACED`. `template_dir` defaults to the folder of `workflow.yml`. `ghdag validate` (via `collect_workflows`) reports invalid files and skips them, `load_workflows` raises `ValidationError` on the first invalid file, and `watch` logs a warning and continues.
 
 | Object | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|---|
-| workflow | `name` | string | yes | | Workflow name |
-| | `triggers` | list | yes | | Label -> handler pairs; earlier entries take precedence |
-| | `handlers` | map | yes | | Handler definitions by name |
-| | `polling_interval` | int | no | `30` | Seconds between polls |
-| | `template_dir` | string | no | the folder that holds `workflow.yml` | Order template directory, relative to that folder |
-| | `label_namespace` | string | no | none | Label prefix |
-| | `transitions` | map of lists | no | none | Allowed label transitions |
-| | `reset_label` | string | no | none | Label reachable from any state |
+| workflow | `name`, `triggers`, `handlers` | string, list, map | yes | | Workflow name; label -> handler pairs (earlier wins); handler definitions by name |
+| | `polling_interval`, `template_dir` | int, string | no | `30`, folder of `workflow.yml` | Seconds between polls; order template directory |
+| | `label_namespace`, `reset_label`, `transitions` | string, string, map of lists | no | none | Label prefix; label reachable from any state; allowed label transitions |
 | | `nonterminal_closed` | map | no | none | What to do with closed Issues that have no terminal label |
-| `nonterminal_closed` | `action` | string | yes | | `reopen` or `trigger` |
-| | `terminal_labels` | list | yes | | Closed Issues with any of these labels are ignored |
-| | `trigger` | string | with `action: trigger` | none | Trigger label to fire |
-| trigger | `label` | string | yes | | Issue label to match |
-| | `handler` | string | yes | | Key in `handlers` |
-| handler | `steps` | list | yes | | Steps to enqueue |
-| | `on_trigger` | map | no | none | `issue_context: true` writes the Issue body and comments to `design.md` |
-| | `type` | string | no | none | Special handler type (for example `reset`) |
-| | `context_hook` | string | no | none | Shell command run before enqueue. Its stdout must be a JSON object (schema `context-hook-output`) and is merged into the template variables; empty stdout means no extra context. A non-zero exit raises `ContextHookError` and nothing is enqueued |
-| step | `template` | string | yes | | Template name without `.md`; the file must exist |
-| | `model` | string | except for `shell` | none | Model ID |
-| | `id` | string | no | none | Step ID, referenced by `depends` and `resume_from` |
-| | `engine` | string | no | `claude` | Engine name |
-| | `depends` | list | no | `[]` | IDs of the steps this one waits for |
-| | `resume_from` | string | no | none | Step whose engine session to resume (same engine required) |
-| | `permission` | string | no | `text_only` at enqueue | Permission preset name |
-| | `skill_name` | string | no | none | Skill the step invokes (used by the static I/O type check) |
-| | `render` | string | no | `frozen` | `frozen` expands the template at enqueue; `live` expands it when the task runs |
-| | `env_passthrough` | list | no | `[]` | Host variables exempt from `task_env_deny` |
-| | `node_label` | string | no | none | Run the step on an [execution node](#execution-nodes) with this label; `${...}` is expanded |
-| | `node_group` | string | no | none | Run steps with the same expanded name on the same [execution node](#execution-nodes) |
+| `nonterminal_closed` | `action`, `terminal_labels`, `trigger` | string, list, string | `trigger` only with `action: trigger` | none | `reopen` or `trigger`; closed Issues with any of these labels are ignored; trigger label to fire |
+| trigger | `label`, `handler` | string | yes | | Issue label to match; key in `handlers` |
+| handler | `steps`, `on_trigger`, `type` | list, map, string | `steps` | none | Steps to enqueue; `issue_context: true` writes the Issue body and comments to `design.md`; special handler type (for example `reset`) |
+| | `context_hook` | string | no | none | Shell command run before enqueue; stdout is a JSON object (schema `context-hook-output`) merged into template variables. A non-zero exit raises `ContextHookError` |
+| step | `template`, `model` | string | `model` except `shell` | none | Template name without `.md` (the file must exist); model ID |
+| | `id`, `env_passthrough` | string, list | no | none, `[]` | Step ID, used by `depends`, `resume_from` and `redo.from`; host variables exempt from `task_env_deny` |
+| | `engine`, `route` | string, list | no | `claude`, none | Engine name; ordered `engine` / `model` candidates when quota blocks the preferred engine |
+| | `depends`, `resume_from` | list, string | no | `[]`, none | IDs of the steps this one waits for; step whose engine session to resume (same engine) |
+| | `resume_from_task`, `resume_required` | string, bool | no | none, `false` | UUID of a completed task from another dispatch whose session is continued; fail instead of starting fresh when the resume cannot be resolved |
+| | `permission`, `render` | string | no | `text_only` at enqueue, `frozen` | Permission preset name; `render: frozen` expands the template at enqueue, `live` when the task runs |
+| | `node_label`, `node_group` | string | no | none | Run on an [execution node](#execution-nodes) with this label; keep steps with the same name on one node (`${...}` is expanded) |
+| | `redo` | map | no | none | Check step: `from` (ancestor step where the rerun range starts), `max` (`>= 1` reruns after `status: rejected`) |
 
-Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`.
-
-Step validation errors carry these codes:
+Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`. Step validation errors carry these codes:
 
 | Code | Raised when |
 |---|---|
@@ -332,53 +282,19 @@ Step validation errors carry these codes:
 | `STEP_RESUME_FROM_INVALID` | `resume_from` is unknown or uses a different engine |
 | `STEP_NODE_LABEL_INVALID` / `STEP_NODE_GROUP_INVALID` | `node_label` / `node_group` is not a string, is blank or has invalid `${...}` syntax |
 
-#### Dispatch from GitHub Issue labels
-
-`workflows/sample-pipeline/workflow.yml`:
-
-```yaml
-name: sample-pipeline
-triggers:
-  - label: "pipeline:develop-ready"
-    handler: impl
-handlers:
-  impl:
-    steps:
-      - template: impl
-        model: claude-sonnet-4-6
-polling_interval: 30
-```
-
-Each step `template` must exist as `<template_dir>/<template>.md`. This example sets no `template_dir`, so the template is `workflows/sample-pipeline/impl.md`; that file is the order text handed to the engine. The commands below create it before validating.
-
-```bash
-mkdir -p workflows/sample-pipeline jobs
-printf 'Implement the Issue.\n' > workflows/sample-pipeline/impl.md   # the order text of the step
-export GITHUB_TOKEN="<token>"            # or GH_TOKEN
-export GITHUB_REPOSITORIES="owner/repo"
-ghdag validate workflows
-ghdag watch workflows --exec-jsonl jobs/exec.jsonl --once
-ghdag status --issue 12 --handler impl --workflow sample-pipeline
-```
-
-`watch` appends the steps of every Issue labelled `pipeline:develop-ready` to `jobs/exec.jsonl`; a running `ghdag run jobs/exec.jsonl` executes them.
-
 ### exec.jsonl task fields
 
-One JSON object per line (schema `exec-record`). When a UUID appears on several lines, the last line wins.
+One JSON object per line (schema `exec-record`); for a repeated UUID the last line wins.
 
 | Field | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `uuid` | string | yes | | Task ID |
-| `command` | string | yes | | Shell command |
-| `depends` | list | no | `[]` | Upstream task UUIDs |
-| `retry` | int | no | `0` | Retry depth |
-| `annotations` | map of strings | no | `{}` | Metadata: `timeout_sec` (overrides the default task timeout), `step_name`, `env_passthrough`, `_exclusive` (`"true"`), ... |
-| `result_path` | string | no | none | Result file |
-| `idempotency_key` | string | no | none | De-duplication key across enqueues |
-| `engine` | string | no | none | Engine name (selects the output adapter and the quota bucket) |
-| `model` | string | no | none | Model ID |
-| `result_finalize` | string | no | none | `preserve_nonempty` or `stdout_only` |
+| `uuid`, `command`, `depends`, `retry` | string, string, list, int | `uuid`, `command` | `[]`, `0` for the last two | Task ID; shell command; upstream task UUIDs; retry depth |
+| `annotations` | map of strings | no | `{}` | `timeout_sec`, `step_name`, `env_passthrough`, `_exclusive` (`"true"`), ... |
+| `result_path`, `idempotency_key`, `engine`, `model` | string | no | none | Result file; de-duplication key across enqueues; engine name (selects the output adapter and quota bucket); model ID |
+| `cwd` | string | no | none | Absolute task working directory (Python API; relative raises `STEP_CWD_INVALID`) |
+| `result_finalize` | string | no | `preserve_nonempty` | `preserve_nonempty` or `stdout_only` |
+
+The schema `exec-record` does not list `result_finalize`, but the runner reads it.
 
 ### `DagConfig`
 
@@ -409,83 +325,20 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 
 ### Models file (`models.yml`)
 
-Optional engine -> allowed-model lists. Without a models file, ghdag accepts any non-empty model ID and leaves validation to the engine CLI. When a file is found, a model outside its list for that engine is rejected before launch (`EngineModelError`, `MODEL_NOT_ALLOWED`). The file is looked up in this order: an explicit path argument, `.ghdag/models.yml` (or the `models` key of `.ghdag/config.yml`); if neither applies, models are unrestricted. `load_engine_models(root=...)` looks up `<root>/.ghdag/` the same way as the working-directory search; passing both a path and `root` raises `TypeError`.
-
-```yaml
-engines:
-  claude:
-    - claude-sonnet-4-6
-  codex:
-    - gpt-5.5
-  cursor:
-    - auto
-```
-
-The top-level `engines` key is required and every value must be a list of strings (`ConfigLoadError` otherwise). A file that cannot be read or has a YAML syntax error also raises `ConfigLoadError`. Any top-level key other than `engines` raises `ConfigLoadError` with code `LLM_MODELS_UNKNOWN_KEY` (engine names under `engines` stay open). `ghdag llm --list-models` lists the effective allow-list per engine after the models file and any `register_engine` additions; an empty list means the engine's models are unrestricted. The bundled schema `models-file` describes the document.
+Decides which models each engine accepts; a model outside the list is rejected before launch (`MODEL_NOT_ALLOWED`). Read from an explicit path argument, else `.ghdag/models.yml` (or the `models` key), else unrestricted; invalid files raise `ConfigLoadError` (`LLM_MODELS_*`). `ghdag llm --list-models` lists the effective allow-list. The bundled schema `models-file` describes the document.
 
 ### VCS sink config (`vcs.yml`)
 
-Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key of `.ghdag/config.yml`); git sinks are on when this file exists. Each `sinks.<name>` mapping becomes the arguments of one `GitSink`. A file that cannot be read or is not valid YAML, a top level that is not a mapping, a `sinks` or `sinks.<name>` value that is not a mapping, a missing `sinks.<name>` or a sink missing a required key raises `ConfigError` (`VCS_CONFIG_INVALID`). Unknown top-level keys (allowed: `sinks`, `audit_path`) and unknown keys in any sink raise `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) on every `get_sink` call, whichever sink is requested. The bundled schema `vcs-config` describes the document.
-
-```yaml
-audit_path: jobs/audit.jsonl        # optional; defaults to audit_path in .ghdag/config.yml
-sinks:
-  notes:
-    repo_root: /path/to/repo
-    branch: main
-    owner: host
-    allow_prefixes: ["notes/"]
-    push: "debounce:60"             # immediate | debounce:<sec> | manual
-```
-
-| Key | Required | Default | Meaning |
-|---|---|---|---|
-| `repo_root` | yes | | Repository working tree |
-| `branch` | yes | | Branch to rebase onto and push |
-| `owner` | yes | | Required commit subject prefix `<owner>(` |
-| `allow_prefixes` | yes | | Path prefixes the sink may commit |
-| `remote` | no | `origin` | Remote name |
-| `push` | no | `immediate` | Push policy |
-| `layer` | no | `owner` | Value of the `Layer:` trailer |
+Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key); each `sinks.<name>` mapping becomes the arguments of one `GitSink`, and git sinks are on when the file exists. Invalid files raise `ConfigError` (`VCS_CONFIG_*`). The bundled schema `vcs-config` describes the document.
 
 ### Language pack (`language.yml`)
 
-State labels, Web UI strings and extra question suffixes come from a language pack. ghdag ships English only; put a YAML file at `.ghdag/language.yml` (or name it with the `language` key of `.ghdag/config.yml`) to replace it. CLI, log and exception messages are not part of the pack. The bundled schema `language-pack` describes the document.
+State labels, Web UI strings and question suffixes come from `.ghdag/language.yml` (or the `language` key), which **replaces** the bundled English pack; CLI, log and exception messages are not part of it. Invalid files raise `GhdagError` (`LANGUAGE_PACK_*`). The bundled schema `language-pack` describes the document.
 
-```yaml
-state_labels:
-  pending_deps: "Pending (waiting on deps)"
-  pending_run: "Pending (ready)"
-  running: "Running"
-  deferred: "Deferred"
-  ok: "Done (success)"
-  fail: "Done (failed)"
-  rejected: "Done (REJECTED)"
-  empty: "Done (EMPTY_RESULT)"
-  engine_error: "Done (ENGINE_ERROR)"
-  unknown: "Done (other)"
-ui:
-  page_size_option: "{n} rows"
-  tab_tasks: "Tasks"
-  tab_bursts: "Bursts"
-  col_time_tree: "Time / Tree"
-  col_state: "State"
-  col_engine_model: "Engine / Model"
-  col_label: "Label"
-  empty_tasks: "No tasks"
-  col_count: "Count"
-  col_last_seen: "Last seen"
-  empty_bursts: "No burst data"
-  confirm_stop: "Force-stop the agent process?"
-question_suffixes:          # optional
-  extra: []
-```
-
-`state_labels` and `ui` must contain exactly the keys shown, with non-empty string values. `question_suffixes.extra` lists line endings that, like `?`, mark engine output as a question. An unreadable or invalid-YAML file raises `GhdagError` with `code="LANGUAGE_PACK_UNREADABLE"`, unknown-key-only problems raise `code="LANGUAGE_PACK_UNKNOWN_KEY"`, and other validation errors raise `code="LANGUAGE_PACK_INVALID"`; each error carries a hint (listing the allowed keys for `LANGUAGE_PACK_UNKNOWN_KEY`).
 
 ### Schemas
 
-Bundled JSON Schemas describe the file formats. `ghdag schema list` prints the names and `ghdag schema show <name>` prints one schema.
+`ghdag schema list` prints the bundled schema names and `ghdag schema show <name>` prints one.
 
 | Name | Describes |
 |---|---|
@@ -504,74 +357,64 @@ Bundled JSON Schemas describe the file formats. `ghdag schema list` prints the n
 
 ## CLI Reference
 
-Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING and above).
-
-Every leaf command accepts `--json`. With `--json`, success is one JSON object or array on stdout, and a `GhdagError` is one line on stdout: `{"error": {"code", "message", "hint", "exit_code"}}`. Without it, errors go to stderr as `error[<CODE>]: <message>`, followed by `  hint: <hint>` when there is one. Either way the process exits with the exception's `exit_code` (see [Error Reference](#error-reference)).
+Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING and above). Every leaf command accepts `--json`: success is one JSON object or array on stdout, and a `GhdagError` is `{"error": {"code", "message", "hint", "exit_code"}}` on stdout; without it errors go to stderr as `error[<CODE>]: <message>` plus a `hint:` line. Exit codes are in [CLI exit codes](#cli-exit-codes); module entry points print `error[<CODE>]:` and a `hint:` line, `state_machine` also uses `TRANSITION_REFUSED` and `WORKFLOW_TRANSITIONS_MISSING`, and `render` exits with the bash exit code.
 
 ### Commands
 
 | Command | Description |
 |---|---|
-| `ghdag run` | Execute `exec.jsonl` with `DagEngine` (long-running) |
-| `ghdag watch` | Poll Issues and enqueue the handlers their labels trigger |
+| `ghdag run` | Execute `exec.jsonl` with `DagEngine` (long-running); each `--hooks` module supplies `HOOKS_CLASS` or its first public class with `on_task_success`, and several are chained in order |
+| `ghdag watch` | Poll Issues and enqueue the handlers their labels trigger; after a rate limit it skips polls until the reset time and never sleeps |
 | `ghdag trigger` | Enqueue one handler for one Issue (one-shot) |
 | `ghdag status` | Show the step states of an Issue run and / or the running tasks |
 | `ghdag validate` | Validate every workflow YAML file in a directory |
 | `ghdag llm` | One-shot engine call without a workflow |
 | `ghdag mcp` | Run the stdio MCP server |
-| `ghdag ui` | Serve the Web UI dashboard (HTTP + SSE) |
+| `ghdag ui` | Serve the Web UI dashboard (HTTP + SSE); `.ghdag/` comes from the working directory and an invalid `language.yml` fails start-up |
 | `ghdag cleanup` | Archive completed and orphaned queue tasks |
 | `ghdag audit-query` | Query `audit.jsonl` by correlation ID, or detect correlation-ID bursts |
 | `ghdag version` | Print the installed version |
-| `ghdag dag` | Group: `recover`, `cancel` |
-| `ghdag dag recover` | Reset the failed and pending steps of a handler run so they run again |
-| `ghdag dag cancel` | Request cancellation of a running task |
-| `ghdag quota` | Group: `report`, `clear`, `drain`, `resume`, `status`, `probe` |
+| `ghdag dag recover` | Reset the failed and pending steps of a handler run so they run again; results move to `<result>.prev-<timestamp>` unless `--keep-results` |
+| `ghdag dag cancel` | Request cancellation of a running task (only running ones; the runner stops the process group) |
 | `ghdag quota report` | Report an engine as `available` or `paused` |
 | `ghdag quota clear` | Clear the quota state of an engine |
 | `ghdag quota drain` | Stop new launches for an engine |
 | `ghdag quota resume` | Take an engine out of drain mode |
 | `ghdag quota status` | Print a per-engine quota / drain / queue snapshot as JSON |
 | `ghdag quota probe` | Probe engine quota usage via a minimal LLM call and record windows in the quota gate |
-| `ghdag node` | Group: `drain`, `resume`, `status` |
 | `ghdag node drain` | Exclude a node from new task launches |
 | `ghdag node resume` | Allow a drained node to receive tasks again |
 | `ghdag node status` | Show drained and unreachable nodes |
-| `ghdag schema` | Group: `list`, `show` |
 | `ghdag schema list` | List the bundled JSON Schema names |
 | `ghdag schema show` | Print one bundled JSON Schema |
-| `ghdag tools` | Group: `list` |
 | `ghdag tools list` | List the tool definitions found in a directory |
 
-### Arguments and defaults
 
-`--json` is omitted from the rows.
+### Arguments and defaults
 
 | Command | Arguments (defaults) |
 |---|---|
 | `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default); `--no-recorder` (do not install the built-in audit / metrics recorder that is used when `--hooks` is omitted) |
 | `watch` | `workflows_dir`; `--interval-sec SEC` (`30`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--pipeline-state-dir PATH` (`<exec.jsonl parent's parent>/.pipeline-state`) |
-| `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch`; `--reason TEXT`; `--pipeline-state-dir PATH` (as `watch`) |
+| `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch` (new run with the next handler generation, for when `dag recover` is not possible); `--reason TEXT` (written to `audit.jsonl`); `--pipeline-state-dir PATH` (as `watch`) |
 | `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--pipeline-state-dir PATH` (`.pipeline-state`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
 | `validate` | `workflows_dir` |
 | `llm` | `[prompt]` (stdin when omitted); `--engine` / `-e` (`claude`); `--model` / `-m` (engine default); `--timeout-sec SEC` (no limit); `--permission {text_only,json_only,web_research,dangerous_full_access,readonly_observe}`; `--stdin` (also pipe stdin to the engine); `--list-engines`; `--list-models`; `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`; no audit when unset); `--correlation-id ID`; `--request-id ID` |
 | `mcp` | `--repo-root PATH` (`.`); `--exec-jsonl PATH` (`jobs/exec.jsonl` under the repo root); `--pipeline-state-dir PATH` (derived as for `watch`); `--read-path PATH` (repeatable; repo-relative allowlist for `ghdag_read`) |
 | `ui` | `--repo-root PATH` (`.`); `--host HOST` (`127.0.0.1`); `--port PORT` (`8080`); `--interval-sec SEC` (SSE poll, `3.0`); `--max-visible N` (`30`) |
 | `cleanup` | `repo_root`; `--dry-run`; `--cutoff-days N` (`1`); `--orphan-days N` (`7`); `--auto-repair` (fix orphan and dead entries; detect-only by default) |
-| `audit-query` | `--correlation-id ID`; `--burst-detect` (exit `1` when a burst is found); `--since ISO8601` (correlation-ID mode only); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`); `--threshold N` (`10`) |
-| `version` | none |
+| `audit-query` | `--correlation-id ID`; `--burst-detect`; `--since ISO8601` (correlation-ID mode only); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`); `--threshold N` (`10`) |
+| `version`, `schema list` | none |
 | `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (`.pipeline-state`) |
 | `dag cancel` | `uuid`; `--state-dir DIR` (`jobs`) |
 | `quota report` | `engine`; `--status {available,paused}` (required); `--observed-at ISO8601` (required, with timezone); `--resume-at ISO8601`; `--reason TEXT`; `--state-dir DIR` (`jobs`; contains `quota-gate.json`) |
 | `quota clear` | `engine`; `--observed-at ISO8601` (required); `--state-dir DIR` (as above) |
-| `quota drain` | `engine`; `--reason TEXT`; `--state-dir DIR` (as above) |
-| `quota resume` | `engine`; `--state-dir DIR` (as above) |
+| `quota drain`, `quota resume` | `engine`; `--reason TEXT` (`drain` only); `--state-dir DIR` (as above) |
 | `quota status` | `--state-dir DIR` (as above); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--done-dir PATH` (`<exec.jsonl parent>/done`) |
 | `quota probe` | `engine`; `--model MODEL` (probe-specific default); `--timeout SEC` (`120`); `--state-dir DIR` (as above) |
 | `node drain` | `name`; `--nodes PATH` (required; the name must be defined there); `--reason TEXT`; `--state-dir DIR` (`jobs`; contains `node-drain.json`) |
 | `node resume` | `name`; `--state-dir DIR` (as above) |
 | `node status` | `--state-dir DIR` (as above) |
-| `schema list` | none |
 | `schema show` | `name` (logical name without `.schema.json`) |
 | `tools list` | `--path PATH` (required) |
 
@@ -579,9 +422,11 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 
 | Command | Purpose |
 |---|---|
-| `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Command names are checked before the forge is built. Every error is printed as `error[<CODE>]:` with a `hint:` line when there is one; usage errors (unknown arguments, unknown or missing commands or subcommands) exit `2` and all other errors exit `1`. `issue create`, `issue edit` and `pr create` accept `--body-file` |
-| `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it. Exits `0`, `1` (`TRANSITION_REFUSED`), `2` (`CLI_USAGE`), `3` (missing or invalid workflow, no `transitions`), or the `exit_code` of a forge `GhdagError`; errors print `error[<CODE>]:` and a `hint:` line |
-| `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail` Exits `0`, `2` (usage and template errors, printed as `error[<CODE>]:` and a `hint:` line), otherwise the bash exit code |
+| `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Command names are checked before the forge is built. `issue create`, `issue edit` and `pr create` accept `--body-file` |
+| `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it | 
+| `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail`. |
+| `python -m ghdag.cli.commands.metrics STATE_DIR [--since DATE] [--until DATE] [--group-by {correlation,engine,model,day}]` | Summarize `metrics.jsonl` under `STATE_DIR`; dates are `YYYY-MM-DD`, `--json` prints JSON |
+
 
 ## Public API
 
@@ -854,7 +699,7 @@ The public API also raises standard exceptions: `ValueError` (unknown permission
 | 3 | Configuration or input validation (`ConfigError` and its subclasses such as `NodeInputError`, `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`) |
 | 4 | GitHub API errors (`GitHubApiError` and its subclasses) |
 
-`ghdag llm` is the exception: it exits with the engine's own code (see [Behavior notes](#behavior-notes)).
+`ghdag llm` is the exception: it exits with the engine's own exit code, `124` on timeout (partial output is printed), `127` when the engine binary is missing and `126` when it is not executable.
 
 Some errors use a base exception type with a more specific `code`:
 
@@ -968,6 +813,8 @@ The `STEP_*` codes of workflow validation are listed under [Workflow YAML](#work
 | anything else | | `UNKNOWN_FAILURE` |
 
 `ghdag.io.done.done_failure_class(raw)` implements the third column. `issue_status` exposes it as `StepStatus.failure_class`, together with the `cause` and `retry_policy` of that class.
+
+A non-zero `shell` task writes its stdout (stderr merged) plus a final `EXIT_CODE: <n>` line to its result file; the done marker keeps the exit code.
 
 ## Optional components
 
@@ -1130,11 +977,7 @@ The two `POST` endpoints require `Content-Type: application/json` and reject cro
 
 ### Quota state (`quota-gate.json`)
 
-Written by `QuotaGate` and by `ghdag quota`. Top-level keys: `schema_version` (always `1`), `engines`, `draining_engines`, `running_tasks`, and optionally `limits`, `usage` and `auth_strikes`. The bundled schema `quota-gate` describes the document.
-
-An engine is unavailable while it is draining or while any active pause source says so. Each `engines.<name>` entry keeps a `sources` list; a source has a `kind` (`budget`, `failure`, `manual` or `drain`), `reason`, `until`, `set_by`, `observed_at` and `available`. `QuotaGate.report(kind=...)` adds or updates the source of that kind. `ghdag quota report` always records a `failure` source.
-
-`usage.<engine>` holds the latest utilization windows an engine reported (`window_minutes`, `used_percent`, `resets_at`); today only claude reports them. They are informational and never pause an engine. `ghdag quota status` prints them together with per-engine `queued` / `running` / `idle` counts.
+Written by `QuotaGate` and `ghdag quota`; it decides whether an engine may launch (pause sources, drain, usage windows). `ghdag quota status` prints it with per-engine `queued` / `running` / `idle` counts. The bundled schema `quota-gate` describes the document.
 
 ## Extending
 
@@ -1167,7 +1010,7 @@ These are the extension points. All are `typing.Protocol` classes.
 
 ### Moved environment variables
 
-These variables are no longer read. If any of them is set, even to an empty string, every `ghdag` command stops with `ConfigError` code `ENV_MOVED` (exit code 3).
+These variables are not read. If any is set, even to an empty string, every `ghdag` command stops with `ConfigError` code `ENV_MOVED` (exit code 3).
 
 | Variable | Use instead |
 |---|---|
@@ -1184,22 +1027,7 @@ These variables are no longer read. If any of them is set, even to an empty stri
 | `GHDAG_RUN_RECORDER` | `ghdag run --no-recorder` (replaces `GHDAG_RUN_RECORDER=0`) |
 | `GHDAG_ENGINE_ISOLATION` | Pass `isolation=True` to the engine call |
 
-To fix `ENV_MOVED`, unset the variables and write the settings under `.ghdag/`. As long as a shell profile, an `.env` file or a process manager keeps passing a variable, the commands keep stopping: fix the place that sets it, then restart the process.
-
-### Behavior notes
-
-| Topic | Behavior |
-|---|---|
-| Working directory of tasks | `ghdag run` starts tasks with `cwd` set to the parent of the directory that holds `exec.jsonl` (for `jobs/exec.jsonl`, the repository root) |
-| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see the Reply block row of [Runner lifecycle](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND`, a directory or other non-regular file raises `EXEC_JSONL_NOT_A_FILE`, and a file that cannot be opened raises `EXEC_JSONL_UNREADABLE`, all before the runner starts |
-| `watch` and rate limits | `watch` never sleeps on a rate limit. After a `RateLimitError` it skips polls until the reset time (log: `rate limited: skip poll until <ISO8601>`), and it doubles the polling interval while the remaining quota is low. Pause-file checks and workflow hot reload keep running |
-| `trigger --redispatch` | Increments the handler generation and starts a new run, for when `dag recover` is not possible; `--reason` is written to `audit.jsonl` |
-| `dag recover` | Clears the done markers of failed and pending steps so the runner runs them again; running steps are left alone. Existing result files are first moved to `<result>.prev-<timestamp>` unless `--keep-results` is given |
-| `dag cancel` | Creates `cancel/<uuid>` only when `running/<uuid>.json` exists (or the task is a waiting exclusive gate); otherwise raises `GhdagError` with `code="TASK_NOT_RUNNING"` (`error[TASK_NOT_RUNNING]: ...` on stderr, or JSON with `--json`). The CLI never signals a process: the runner sees the marker, stops the task's process group and writes `CANCELLED` |
-| `llm` exit codes | Exits with the engine's exit code; `124` on timeout (partial output is printed), `127` when the engine binary is missing, `126` when it is not executable |
-| `validate` | Exits `3` when one or more workflow files fail validation, `2` when the directory does not exist or the path is not a directory |
-| `ui` start-up | Loads the language pack before binding, so an invalid [`language.yml`](#language-pack-languageyml) fails the command. `.ghdag/` is read from the process working directory, not from `--repo-root` |
-| Failed `shell` tasks | A non-zero `shell` task writes its stdout (stderr merged) plus a final `EXIT_CODE: <n>` line to its result file; the done marker keeps the exit code |
+To fix it, unset the variable where it is set (shell profile, `.env` file, process manager), write the setting under `.ghdag/` and restart the process.
 
 ## Guarantees and limits
 
