@@ -186,6 +186,7 @@ def test_step_errors_name_handler_and_index(tmp_path, mutate, index, code):
 def test_missing_template_file_names_handler_and_template(tmp_path):
     with pytest.raises(ValidationError) as exc:
         load_mutated(tmp_path, lambda d: None, templates={"other": "x"})
+    assert exc.value.code == DEFAULT_CODE
     assert "'h'" in exc.value.message
     assert "t.md" in exc.value.message
 
