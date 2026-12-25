@@ -493,7 +493,7 @@ class GitSink:
             )
         changed = self._git("diff", "--name-only", f"{upstream}...HEAD").stdout.split()
         inbox = self.repo_root / "inbox"
-        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
         saved: list[Path] = []
         for rel in changed:
             show = subprocess.run(

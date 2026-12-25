@@ -1,10 +1,11 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from ghdag.vcs import GitCommandError, LocalGitSink
+from ghdag.vcs import ConflictError, GitCommandError, LocalGitSink
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> str:
@@ -105,6 +106,31 @@ def test_leftover_with_unmerged_paths_raises(tmp_path):
     assert ei.value.hint
     assert _remote_main(tmp_path) == remote_before
     assert leftover.is_dir()
+
+
+def test_conflict_saves_inbox_files_with_timestamp_prefix(tmp_path):
+    sink = _sink(tmp_path)
+    work = sink.repo_root
+    other = tmp_path / "other"
+    _git(tmp_path, "clone", "-q", str(tmp_path / "remote.git"), str(other))
+    _git(other, "config", "user.name", "o")
+    _git(other, "config", "user.email", "o@example.invalid")
+    (other / "notes").mkdir()
+    (other / "notes" / "c.md").write_text("remote\n", encoding="utf-8")
+    _git(other, "add", "notes/c.md")
+    _git(other, "commit", "-q", "-m", "o(x): c")
+    _git(other, "push", "-q", "origin", "HEAD:main")
+
+    (work / "notes").mkdir()
+    (work / "notes" / "c.md").write_text("local\n", encoding="utf-8")
+    with pytest.raises(ConflictError) as ei:
+        sink.commit(["notes/c.md"], "t(x): c")
+
+    paths = ei.value.inbox_paths
+    assert paths
+    for p in paths:
+        assert p.parent == sink.repo_root / "inbox"
+        assert re.fullmatch(r"\d{8}T\d{6}-notes__c\.md", p.name)
 
 
 def test_no_leftover_is_unchanged(tmp_path):
