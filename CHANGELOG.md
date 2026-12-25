@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `ghdag dag`, `tools`, `quota` and `schema` without a subcommand now exit `2` with `error[CLI_USAGE]` and list the subcommands, instead of printing help with exit `0`. `ghdag node` lists its subcommands the same way instead of naming `node_cmd`. Hints for unrecognized arguments name the deepest command (for example `ghdag node status --help`).
 
+### Fixed
+
+- The `shell` engine command now shell-quotes the order path, so order paths that contain spaces or quotes run as one argument.
+
 ### Removed
 
 - **Breaking:** Removed the unused functions `ghdag.io.exec_jsonl.parse_as_dict`, `ghdag.io.audit_query.get_latest_status`, `ghdag.llm.json_extract.extract_json`, `ghdag.maintenance.validate_exec_jsonl` and `ghdag.github_client.create_github_client`. Migration: for `parse_as_dict`, build the mapping from the tasks returned by `ghdag.io.exec_jsonl.parse(text)`; for `get_latest_status`, read `status` of the last item of `read_task_exit_events(audit_path, correlation_id=...)`; for `extract_json`, use `json.loads(extract_json_text(text))`; for `validate_exec_jsonl`, use `ghdag.io.exec_jsonl.validate(path)`; for `create_github_client`, use `create_github_clients(...)[0]` or `GitHubClient(token=..., repo="owner/name")`.

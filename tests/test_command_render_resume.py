@@ -1,9 +1,11 @@
-"""Tests for render_exec_command and inject_resume (command strings are only split, never run)."""
+"""Tests for render_exec_command and inject_resume (command strings are only split, never run,
+except in test_argv_engine_runs_order_path_with_space_and_quote)."""
 
 from __future__ import annotations
 
 import dataclasses
 import shlex
+import subprocess
 
 import pytest
 
@@ -358,10 +360,24 @@ def test_order_path_single_argument_ndjson_pipe(path):
     assert argv(right)[0] == "claude"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="ARGV engines append the order path without shell quoting",
-)
 def test_order_path_single_argument_argv_engine():
     t = argv(render(SHELL, model=None, order_path="/tmp/my dir/o.md"))
     assert t[-1] == "/tmp/my dir/o.md"
+
+
+def test_argv_engine_runs_order_path_with_space_and_quote(tmp_path):
+    d = tmp_path / "it's a dir"
+    d.mkdir()
+    path = d / "o.md"
+    path.write_text('printf done > "$(dirname "$0")/marker"\n')
+    cmd = render_exec_command(SHELL, order_path=str(path), model=None)
+    r = subprocess.run(["bash", "-o", "pipefail", "-c", cmd], check=False)
+    assert r.returncode == 0
+    assert (d / "marker").read_text() == "done"
+
+
+def test_argv_engine_plain_order_path_unchanged():
+    assert (
+        render_exec_command(SHELL, order_path="/tmp/order.md", model=None)
+        == "bash -o pipefail /tmp/order.md"
+    )

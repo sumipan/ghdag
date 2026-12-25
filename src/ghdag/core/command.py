@@ -334,7 +334,7 @@ def render_exec_command(
         parts = [spec.cli, *pre_args, *spec.subcommand]
         if spec.extra_args:
             parts.extend(spec.extra_args)
-        parts.append(order_path)
+        parts.append(shlex.quote(order_path))
         return " ".join(parts)
 
     if spec.input_mode not in {InputMode.STDIN, InputMode.STDIN_NDJSON}:
