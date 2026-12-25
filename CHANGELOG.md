@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `GitHubClient.repo_exists` now returns `False` only on a 404 and raises the `GitHubApiError` (or subclass) for any other failure, where it used to return `False`. `repo view` and `api repos/<owner>/<name>` now report such a failure with its own error code and a hint instead of "not found".
 - The `shell` engine command now shell-quotes the order path, so order paths that contain spaces or quotes run as one argument.
 
 ### Removed

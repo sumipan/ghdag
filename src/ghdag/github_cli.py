@@ -16,7 +16,13 @@ import sys
 from collections.abc import Callable
 from typing import Any, NoReturn
 
-from ghdag.core.exceptions import CliUsageError, GhdagError, GitHubCliError, print_cli_error
+from ghdag.core.exceptions import (
+    CliUsageError,
+    GhdagError,
+    GitHubApiError,
+    GitHubCliError,
+    print_cli_error,
+)
 from ghdag.core.ports.forge import ForgePort
 from ghdag.forge import get_forge
 
@@ -265,6 +271,22 @@ def _expand_api_path(path: str, client: ForgePort) -> str:
     return raw
 
 
+_REPO_LOOKUP_FAILED_HINT = (
+    "the repository lookup failed; this does not mean the repository is missing. "
+    "retry, or check the token and GitHub status"
+)
+
+
+def _repo_exists_or_raise(forge: ForgePort, slug: str) -> bool:
+    """Call ``forge.repo_exists``; annotate lookup failures with a hint."""
+    try:
+        return forge.repo_exists(slug)
+    except GitHubApiError as exc:
+        if not exc.hint:
+            exc.hint = _REPO_LOOKUP_FAILED_HINT
+        raise
+
+
 def _api_via_typed(
     client: ForgePort,
     path: str,
@@ -315,9 +337,7 @@ def _api_via_typed(
         return data
 
     if rest == "" and method_u == "GET":
-        if not client.repo_exists(slug):
-            from ghdag.core.exceptions import GitHubApiError
-
+        if not _repo_exists_or_raise(client, slug):
             raise GitHubApiError(f"repository {slug} not found", status_code=404)
         return {
             "full_name": slug,
@@ -665,7 +685,7 @@ def _cli_repo_view(client: ForgePort, args: list[str]) -> int:
     parser.add_argument("repo", nargs="?")
     ns = parser.parse_args(args)
     target = ns.repo or client.repo
-    if not get_forge(repo=target).repo_exists(target):
+    if not _repo_exists_or_raise(get_forge(repo=target), target):
         raise GitHubCliError(
             f"repository {target} not found",
             code="GITHUB_CLI_REPO_NOT_FOUND",

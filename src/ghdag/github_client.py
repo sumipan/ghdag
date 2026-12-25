@@ -1213,8 +1213,10 @@ class GitHubClient:
         try:
             self._request("GET", f"/repos/{owner}/{repo_name}", repo=repo)
             return True
-        except GitHubApiError:
-            return False
+        except GitHubApiError as exc:
+            if exc.status_code == 404:
+                return False
+            raise
 
     def api_request(
         self,

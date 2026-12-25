@@ -7,7 +7,7 @@ import shutil
 import pytest
 
 from ghdag import github_cli
-from ghdag.core.exceptions import GhdagError, GitHubCliError
+from ghdag.core.exceptions import GhdagError, GitHubApiError, GitHubCliError
 from ghdag.forge.local import LocalForge
 
 
@@ -82,6 +82,45 @@ def test_repo_not_found(monkeypatch, capsys):
     lines = _err(capsys)
     assert lines[0].startswith("error[GITHUB_CLI_REPO_NOT_FOUND]: repository o/r not found")
     assert lines[1].startswith("  hint:")
+
+
+def _raising_stub(monkeypatch, exc):
+    class Stub:
+        repo = "o/r"
+
+        def repo_exists(self, _slug):
+            raise exc
+
+    monkeypatch.setattr(github_cli, "get_forge", lambda repo=None: Stub())
+
+
+@pytest.mark.parametrize("argv", [["repo", "view", "o/r"], ["api", "repos/o/r"]])
+def test_repo_lookup_failure_is_not_reported_as_missing(monkeypatch, capsys, argv):
+    _raising_stub(monkeypatch, GitHubApiError("boom", status_code=500))
+    assert github_cli.cli_main(argv) == 1
+    out = capsys.readouterr().err
+    lines = out.splitlines()
+    assert lines[0].startswith("error[GITHUB_API_ERROR]:")
+    assert lines[1].startswith("  hint:")
+    assert "not found" not in out
+
+
+def test_repo_lookup_failure_keeps_existing_hint(monkeypatch, capsys):
+    _raising_stub(monkeypatch, GitHubApiError("boom", status_code=500, hint="custom hint"))
+    assert github_cli.cli_main(["repo", "view", "o/r"]) == 1
+    assert _err(capsys)[1] == "  hint: custom hint"
+
+
+def test_api_repo_root_not_found(monkeypatch, capsys):
+    class Stub:
+        repo = "o/r"
+
+        def repo_exists(self, _slug):
+            return False
+
+    monkeypatch.setattr(github_cli, "get_forge", lambda repo=None: Stub())
+    assert github_cli.cli_main(["api", "repos/o/r"]) == 1
+    assert _err(capsys)[0] == "error[GITHUB_API_ERROR]: repository o/r not found"
 
 
 def test_plain_value_error_is_wrapped(local, monkeypatch, capsys):

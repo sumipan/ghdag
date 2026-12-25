@@ -14,7 +14,12 @@ from typing import Any, Callable
 import pytest
 
 from ghdag import github_client
-from ghdag.core.exceptions import GitHubApiError, PermissionDeniedError
+from ghdag.core.exceptions import (
+    AuthError,
+    GitHubApiError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from ghdag.github_client import GitHubClient
 
 
@@ -150,13 +155,34 @@ def test_repo_exists_true_and_false(fake: Fake, tmp_path: Path) -> None:
     assert [(s.method, s.path) for s in fake.seen] == [("GET", "/repos/x/y")] * 2
 
 
-@pytest.mark.xfail(
-    strict=True, reason="repo_exists swallows non-404 errors and returns False"
-)
 def test_repo_exists_raises_on_server_error(fake: Fake, tmp_path: Path) -> None:
     fake.responder = lambda _s: status(500)
     c = make_client(fake, tmp_path)
     with pytest.raises(GitHubApiError):
+        c.repo_exists("x/y")
+
+
+def test_repo_exists_raises_auth_error_on_401(fake: Fake, tmp_path: Path) -> None:
+    fake.responder = lambda _s: status(401)
+    c = make_client(fake, tmp_path)
+    with pytest.raises(AuthError):
+        c.repo_exists("x/y")
+
+
+def test_repo_exists_raises_permission_denied_on_403(fake: Fake, tmp_path: Path) -> None:
+    fake.responder = lambda _s: status(403)
+    c = make_client(fake, tmp_path)
+    with pytest.raises(PermissionDeniedError):
+        c.repo_exists("x/y")
+
+
+def test_repo_exists_raises_rate_limit_error(fake: Fake, tmp_path: Path) -> None:
+    reset = str(int(time.time()) + 3600)
+    fake.responder = lambda _s: status(
+        403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}
+    )
+    c = make_client(fake, tmp_path, rate_limit_max_wait_sec=0)
+    with pytest.raises(RateLimitError):
         c.repo_exists("x/y")
 
 

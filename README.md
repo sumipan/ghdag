@@ -1354,7 +1354,7 @@ Some errors use a base exception type with a more specific `code`:
 | `FORGE_LOCK_TIMEOUT` | `ForgeLockTimeoutError` | 1 | A `LocalForge` counter or comment lock was not acquired in time |
 | `GITHUB_CLI_JQ_MISSING` | `GitHubCliError` | 1 | `github_cli` `--jq` query too complex for the built-in evaluator and no `jq` binary |
 | `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli api` path is not a typed route and the forge has no `api_request` |
-| `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` target repository does not exist |
+| `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` target repository lookup returned 404; other lookup failures are reported with the code of the underlying `GitHubApiError` |
 | `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
 | `EXEC_JSONL_NOT_A_FILE` | `GhdagError` | 1 | `ghdag run` when the `exec.jsonl` path is a directory or another non-regular file |
 | `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` is a regular file that cannot be opened |
