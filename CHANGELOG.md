@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Workflow validation errors from the loader (`ghdag validate`) now print a `hint:` line with the expected shape of the key or a pointer to `ghdag schema show workflow-config`. A handler `steps` that is not a list is now reported as `WORKFLOW_INVALID` naming `steps` instead of a bogus `step[0]` error.
 - `ghdag tools list` reports a `--path` that is a file as `TOOLS_PATH_NOT_A_DIRECTORY` (exit 3) instead of printing nothing, reports a tool file that fails to import as `TOOL_REGISTRY_INVALID` with the file path instead of a traceback, and every tool registry error now prints a hint.
 - Ten commonly hit errors now print a `hint:` line (missing GitHub token, undetermined repository, unknown forge, missing local forge root, hooks import and class lookup failures, `status` without `--handler`/`--workflow`, invalid `audit-query --since`, and relative step `cwd` / `queue_dir`); the undetermined-repository error now has code `FORGE_REPO_MISSING` (still `GhdagError`, exit 1, same message).
 - `python -m ghdag.github_cli` checks the command name before building the forge (an unknown command no longer reports a missing token) and prints every error as `error[<CODE>]:` with a `hint:` line. Usage errors exit `2`, everything else `1`. New `GitHubCliError` (`GITHUB_CLI_ERROR`, `GITHUB_CLI_JQ_MISSING`, `GITHUB_CLI_API_UNSUPPORTED`, `GITHUB_CLI_REPO_NOT_FOUND`) replaces the bare `RuntimeError` raises; `except RuntimeError` still catches it.

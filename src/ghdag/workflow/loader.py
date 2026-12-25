@@ -336,10 +336,14 @@ def load_workflow_file(path: str | Path) -> WorkflowConfig:
         raise ValidationError(
             f"YAML parse error ({path.name}): {e}",
             code="WORKFLOW_YAML_PARSE",
+            hint="fix the YAML syntax at the reported line; see ghdag schema show workflow-config",
         ) from e
 
     if not isinstance(data, dict):
-        raise ValidationError(f"YAML root must be a mapping: {path.name}")
+        raise ValidationError(
+            f"YAML root must be a mapping: {path.name}",
+            hint="the file must be a mapping with name, triggers and handlers; see ghdag schema show workflow-config",
+        )
 
     workflow_dir = path.parent.resolve()
     filename = path.name
@@ -384,6 +388,7 @@ def _validate_step_redo(redo: object, *, path: str, filename: str) -> None:
         raise ValidationError(
             f"{filename}: {path} must be a mapping with 'from' and 'max'",
             code="STEP_REDO_INVALID",
+            hint="redo: {from: <step id>, max: 1} (from names an earlier step id; max is an integer >= 1)",
         )
     _reject_unknown_keys(redo, REDO_KEYS, path, filename)
     from_step = redo.get("from")
@@ -391,12 +396,14 @@ def _validate_step_redo(redo: object, *, path: str, filename: str) -> None:
         raise ValidationError(
             f"{filename}: {path}.from is required and must be a step id",
             code="STEP_REDO_INVALID",
+            hint="redo: {from: <step id>, max: 1} (from names an earlier step id; max is an integer >= 1)",
         )
     max_redo = redo.get("max")
     if not isinstance(max_redo, int) or isinstance(max_redo, bool) or max_redo < 1:
         raise ValidationError(
             f"{filename}: {path}.max must be an integer >= 1 (got {max_redo!r})",
             code="STEP_REDO_INVALID",
+            hint="redo: {from: <step id>, max: 1} (from names an earlier step id; max is an integer >= 1)",
         )
 
 
@@ -404,32 +411,56 @@ def _validate(data: dict, filename: str) -> None:
     """Check for required fields."""
     _reject_unknown_keys(data, WORKFLOW_KEYS, "workflow", filename)
     if "name" not in data:
-        raise ValidationError(f"'name' field is required: {filename}")
+        raise ValidationError(
+            f"'name' field is required: {filename}",
+            hint="add a top-level key: name: <workflow name>",
+        )
     if "triggers" not in data or not data["triggers"]:
-        raise ValidationError(f"'triggers' field is required and must not be empty: {filename}")
+        raise ValidationError(
+            f"'triggers' field is required and must not be empty: {filename}",
+            hint="triggers: [{label: <label>, handler: <handler name>}]",
+        )
     if "handlers" not in data or data["handlers"] is None:
-        raise ValidationError(f"'handlers' field is required: {filename}")
+        raise ValidationError(
+            f"'handlers' field is required: {filename}",
+            hint="handlers: {<handler name>: {steps: [{template: <name>, model: <model>}]}}",
+        )
 
     # validate each trigger entry
     for i, trigger in enumerate(data["triggers"]):
         if not isinstance(trigger, dict):
-            raise ValidationError(f"triggers[{i}] must be a mapping: {filename}")
+            raise ValidationError(
+                f"triggers[{i}] must be a mapping: {filename}",
+                hint="triggers: [{label: <label>, handler: <handler name>}]",
+            )
         _reject_unknown_keys(trigger, TRIGGER_KEYS, f"triggers[{i}]", filename)
         if "label" not in trigger:
-            raise ValidationError(f"triggers[{i}] requires 'label': {filename}")
+            raise ValidationError(
+                f"triggers[{i}] requires 'label': {filename}",
+                hint="triggers: [{label: <label>, handler: <handler name>}]",
+            )
         if "handler" not in trigger:
-            raise ValidationError(f"triggers[{i}] requires 'handler': {filename}")
+            raise ValidationError(
+                f"triggers[{i}] requires 'handler': {filename}",
+                hint="triggers: [{label: <label>, handler: <handler name>}]",
+            )
 
     # validate each handler entry
     handlers = data["handlers"]
     if not isinstance(handlers, dict):
-        raise ValidationError(f"'handlers' must be a mapping: {filename}")
+        raise ValidationError(
+            f"'handlers' must be a mapping: {filename}",
+            hint="handlers: {<handler name>: {steps: [{template: <name>, model: <model>}]}}",
+        )
 
     for handler_name, handler_data in handlers.items():
         if handler_data is None:
             continue
         if not isinstance(handler_data, dict):
-            raise ValidationError(f"handler '{handler_name}' must be a mapping: {filename}")
+            raise ValidationError(
+                f"handler '{handler_name}' must be a mapping: {filename}",
+                hint="handlers: {<handler name>: {steps: [{template: <name>, model: <model>}]}}",
+            )
         handler_path = f"handlers.{handler_name}"
         _reject_unknown_keys(handler_data, HANDLER_KEYS, handler_path, filename)
 
@@ -449,12 +480,23 @@ def _validate(data: dict, filename: str) -> None:
 
         steps = handler_data.get("steps")
         if steps is None:
-            raise ValidationError(f"handler '{handler_name}' requires 'steps': {filename}")
+            raise ValidationError(
+                f"handler '{handler_name}' requires 'steps': {filename}",
+                hint="steps: [{template: <name>, model: <model>}] (or set type: reset)",
+            )
+        if not isinstance(steps, list):
+            raise ValidationError(
+                f"handler '{handler_name}' 'steps' must be a list: {filename}",
+                hint="steps: [{template: <name>, model: <model>}] (or set type: reset)",
+            )
 
         step_engine_by_id: dict[str, str] = {}
         for i, step in enumerate(steps):
             if not isinstance(step, dict):
-                raise ValidationError(f"handler '{handler_name}' step[{i}] must be a mapping: {filename}")
+                raise ValidationError(
+                    f"handler '{handler_name}' step[{i}] must be a mapping: {filename}",
+                    hint="each step is a mapping such as {template: <name>, model: <model>}",
+                )
             _reject_unknown_keys(
                 step,
                 STEP_KEYS,
@@ -465,6 +507,7 @@ def _validate(data: dict, filename: str) -> None:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}] requires 'template': {filename}",
                     code="STEP_TEMPLATE_REQUIRED",
+                    hint="add template: <name> (read from <template_dir>/<name>.md)",
                 )
             has_route = "route" in step
             has_engine = "engine" in step
@@ -474,6 +517,7 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}] must not set 'route' "
                     f"together with 'engine' or 'model': {filename}",
                     code="STEP_ROUTE_INVALID",
+                    hint="use route: [{engine: <engine>, model: <model>}] or engine/model on the step, not both",
                 )
             render = step.get("render", "frozen")
             if has_route and render == "live":
@@ -481,6 +525,7 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].render=live cannot be used "
                     f"with 'route': {filename}",
                     code="STEP_ROUTE_INVALID",
+                    hint="remove route or set render: frozen",
                 )
             route_data = step.get("route")
             if route_data is not None:
@@ -489,6 +534,7 @@ def _validate(data: dict, filename: str) -> None:
                         f"handler '{handler_name}' step[{i}].route must be a "
                         f"non-empty list: {filename}",
                         code="STEP_ROUTE_INVALID",
+                        hint="route: [{engine: <engine>, model: <model>}, ...]",
                     )
                 for j, item in enumerate(route_data):
                     if not isinstance(item, dict):
@@ -496,6 +542,7 @@ def _validate(data: dict, filename: str) -> None:
                             f"handler '{handler_name}' step[{i}].route[{j}] "
                             f"must be a mapping: {filename}",
                             code="STEP_ROUTE_INVALID",
+                            hint="route: [{engine: <engine>, model: <model>}, ...]",
                         )
                     unknown_route = sorted(set(item) - _ROUTE_ITEM_KEYS)
                     if unknown_route:
@@ -504,6 +551,7 @@ def _validate(data: dict, filename: str) -> None:
                             f"handler '{handler_name}' step[{i}].route[{j}] "
                             f"has unknown key(s): {unknown_paths}: {filename}",
                             code="STEP_ROUTE_INVALID",
+                            hint="route: [{engine: <engine>, model: <model>}, ...]",
                         )
                     cand_engine = str(item.get("engine", "claude"))
                     _validate_step_engine_model(
@@ -535,7 +583,8 @@ def _validate(data: dict, filename: str) -> None:
             if render not in ("frozen", "live"):
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].render must be 'frozen' or 'live' "
-                    f"(got {render!r}): {filename}"
+                    f"(got {render!r}): {filename}",
+                    hint="render: frozen or render: live",
                 )
             for key in ("node_label", "node_group"):
                 if key in step:
@@ -564,13 +613,15 @@ def _validate(data: dict, filename: str) -> None:
                 continue
             if not isinstance(resume_from, str):
                 raise ValidationError(
-                    f"handler '{handler_name}' step[{i}].resume_from must be a string: {filename}"
+                    f"handler '{handler_name}' step[{i}].resume_from must be a string: {filename}",
+                    hint="resume_from: <id of an earlier step in this handler with the same engine>",
                 )
             if resume_from not in step_engine_by_id:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].resume_from references unknown step id "
                     f"{resume_from!r}: {filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="resume_from: <id of an earlier step in this handler with the same engine>",
                 )
             step_engine = _step_primary_engine(step)
             parent_engine = step_engine_by_id[resume_from]
@@ -579,6 +630,7 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].resume_from requires same engine "
                     f"(self={step_engine!r}, parent={parent_engine!r}): {filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="resume_from: <id of an earlier step in this handler with the same engine>",
                 )
 
         for i, step in enumerate(steps):
@@ -592,18 +644,21 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].resume_required must be a boolean: "
                     f"{filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="resume_required: true or resume_required: false",
                 )
             if resume_from is not None and resume_from_task is not None:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}] cannot set both resume_from and "
                     f"resume_from_task: {filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="set only one of resume_from or resume_from_task",
                 )
             if resume_required and resume_from is None and resume_from_task is None:
                 raise ValidationError(
                     f"handler '{handler_name}' step[{i}].resume_required requires "
                     f"resume_from or resume_from_task: {filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="add resume_from: <step id> or resume_from_task: <task>, or remove resume_required",
                 )
             if resume_from_task is None:
                 continue
@@ -612,6 +667,7 @@ def _validate(data: dict, filename: str) -> None:
                     f"handler '{handler_name}' step[{i}].resume_from_task must be a "
                     f"non-empty string: {filename}",
                     code="STEP_RESUME_FROM_INVALID",
+                    hint="resume_from_task: <non-empty string>",
                 )
 
     handler_names = set(data["handlers"].keys())
@@ -628,7 +684,8 @@ def _validate(data: dict, filename: str) -> None:
     if nonterminal_closed is not None:
         if not isinstance(nonterminal_closed, dict):
             raise ValidationError(
-                f"'nonterminal_closed' must be a mapping: {filename}"
+                f"'nonterminal_closed' must be a mapping: {filename}",
+                hint="nonterminal_closed: {action: reopen, terminal_labels: [<label>]}",
             )
         _reject_unknown_keys(
             nonterminal_closed,
@@ -639,16 +696,19 @@ def _validate(data: dict, filename: str) -> None:
         action = nonterminal_closed.get("action")
         if action not in ("reopen", "trigger"):
             raise ValidationError(
-                f"'nonterminal_closed.action' must be 'reopen' or 'trigger': {filename}"
+                f"'nonterminal_closed.action' must be 'reopen' or 'trigger': {filename}",
+                hint="action: reopen or action: trigger",
             )
         terminal_labels = nonterminal_closed.get("terminal_labels")
         if not terminal_labels or not isinstance(terminal_labels, list):
             raise ValidationError(
-                f"'nonterminal_closed.terminal_labels' is required and must be a list: {filename}"
+                f"'nonterminal_closed.terminal_labels' is required and must be a list: {filename}",
+                hint="terminal_labels: [<label>, ...]",
             )
         if action == "trigger" and not nonterminal_closed.get("trigger"):
             raise ValidationError(
-                f"'nonterminal_closed.trigger' is required when action is 'trigger': {filename}"
+                f"'nonterminal_closed.trigger' is required when action is 'trigger': {filename}",
+                hint="add trigger: <label>, or use action: reopen",
             )
 
 
@@ -677,7 +737,8 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
             if not template_path.exists():
                 raise ValidationError(
                     f"handler '{handler_name}' steps[{i}].template: "
-                    f"file not found: {template_path}"
+                    f"file not found: {template_path}",
+                    hint=f"create {template_path} or fix template: in this step",
                 )
             content = template_path.read_text(encoding="utf-8", errors="replace")
             for m in _RESULT_VAR_RE.finditer(content):
@@ -702,7 +763,8 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
                     raise ValidationError(
                         f"handler '{handler_name}' steps[{i}].template '{step.template}' "
                         f"references ${{{ref_id}_result_filename}} but '{ref_id}' is not in "
-                        f"depends (depends={step.depends})"
+                        f"depends (depends={step.depends})",
+                        hint=f"add '{ref_id}' to depends of this step",
                     )
             if step.id:
                 step_ids_so_far.add(step.id)
