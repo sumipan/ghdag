@@ -34,6 +34,7 @@ def _forge_kind() -> str:
         f"Unknown forge {kind!r}; expected 'github' or 'local' "
         f"(GHDAG_FORGE or config.forge)",
         code="FORGE_UNKNOWN",
+        hint="set GHDAG_FORGE or forge in .ghdag/config.yml to 'github' or 'local'",
     )
 
 
@@ -47,6 +48,10 @@ def _local_forge() -> LocalForge:
         raise ConfigError(
             "GHDAG_FORGE=local requires GHDAG_FORGE_ROOT or forge_root in .ghdag/config.yml",
             code="FORGE_ROOT_MISSING",
+            hint=(
+                "set GHDAG_FORGE_ROOT or forge_root in .ghdag/config.yml "
+                "to the local forge data directory"
+            ),
         )
     return LocalForge(Path(root))
 

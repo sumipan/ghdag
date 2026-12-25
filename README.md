@@ -1267,7 +1267,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 
 | Exception | Parent(s) | Code | Exit | Defined in | Raised when |
 |---|---|---|---|---|---|
-| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository, an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_*`) |
+| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository (`FORGE_REPO_MISSING`), an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_*`) |
 | `ConfigError` | `GhdagError`, `ValueError` | `CONFIG_INVALID` | 3 | `ghdag.core.exceptions` | Invalid configuration or input |
 | `CliUsageError` | `GhdagError` | `CLI_USAGE` | 2 | `ghdag.core.exceptions` | Invalid CLI argument combination |
 | `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (also `ghdag.forge`) | A GitHub API call failed; has `status_code` |
@@ -1322,6 +1322,8 @@ Some errors use a base exception type with a more specific `code`:
 | Code | Exception | Exit | Raised when |
 |---|---|---|---|
 | `FORGE_UNKNOWN` | `ConfigError` | 3 | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
+| `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository can be determined: no `repo` argument, `GITHUB_REPOSITORIES` or `repositories` in `.ghdag/config.yml` |
+| `STEP_CWD_INVALID` | `ConfigError` | 3 | A step `cwd` is relative, or `queue_dir` is relative while a step sets `cwd` |
 | `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `GHDAG_FORGE_ROOT` or `forge_root` in `.ghdag/config.yml` |
 | `WORKFLOW_TRANSITIONS_MISSING` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` with a workflow that has no `transitions` |
 | `TRANSITION_REFUSED` | `GhdagError` | 1 | `python -m ghdag.workflow.state_machine` when the transition is refused or the label is not applied |

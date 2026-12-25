@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `ghdag tools list` reports a `--path` that is a file as `TOOLS_PATH_NOT_A_DIRECTORY` (exit 3) instead of printing nothing, reports a tool file that fails to import as `TOOL_REGISTRY_INVALID` with the file path instead of a traceback, and every tool registry error now prints a hint.
+- Ten commonly hit errors now print a `hint:` line (missing GitHub token, undetermined repository, unknown forge, missing local forge root, hooks import and class lookup failures, `status` without `--handler`/`--workflow`, invalid `audit-query --since`, and relative step `cwd` / `queue_dir`); the undetermined-repository error now has code `FORGE_REPO_MISSING` (still `GhdagError`, exit 1, same message).
 - `ghdag validate` given a path that is not a directory (for example a workflow file) now raises `WORKFLOWS_DIR_NOT_A_DIRECTORY` (exit 2) instead of reporting `validated 0 file(s), 0 error(s)` with exit 0.
 - `ghdag run` reports a directory or unopenable `exec.jsonl` path as `EXEC_JSONL_NOT_A_FILE` / `EXEC_JSONL_UNREADABLE` instead of a traceback.
 - `ghdag ui` no longer ends in a traceback for three startup failures. A missing `--repo-root` directory raises `UI_REPO_ROOT_NOT_FOUND` (exit 2), a bind failure such as a port in use raises `UI_BIND_FAILED` (exit 1), and a missing bundled static file raises `InputFileNotFoundError` (`INPUT_FILE_NOT_FOUND`, exit 3). Each prints `error[<CODE>]:` with a `hint:` line.

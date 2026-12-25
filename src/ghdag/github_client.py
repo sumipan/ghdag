@@ -111,7 +111,10 @@ def _rate_limit_wait_seconds(headers: Any, now: float) -> tuple[float, int | Non
 def _resolve_token(token: str | None = None) -> str:
     value = token or github_token()
     if not value:
-        raise AuthError("GITHUB_TOKEN is not set")
+        raise AuthError(
+            "GITHUB_TOKEN is not set",
+            hint="set GITHUB_TOKEN or GH_TOKEN in the environment",
+        )
     return value
 
 
@@ -175,7 +178,12 @@ def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
     raise GhdagError(
         "GITHUB_REPOSITORIES is not set, repositories is not set in .ghdag/config.yml, "
         "and no repo was specified. Pass repo='owner/repo' or set GITHUB_REPOSITORIES "
-        "or repositories."
+        "or repositories.",
+        code="FORGE_REPO_MISSING",
+        hint=(
+            "set GITHUB_REPOSITORIES=owner/repo, add repositories to "
+            ".ghdag/config.yml, or pass repo='owner/repo'"
+        ),
     )
 
 

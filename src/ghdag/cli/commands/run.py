@@ -260,6 +260,10 @@ def _load_hooks(module_path: str) -> DagHooks:
         raise GhdagError(
             f"cannot import hooks module '{module_path}': {exc}",
             code="HOOKS_IMPORT_FAILED",
+            hint=(
+                "pass --hooks as an importable module path (for example mypkg.hooks) "
+                "reachable from the current directory or PYTHONPATH"
+            ),
         ) from exc
 
     if hasattr(module, "HOOKS_CLASS"):
@@ -273,6 +277,10 @@ def _load_hooks(module_path: str) -> DagHooks:
     raise GhdagError(
         f"no DagHooks-compatible class found in module '{module_path}'",
         code="HOOKS_CLASS_NOT_FOUND",
+        hint=(
+            "define HOOKS_CLASS or a class with on_task_success "
+            f"in module '{module_path}'"
+        ),
     )
 
 

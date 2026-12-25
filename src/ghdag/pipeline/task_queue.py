@@ -70,12 +70,14 @@ def _validate_step_cwd(steps: list[StepConfig], queue_dir: str) -> None:
             raise ConfigError(
                 f"Step cwd must be an absolute path, got {step.cwd!r}",
                 code="STEP_CWD_INVALID",
+                hint="set the step cwd to an absolute path, for example /path/to/repo",
             )
         if not os.path.isabs(queue_dir):
             raise ConfigError(
                 "queue_dir must be an absolute path when a step sets cwd "
                 f"(got queue_dir={queue_dir!r})",
                 code="STEP_CWD_INVALID",
+                hint="set queue_dir to an absolute path when any step sets cwd",
             )
 
 

@@ -60,6 +60,10 @@ def cmd_audit_query(args) -> None:
             raise CliUsageError(
                 f"invalid --since datetime: {exc}",
                 code="AUDIT_QUERY_INVALID_SINCE",
+                hint=(
+                    "use an ISO 8601 datetime for --since, "
+                    "for example 2026-01-01T00:00:00+00:00"
+                ),
             ) from exc
 
     events = read_task_exit_events(

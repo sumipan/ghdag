@@ -53,6 +53,7 @@ def cmd_status(args) -> None:
         raise CliUsageError(
             "--handler and --workflow are required with --issue",
             code="STATUS_HANDLER_WORKFLOW_REQUIRED",
+            hint="pass both --handler NAME and --workflow NAME with --issue",
         )
 
     running_uuids: set[str] = set()
