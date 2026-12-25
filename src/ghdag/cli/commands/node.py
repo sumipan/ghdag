@@ -100,7 +100,6 @@ def add_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Remote node drain and status",
     )
     node_sub = node_parser.add_subparsers(title="node subcommands", dest="node_cmd")
-    node_sub.required = True
 
     drain_parser = node_sub.add_parser(
         "drain",

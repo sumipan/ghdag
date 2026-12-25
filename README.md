@@ -1311,7 +1311,7 @@ The public API also raises standard exceptions: `ValueError` (unknown permission
 |---|---|
 | 0 | Success |
 | 1 | Operational failure (for example `RecoverError`, a trigger that dispatched nothing, a burst found by `audit-query --burst-detect`) |
-| 2 | CLI usage (`CliUsageError`, argparse errors) |
+| 2 | CLI usage (`CliUsageError`, argparse errors, a command group such as `dag`, `tools`, `quota`, `node` or `schema` called without a subcommand) |
 | 3 | Configuration or input validation (`ConfigError` and its subclasses such as `NodeInputError`, `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`) |
 | 4 | GitHub API errors (`GitHubApiError` and its subclasses) |
 

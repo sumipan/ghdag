@@ -101,7 +101,7 @@ def test_other_unrecognized_option_keeps_generic_hint(tmp_path, capsys):
         main(["status", "--running", "--no-such-flag"])
     assert exc_info.value.code == 2
     err = capsys.readouterr().err
-    assert "run 'ghdag --help' for usage" in err
+    assert "run 'ghdag status --help' for usage" in err
     assert "--pipeline-state-dir" not in err
 
 

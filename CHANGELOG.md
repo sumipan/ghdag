@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `ghdag dag`, `tools`, `quota` and `schema` without a subcommand now exit `2` with `error[CLI_USAGE]` and list the subcommands, instead of printing help with exit `0`. `ghdag node` lists its subcommands the same way instead of naming `node_cmd`. Hints for unrecognized arguments name the deepest command (for example `ghdag node status --help`).
+
 ### Fixed
 
 - `ghdag validate` given a path that is not a directory (for example a workflow file) now raises `WORKFLOWS_DIR_NOT_A_DIRECTORY` (exit 2) instead of reporting `validated 0 file(s), 0 error(s)` with exit 0.

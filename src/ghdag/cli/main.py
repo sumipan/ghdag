@@ -16,13 +16,42 @@ class _GhdagArgumentParser(argparse.ArgumentParser):
         hint = f"run '{self.prog} --help' for usage"
         prefix = "unrecognized arguments:"
         if message.startswith(prefix):
-            tokens = message[len(prefix):].split()
-            if any(t == "--state-dir" or t.startswith("--state-dir=") for t in tokens):
-                hint = (
-                    "--state-dir is the queue directory of dag cancel, quota and node; "
-                    "use --pipeline-state-dir for the pipeline state directory"
-                )
+            hint = _unrecognized_hint(message[len(prefix):].split(), self.prog)
         raise CliUsageError(message, hint=hint)
+
+
+def _unrecognized_hint(tokens: list[str], prog: str) -> str:
+    if any(t == "--state-dir" or t.startswith("--state-dir=") for t in tokens):
+        return (
+            "--state-dir is the queue directory of dag cancel, quota and node; "
+            "use --pipeline-state-dir for the pipeline state directory"
+        )
+    return f"run '{prog} --help' for usage"
+
+
+def _subparsers_action(parser: argparse.ArgumentParser) -> argparse._SubParsersAction | None:
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return action
+    return None
+
+
+def _resolve_command_parser(
+    parser: argparse.ArgumentParser, argv: list[str]
+) -> argparse.ArgumentParser:
+    """Return the deepest parser reached by the command tokens in argv."""
+    current = parser
+    for token in argv:
+        if token == "--":
+            break
+        if token.startswith("-"):
+            continue
+        action = _subparsers_action(current)
+        if action is None:
+            break
+        if token in action.choices:
+            current = action.choices[token]
+    return current
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -39,7 +68,26 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = _build_parser()
     try:
-        args = parser.parse_args(argv)
+        args, extras = parser.parse_known_args(effective_argv)
+        if not hasattr(args, "func"):
+            target = _resolve_command_parser(parser, effective_argv)
+            if target is not parser:
+                action = _subparsers_action(target)
+                names = ", ".join(action.choices) if action is not None else ""
+                raise CliUsageError(
+                    f"missing subcommand for '{target.prog}'",
+                    hint=(
+                        f"available subcommands: {names}; "
+                        f"run '{target.prog} --help' for usage"
+                    ),
+                )
+        if extras:
+            raise CliUsageError(
+                f"unrecognized arguments: {' '.join(extras)}",
+                hint=_unrecognized_hint(
+                    extras, _resolve_command_parser(parser, effective_argv).prog
+                ),
+            )
     except GhdagError as exc:
         output_json = "--json" in effective_argv
         _print_error(exc, output_json=output_json)
