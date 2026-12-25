@@ -5,11 +5,15 @@
 ## Docs
 
 - [Quick Start](README.md#quick-start): end-to-end examples without GitHub, queue files, label dispatch, engines, git sinks
-- [CLI Reference](README.md#cli-reference): global options, commands, defaults, behavior, module entry points
+- [CLI Reference](README.md#cli-reference): global options, commands, defaults, module entry points
 - [Public API](README.md#public-api): supported import paths, package exports, key signatures
 - [Design and extension points](README.md#design-and-extension-points): hooks, workflow hooks, order builders, engines, forge, language pack, quota
-- [Architecture](README.md#architecture): processes, runner lifecycle, exclusive tasks, MCP, forges, Web UI
-- [Configuration](README.md#configuration): `.ghdag/` project settings, environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, quota state, language pack
+- [Concepts](README.md#concepts): processes, runner lifecycle, exclusive tasks, engine output, reviewing runs
+- [Optional components](README.md#optional-components): execution nodes, MCP, forges, git sinks, Web UI, quota state
+- [Extending](README.md#extending)
+- [Troubleshooting](README.md#troubleshooting)
+- [Architecture](README.md#architecture): module inventory
+- [Configuration](README.md#configuration): `.ghdag/` project settings, environment variables, task env, workflow YAML, exec records, DagConfig, models, VCS, language pack
 - [Environment variables](README.md#environment-variables): the remaining variables ghdag reads (tokens, repositories, forge, queue path)
 - [Workflow YAML](README.md#workflow-yaml): folder layout, validation, handler fields, context hooks
 - [exec.jsonl task fields](README.md#execjsonl-task-fields): one queue line per task
@@ -61,10 +65,10 @@ Module entry points ([Module entry points](README.md#module-entry-points)):
 - Workflow handler `context_hook`: shell printing JSON merged into template variables ([Workflow YAML](README.md#workflow-yaml), schema `context-hook-output`)
 - `OrderBuilder` on `TaskQueue`: custom order file generation ([Public API](README.md#public-api))
 - `register_engine` with `engine_modules` in `.ghdag/config.yml`: importable modules that register `EngineSpec` ([Engines](README.md#engines))
-- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT` (or `forge` / `forge_root` in `.ghdag/config.yml`): GitHub or `local` forge ([Architecture](README.md#architecture))
+- `GHDAG_FORGE` / `GHDAG_FORGE_ROOT` (or `forge` / `forge_root` in `.ghdag/config.yml`): GitHub or `local` forge ([GitHub client and forges](README.md#github-client-and-forges))
 - `.ghdag/language.yml`: UI strings and state labels ([Language pack](README.md#language-pack-languageyml))
 - `ghdag quota drain` / `ghdag quota resume`: pause new launches per engine without stopping the runner
-- Workflow layout: one `<dir>/<folder>/workflow.yml` per workflow; order templates receive `${workflow_dir}` ([Workflow YAML](README.md#workflow-yaml))
+- Workflow layout: one `<dir>/<folder>/workflow.yml` per workflow; order templates receive `${workflow_dir}` ([Task environment](README.md#task-environment))
 
 ## Configuration
 
