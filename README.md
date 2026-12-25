@@ -270,17 +270,7 @@ Workflow definitions live at `<dir>/<folder>/workflow.yml` (schema `workflow-con
 | | `node_label`, `node_group` | string | no | none | Run on an [execution node](#execution-nodes) with this label; keep steps with the same name on one node (`${...}` is expanded) |
 | | `redo` | map | no | none | Check step: `from` (ancestor step where the rerun range starts), `max` (`>= 1` reruns after `status: rejected`) |
 
-Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`. Step validation errors carry these codes:
-
-| Code | Raised when |
-|---|---|
-| `STEP_ENGINE_UNKNOWN` | `engine` is not a known engine |
-| `STEP_MODEL_REQUIRED` | `model` is missing on a non-`shell` step |
-| `STEP_PERMISSION_UNKNOWN` | `permission` is not a preset name |
-| `STEP_DEPENDENCY_UNKNOWN` | `depends` names an unknown step |
-| `STEP_DEPENDENCY_CYCLE` | `depends` has a cycle |
-| `STEP_RESUME_FROM_INVALID` | `resume_from` is unknown or uses a different engine |
-| `STEP_NODE_LABEL_INVALID` / `STEP_NODE_GROUP_INVALID` | `node_label` / `node_group` is not a string, is blank or has invalid `${...}` syntax |
+Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`. Validation errors carry the codes in [Error codes](#error-codes).
 
 ### exec.jsonl task fields
 
@@ -295,33 +285,6 @@ One JSON object per line (schema `exec-record`); for a repeated UUID the last li
 | `result_finalize` | string | no | `preserve_nonempty` | `preserve_nonempty` or `stdout_only` |
 
 The schema `exec-record` does not list `result_finalize`, but the runner reads it.
-
-### `DagConfig`
-
-The configuration of `DagEngine`. `<queue dir>` is the directory that contains `exec_jsonl_path`.
-
-| Field | Type | Default | Meaning |
-|---|---|---|---|
-| `exec_jsonl_path` | `str \| Path` | required | Queue file |
-| `exec_done_dir` | `str \| Path` | `<queue dir>/done` | Done-marker directory; its parent also holds the other runtime directories |
-| `poll_interval` | `float` | `1.0` | Poll interval (seconds) |
-| `launch_stagger` | `float` | `0.5` | Delay between launches (seconds) |
-| `max_retry` | `int` | `1` | Engine-error retry budget |
-| `max_repair_turns` | `int` | `1` | Repair turns per task; `0` disables them |
-| `max_concurrency` | `int \| None` | `None` | Concurrent task cap |
-| `engine_limits` | `dict[str, int]` | `{}` | Concurrent task cap per engine |
-| `serialize_mutating` | `bool` | `False` | Run mutating tasks one at a time |
-| `task_timeout` | `float \| None` | `None` | Default task timeout, and how long a shutdown waits for running tasks |
-| `kill_grace` | `float` | `10.0` | SIGTERM -> SIGKILL grace (seconds) |
-| `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold |
-| `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds) |
-| `cwd` | `str \| Path \| None` | `None` | Task working directory |
-| `timezone` | `str \| None` | `None` | IANA time zone of file name and audit timestamps; `None` = machine local time |
-| `lock_file` | `str \| Path \| None` | `<queue dir>/.ghdag.lock` | Single-runner lock |
-| `quota_state_path` | `str \| Path \| None` | `<queue dir>/quota-gate.json` | Quota state file |
-| `quota_pause_ttl_seconds` | `int \| None` | `3600` | How long a pause without a resume time lasts |
-| `quota_audit_path` | `str \| Path \| None` | `<queue dir>/audit.jsonl` | Quota audit file |
-| `audit_path` | `Path \| None` | `<queue dir>/audit.jsonl` | Task audit file |
 
 ### Models file (`models.yml`)
 
@@ -430,30 +393,29 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 
 ## Public API
 
-Supported import paths are `ghdag` and one-segment `ghdag.<package>`. Deeper paths (`ghdag.<package>.<module>`) are implementation detail and may change without notice; deeper paths are private, are not documented here, and may change in any release. Names starting with `_` are private.
-
-The top-level package exports `GhdagError` (the base class of every ghdag domain error) and `EnginePausedError`, plus `ghdag.__version__` (`"unknown"` when the distribution is not installed).
+Supported import paths are `ghdag` and the one-segment packages `ghdag.<package>` listed below; `ghdag.__version__` is `"unknown"` when the distribution is not installed. Deeper paths (`ghdag.<package>.<module>`) and names starting with `_` are private and may change in any release.
 
 ### Package `__all__`
 
 | Package | Public symbols |
 |---|---|
-| `ghdag` | `GhdagError`, `EnginePausedError` |
+| `ghdag` | `EnginePausedError`, `GhdagError` |
 | `ghdag.cli` | `main` |
 | `ghdag.config` | `LanguagePack`, `STATE_IDS`, `UI_KEYS`, `get_language_pack`, `ghdag_task_records`, `load_language_pack`, `load_project_config`, `resolve_runtime_paths`, `resolve_settings` |
-| `ghdag.dag` | `AuditHooks`, `DagConfig`, `DagEngine`, `DagHooks`, `DONE_SUCCESS`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `split_reply_block`, `parse_fanout_spec`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `DONE_FANOUT_CHILD_FAILED`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX`, `ENV_TASK_UUID`, `pick_node` |
+| `ghdag.dag` | `AuditHooks`, `DONE_FANOUT_CHILD_FAILED`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX`, `DONE_SUCCESS`, `DagConfig`, `DagEngine`, `DagHooks`, `ENV_ATTEMPT`, `ENV_PREVIOUS_RESULT`, `ENV_REASON_PATH`, `ENV_TASK_UUID`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `parse_fanout_spec`, `pick_node`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `split_reply_block` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
-| `ghdag.io` | `append_audit_record`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `file_lock`, `RateLimitSnapshot`, `read_audit_records`, `read_jsonl`, `read_latest_rate_limit`, `append_exec_records`, `check_idempotency`, `DuplicateTaskError`, `extract_uuid`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `QUEUE_FILE_RE`, `read_done_content`, `write_rate_limit_audit` |
-| `ghdag.llm` | `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineCapabilityError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `PERMISSIONS`, `PromptFlag`, `classify_common_failure`, `container_prefix`, `register_engine`, `supports_capability`, `Permission`, `LLMResult`, `SessionRecord`, `TEXT_ONLY`, `DANGEROUS_FULL_ACCESS`, `call`, `list_engines`, `validate_engine_model`, `looks_like_question`, `reconstruct_assistant_turns` |
+| `ghdag.io` | `DuplicateTaskError`, `QUEUE_FILE_RE`, `RateLimitSnapshot`, `append_audit_record`, `append_exec_records`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `check_idempotency`, `extract_uuid`, `file_lock`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `read_audit_records`, `read_done_content`, `read_jsonl`, `read_latest_rate_limit`, `write_rate_limit_audit` |
+| `ghdag.llm` | `CallObservation`, `DANGEROUS_FULL_ACCESS`, `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineCapabilityError`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `LLMResult`, `PERMISSIONS`, `Permission`, `PromptFlag`, `SessionRecord`, `TEXT_ONLY`, `call`, `classify_common_failure`, `container_prefix`, `list_engines`, `load_engine_models`, `looks_like_question`, `reconstruct_assistant_turns`, `register_engine`, `supports_capability`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
-| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `read_metrics_records`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records` |
-| `ghdag.pipeline` | `AuditContext`, `TaskQueue`, `OrderBuilder`, `InlineOrderBuilder`, `TemplateVariableError`, `get_command_adapter`, `TaskResult`, `TaskOutcome`, `read_result`, `wait_result`, `build_permission_flags`, `render_exec_command`, `QUEUE_FILE_RE` |
-| `ghdag.quota` | `QuotaGate`, `QuotaSnapshot`, `EngineQuotaState`, `EngineUsage`, `AdmissionDecision`, `QuotaReportLine`, `read_quota_reports`, `task_quota`, `apply_task_reports`, `build_task_view` |
-| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `to_recover_status`, `running_tasks` |
+| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records`, `read_metrics_records` |
+| `ghdag.pipeline` | `AuditContext`, `InlineOrderBuilder`, `OrderBuilder`, `QUEUE_FILE_RE`, `TaskOutcome`, `TaskQueue`, `TaskResult`, `TemplateVariableError`, `build_permission_flags`, `get_command_adapter`, `read_result`, `render_exec_command`, `wait_result` |
+| `ghdag.quota` | `AdmissionDecision`, `EngineQuotaState`, `EngineUsage`, `QuotaGate`, `QuotaReportLine`, `QuotaSnapshot`, `apply_task_reports`, `build_task_view`, `read_quota_reports`, `task_quota` |
+| `ghdag.schemas` | `SCHEMA_NAMES`, `load_schema` |
+| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `running_tasks`, `to_recover_status` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
-| `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `WorkflowConfig`, `load_workflows`, `WorkflowDispatcher`, `transition`, `collect_workflows`, `load_workflow_file`, `trigger`, `TriggerResult` |
+| `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `TriggerResult`, `WorkflowConfig`, `WorkflowDispatcher`, `collect_workflows`, `load_workflow_file`, `load_workflows`, `transition`, `trigger` |
 
 ### Key signatures
 
@@ -462,15 +424,15 @@ Intake:
 | Callable | Signature |
 |---|---|
 | `ghdag.workflow.load_workflows` | `(directory) -> list[WorkflowConfig]` |
-| `ghdag.workflow.WorkflowDispatcher` | `(workflows, github_client, task_queue, queue_dir="queue", pause_file=None, workflows_dir=None)`; `github_client` is one `GitHubIssuePort` or a list of them |
-| `ghdag.workflow.trigger` | `(issue_number, handler, *, workflows_dir, exec_jsonl_path, workflow=None, state_dir=None, redispatch=False, reason=None, forge=None) -> TriggerResult`; dispatches one handler once, like `ghdag trigger`. `TriggerResult` has `status` (`dispatched`, `skipped` or `reset`), `reason` (`str \| None`), `exec_line_count`, `handler` and `workflow`. It prints nothing to stdout and never exits; errors raise `GhdagError` subclasses. `.ghdag/` settings and the handler's `context_hook` resolve from the working directory at call time |
-| `ghdag.pipeline.TaskQueue` | `(state_dir, exec_jsonl_path, *, queue_dir="queue", order_builder=None, order_builders=None, timezone=None)`; `timezone` is the IANA name used for order / result file name timestamps (`None` = machine local time). Also `TaskQueue.from_repo_root(repo_root, **kwargs)` |
-| `TaskQueue.enqueue` | `(steps, base_context, *, idempotency_key=None, audit_context, metadata=None, order_builder=None) -> list[str]`; returns the task UUIDs |
+| `ghdag.workflow.WorkflowDispatcher` | `(workflows, github_client, task_queue, queue_dir="queue", pause_file=None, workflows_dir=None)`; `github_client` is `ForgePort \| list[ForgePort]` |
+| `ghdag.workflow.trigger` | `(issue_number, handler, *, workflows_dir, exec_jsonl_path, workflow=None, state_dir=None, redispatch=False, reason=None, forge=None) -> TriggerResult`; dispatches one handler once, like `ghdag trigger`; never prints or exits |
+| `ghdag.pipeline.TaskQueue` | `(state_dir, exec_jsonl_path, *, queue_dir="queue", order_builder=None, order_builders=None, timezone=None)`; also `TaskQueue.from_repo_root(repo_root, **kwargs)` |
+| `TaskQueue.enqueue` | `(steps, base_context, *, idempotency_key=None, audit_context, metadata=None, order_builder=None) -> list[str]`; the task UUIDs |
 | `TaskQueue.enqueue_records` | `(records, audit_context=None) -> None`; appends pre-built exec records |
 | `TaskQueue.write_order` | `(ts, order_uuid, content, queue_dir, engine="claude", order_footer_fn=None) -> str` |
-| `TaskQueue.set_order_builders` | `(mapping) -> None`; replaces the per-workflow builders |
+| `TaskQueue.set_order_builders` | `(mapping) -> None`; sets the per-workflow builders |
 | `ghdag.forge.get_forge` | `(repo=None) -> ForgePort` |
-| `ghdag.forge.GitHubClient` | `(token=None, repo=None, etag_cache_path=None, rate_limit_max_wait_sec=None, api_base=None, sleep=None)`; `api_base` is the REST base URL (GraphQL is `<api_base>/graphql`, default `https://api.github.com`), `sleep` is the wait function used for retry backoff and rate-limit waits (default `time.sleep`) |
+| `ghdag.forge.GitHubClient` | `(token=None, repo=None, etag_cache_path=None, rate_limit_max_wait_sec=None, api_base=None, sleep=None)`; GraphQL is `<api_base>/graphql` |
 | `ghdag.forge.LocalForge` | `(root, *, repo="local/forge", checks_command=None)` |
 
 Execution and inspection:
@@ -478,35 +440,34 @@ Execution and inspection:
 | Callable | Signature |
 |---|---|
 | `ghdag.dag.DagEngine` | `(config: DagConfig, hooks: DagHooks \| None = None)`; `.run()` blocks until shutdown |
-| `ghdag.pipeline.TaskOutcome` | `StrEnum` with the values `success`, `rejected`, `empty_result`, `engine_error`, `failed_exit` and `other` |
-| `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; waits for the done marker and raises `TaskResultTimeoutError` (a `TimeoutError`) after `timeout` seconds; `TaskResult.outcome` is a `TaskOutcome` |
-| `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; never waits, and returns `None` while there is no done marker; `TaskResult.outcome` is a `TaskOutcome` |
-| `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; the text without its last reply block, and that block. Without a closed block it returns `(text, None)`; a closed block followed by an unclosed reply-block fence is returned and removed (the unclosed fence stays in the text); an invalid block raises `ReplyBlockError` whose `remainder` attribute holds the text without that block |
-| `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; `ok` -> the block code, `rejected` -> `None`, `wait_quota` -> `PIPELINE_WAIT_QUOTA`, `wait_slot` -> `PIPELINE_WAIT_SLOT`, otherwise `<code>_FAILED` (`REPLY_FAILED` without a code) |
+| `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; raises `TaskResultTimeoutError` after `timeout` seconds |
+| `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; `None` while there is no done marker |
+| `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; text without its last reply block, and that block; an invalid block raises `ReplyBlockError` |
+| `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; maps a reply status to a pipeline status |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
-| `ghdag.dag.request_cancel` | `(queue_dir, uuid, *, require_running=False) -> Path`; writes the empty `cancel/<uuid>` marker without checking state. With `require_running=True` it raises `GhdagError` (`TASK_NOT_RUNNING`) unless the task is running or the waiting exclusive gate, like `ghdag dag cancel` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |
+| `ghdag.dag.request_cancel` | `(queue_dir, uuid, *, require_running=False) -> Path`; writes `cancel/<uuid>`; with `require_running=True` raises `TASK_NOT_RUNNING` like `ghdag dag cancel` |
 | `ghdag.status.issue_status` | `(issue_number, *, handler=None, workflow=None, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> IssueStatus` |
-| `ghdag.status.issue_statuses` | `(*, workflow, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> dict[tuple[str, int], IssueStatus]`; the key is `(handler, issue_number)`, and each value equals `issue_status` for that pair |
+| `ghdag.status.issue_statuses` | `(*, workflow, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> dict[tuple[str, int], IssueStatus]`; keys are `(handler, issue_number)` |
 | `ghdag.status.running_tasks` | `(running_dir) -> list[RunningTask]` |
-| `ghdag.status.read_exclusive_gate` | `(queue_dir) -> tuple[str, str] \| None`; the `(uuid, state)` of the exclusive gate, `None` when `exclusive.json` is absent or invalid |
+| `ghdag.status.read_exclusive_gate` | `(queue_dir) -> tuple[str, str] \| None`; `(uuid, state)` of the exclusive gate |
 | `ghdag.status.compute_step_status` | `(uuid, done_dir, *, depends=None, running_uuids=None, deferred_uuids=None) -> str` |
 | `ghdag.status.read_step_records` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, done_dir, running_uuids=None) -> tuple[int, str, list]` |
 | `ghdag.status.to_recover_status` | `(core_status) -> str` |
-| `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `report`, `clear`, `drain`, `resume`, `admit`, `begin_run`, `finish_run`, `refresh`, `snapshot`, `observe` |
-| `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, then appends one JSON line |
-| `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological order across rotated files |
-| `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
-| `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` needs `list_tools()` and `call_tool(name, arguments)`; `instructions` is returned by `initialize` when set; `call_tool` may return any JSON value, which is always sent as JSON text in `content[0].text`, and `structuredContent` is included only when the value is a dict |
-| `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
+| `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `admit`, `begin_run`, `clear`, `drain`, `finish_run`, `increment_auth_strike`, `modify`, `observe`, `read_state`, `refresh`, `report`, `reset_auth_strike`, `resume`, `snapshot` |
 | `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
+| `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, appends one JSON line |
+| `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological across rotated files |
+| `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
+| `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
+| `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` has `list_tools()` and `call_tool(name, arguments)` |
 
 Engines:
 
 | Callable | Signature |
 |---|---|
-| `ghdag.llm.call` | `(prompt, *, route, timeout=None, stdin_text=None, cwd=None, permission=TEXT_ONLY, resume_session_id=None, isolation=None, permission_overrides=None, quota_gate=None, additional_tags=None) -> LLMResult`; `route` is an ordered list of `(engine, model)` pairs, and `model=None` selects the engine default |
-| `ghdag.llm.validate_engine_model` | `(engine, model) -> str`; returns the resolved model or raises `EngineModelError` |
+| `ghdag.llm.call` | `(prompt, *, route, timeout=None, stdin_text=None, cwd=None, permission=TEXT_ONLY, resume_session_id=None, isolation=None, permission_overrides=None, quota_gate=None, additional_tags=None) -> LLMResult`; `route` is an ordered list of `(engine, model)` pairs, `model=None` selects the default |
+| `ghdag.llm.validate_engine_model` | `(engine, model, *, models=None) -> str`; the resolved model, or `EngineModelError` |
 | `ghdag.llm.supports_capability` | `(engine, capability) -> bool` |
 | `ghdag.llm.container_prefix` | `(permission, *, workdir='"$PWD"') -> list[str]` |
 
@@ -519,73 +480,25 @@ Files and git:
 | `ghdag.vcs.get_sink` | `(name) -> GitSink \| NullSink` |
 | `ghdag.vcs.git_enabled` | `() -> bool` |
 | `ghdag.vcs.LocalGitSink.create` | `(tmp_dir, *, owner, allow_prefixes, branch="main", push="immediate", audit_path=None) -> GitSink` |
-| `GitSink.commit` | `(paths, message, *, trailers=None) -> CommitResult`; `GitSink.flush() -> CommitResult`. `NullSink` has the same two methods and always returns `skipped=True` |
+| `GitSink.commit` | `(paths, message, *, trailers=None) -> CommitResult`; `GitSink.flush() -> CommitResult`; `NullSink` has both and always returns `skipped=True` |
 
-Top-level modules without `__all__`:
+<a id="engines"></a><a id="permissions"></a>
+### Engines and permissions
 
-| Module | Names |
-|---|---|
-| `ghdag.maintenance` | `repair_exec_jsonl(exec_jsonl_path, *, dry_run=False)`, `repair_jobs_done(exec_jsonl_path, done_dir, *, dry_run=False)` |
-| `ghdag.github_client` | `create_github_clients(*, token=None, rate_limit_max_wait_sec=None)` |
+`ENGINE_SPECS` is the single source of engine command lines; `list_engines()` returns its names.
 
-### `TaskResult`
-
-A frozen dataclass returned by `wait_result` and `read_result`. `jobs_dir` is the queue directory; only result files named the way `TaskQueue` names them are found.
-
-| Field | Type | Meaning |
+| Engine | CLI | Default model |
 |---|---|---|
-| `outcome` | `TaskOutcome` | The coarse outcome of the task; see the values below |
-| `done` | `str` | First line of the done marker |
-| `body` | `str` | Result text without the reply block, stripped; empty when there is no result file |
-| `reply` | `ReplyBlock \| None` | The parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`, `skip_downstream`); `None` when it is absent or invalid |
-| `output_tail` | `str` | For a task that did not succeed, the last 2000 characters of `body`, or of the newest stderr log when `body` is empty; otherwise empty |
-| `stderr_path` | `str \| None` | Newest stderr log of a task that did not succeed |
+| `claude` | `claude` | `claude-sonnet-4-6` |
+| `codex` | `codex exec -` | `gpt-5.6-terra` |
+| `cursor` | `cursor-agent` | `auto` |
+| `shell` | `bash -o pipefail` | none (pass any model name; runs the order file as a script, no LLM call) |
 
-| Value | Meaning |
-|---|---|
-| `success` | The task succeeded |
-| `rejected` | The task was rejected |
-| `empty_result` | The task produced an empty result |
-| `engine_error` | The engine failed |
-| `failed_exit` | Non-zero exit code |
-| `other` | Every other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>` |
+claude, codex and cursor receive the prompt on stdin; `shell` gets the order path on argv. Any non-empty model ID is passed to the engine CLI, and an unknown model reported by the CLI is classified `REJECTED` (not retried). To restrict models, add [`models.yml`](#models-file-modelsyml). The engine CLI must be on `PATH` (a missing binary is `ENGINE_ENVIRONMENT_ERROR`).
 
-`TaskOutcome` is a `StrEnum`, so members compare equal to their string values. `TaskResult` converts a plain string to a `TaskOutcome`; an unknown string raises `ConfigError` (`TASK_OUTCOME_INVALID`).
+`Permission` (a frozen dataclass) says what an engine may do: `permission_mode="default"`, `output_format="text"` (or `"json"`), `allowed_tools=()`, `disallowed_tools=()`, `stream=False`, `sandbox="off"` (or `"readonly"` / `"container"`), `resume=False`, `web_search=False`, and the container fields `container_image=""`, `container_readonly=False`, `container_mounts=()`, `container_env=()`, `docker_bin="docker"`. Workflow YAML names a preset in `permission`; steps without one get `text_only`. Python code that builds `StepConfig` may pass a `Permission` instead of a name.
 
-The done marker can appear before the stderr log is written, so `output_tail` and `stderr_path` may be empty or out of date right after completion; call `read_result` again to refresh them.
-
-### `LLMResult`
-
-Return type of `ghdag.llm.call`. `call` does not raise on timeouts or missing binaries; it reports them here.
-
-| Field / member | Type | Meaning |
-|---|---|---|
-| `body` | `str` | Result text extracted by the output adapter (or the validated JSON text); empty when `error` is set |
-| `stdout` | `str` | Process stdout after normalization (for codex streams, the raw JSONL) |
-| `stderr` | `str` | Process stderr; on timeout it ends with `TIMEOUT: <cli> timed out after <n>s` |
-| `returncode` | `int` | Process exit code; `124` on timeout, `127` when the binary is missing, `126` when it is not executable |
-| `raw_stdout` | `str \| None` | For claude and cursor stream calls, the JSONL before normalization |
-| `latency_ms` | `float` | Wall-clock latency |
-| `session_id` | `str \| None` | Engine session ID when the adapter can extract one |
-| `failure_class` | `FailureClass \| None` | Set by `call` itself (for example `TIMEOUT`); `None` when the caller has to classify the output |
-| `error` | `EngineError \| None` | Structured adapter error |
-| `usage` | `TokenUsage \| None` | Token usage when the adapter can extract it |
-| `engine_used` / `model_used` | `str` | The route entry launched last |
-| `attempts` | `int` | Number of route entries launched |
-| `quota_reported` | `bool` | Whether this call reported a pause to the quota gate |
-| `additional_tags` | `dict[str, str]` | The tags passed to `call` |
-| `ok` | property | `returncode == 0 and error is None` |
-| `timed_out` | property | `failure_class is FailureClass.TIMEOUT` |
-
-With a `quota_gate`, `call` walks `route` front to back. Engines the gate marks paused are skipped without launching. After `QUOTA_EXHAUSTED` or `AUTH` the gate may record a pause and the next entry is tried; after `ENGINE_ENVIRONMENT_ERROR` the next entry is tried without a pause; any other failure ends the walk. `resume_session_id` is used only for the first route entry.
-
-### Permissions
-
-`Permission` (a frozen dataclass) says what an engine may do. Fields and defaults: `permission_mode="default"`, `output_format="text"` (or `"json"`), `allowed_tools=()`, `disallowed_tools=()`, `stream=False`, `sandbox="off"` (or `"readonly"` / `"container"`), `resume=False`, `web_search=False`, and the container fields below.
-
-Presets live in `PERMISSIONS`. Workflow YAML names a preset in `permission`; steps without one get the built-in `text_only` preset at enqueue time. Code that builds `StepConfig` in Python may pass a `Permission` value instead of a name, for example to set a per-job tool allow-list.
-
-| Name | Settings |
+| Preset (`PERMISSIONS`) | Settings |
 |---|---|
 | `text_only` | Text output; `disallowed_tools=("Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch")` |
 | `json_only` | As `text_only`, with `output_format="json"` |
@@ -593,43 +506,13 @@ Presets live in `PERMISSIONS`. Workflow YAML names a preset in `permission`; ste
 | `dangerous_full_access` | `permission_mode="bypassPermissions"` |
 | `readonly_observe` | `sandbox="readonly"` (claude: `--permission-mode plan`; cursor: `--sandbox enabled`); `disallowed_tools=("Edit", "NotebookEdit")` |
 
-Engines do not all honour every field; `supports_capability(engine, capability)` reports what an engine supports. gemini supports none of the tool, sandbox, resume, stream and Web search fields, and `call` raises `EngineCapabilityError` (a `NotImplementedError`, code `ENGINE_CAPABILITY_UNSUPPORTED`) for a non-default value an engine cannot honour.
+`supports_capability(engine, capability)` reports what an engine honours; `call` raises `EngineCapabilityError` (`ENGINE_CAPABILITY_UNSUPPORTED`) for a non-default field the engine cannot honour. `web_search=True` gives claude its Web tools, codex `--search` and cursor its built-in Web tools.
 
-`web_search=True` asks for Web search in an engine-neutral way: claude gets the Web tools on its allow-list, codex gets `--search`, and cursor uses its built-in Web tools with no extra flag.
+`sandbox="container"` wraps the claude / cursor / codex CLI in the `docker run` prefix from `container_prefix`; only the worktree (`"$PWD"` at `/work`), `container_mounts` and the variables named in `container_env` reach the container (`container_readonly` adds `--read-only`; a `docker_bin` path is prepended to `PATH`). An empty `container_image` or a `NAME=value` entry in `container_env` raises `ConfigError` (`PERMISSION_INVALID`); `call`, `build_llm_cmd` and the `shell` engine reject the container sandbox (`SANDBOX_CONTAINER_UNSUPPORTED`). No preset uses it; derive one with `dataclasses.replace`.
 
-With `sandbox="container"`, the commands written to `exec.jsonl` wrap the claude / cursor / codex CLI in a `docker run` prefix built by `container_prefix`. Only the worktree (`"$PWD"`, mounted at `/work`), `container_mounts` and the variables named in `container_env` reach the container. `ghdag.llm.call` and `build_llm_cmd` reject the container sandbox with `ConfigError` (code `SANDBOX_CONTAINER_UNSUPPORTED`, still a `ValueError`), and so does the `shell` engine. No preset uses it; derive one with `dataclasses.replace`.
+`register_engine(spec)` adds an `EngineSpec` to `ENGINE_SPECS` (name `^[a-z][a-z0-9_-]*$`; duplicates raise `ConfigError`). Call it from a module listed under `engine_modules` in [`.ghdag/config.yml`](#project-settings-ghdag); ghdag imports each module once per process, with the working directory on `sys.path`.
 
-| Field | Default | Meaning |
-|---|---|---|
-| `container_image` | `""` | Image to run; empty raises `ValueError` |
-| `container_readonly` | `False` | Adds `--read-only` and mounts the worktree `:ro` |
-| `container_mounts` | `()` | Extra `host:container[:ro]` mounts (`~` is expanded) |
-| `container_env` | `()` | Variable **names** passed as `-e NAME`; values never go on argv, and `NAME=value` raises `ValueError` |
-| `docker_bin` | `"docker"` | docker executable; when it is a path, its directory is prepended to `PATH` |
-
-### Engines
-
-`ENGINE_SPECS` is the single source of engine command lines.
-
-| Engine | CLI | Default model |
-|---|---|---|
-| `claude` | `claude` | `claude-sonnet-4-6` |
-| `codex` | `codex exec -` | `gpt-5.6-terra` |
-| `cursor` | `cursor-agent` | `auto` |
-| `gemini` | `gemini` | `gemini-2.5-flash` |
-| `shell` | `bash -o pipefail` | none (pass a model such as `bash`; runs the order file as a script; no LLM call) |
-
-claude, cursor, codex and gemini receive the prompt on stdin, which avoids the per-argument size limit; `shell` gets the order path on argv. ghdag has no built-in model lists: any non-empty model ID is passed to the engine CLI, and an unknown model reported by the CLI is classified as `REJECTED` (not retried). To restrict models, add [`models.yml`](#models-file-modelsyml).
-
-The gemini integration is defined but not exercised in day-to-day maintenance (`EngineSpec.verified` is `False`), so it may lag the upstream CLI. Launching gemini logs a one-time warning.
-
-#### Registering engines
-
-Built-in engines live in `ENGINE_SPECS`. To add engines in your own code, call `register_engine` with an `EngineSpec` before any ghdag command that resolves models (import time in a plugin module is typical). List the plugin modules under `engine_modules` in [`.ghdag/config.yml`](#project-settings-ghdag); ghdag imports each module once per process (current working directory is prepended to `sys.path` while loading). A failed import raises `ConfigError` (`ENGINE_MODULE_IMPORT_FAILED`); duplicate names or invalid identifiers also raise `ConfigError`.
-
-### Calling an engine
-
-`validate_engine_model` checks an engine / model pair without launching anything (the same check `ghdag llm` uses):
+`validate_engine_model` checks an engine / model pair without launching anything, the same check `ghdag llm` uses:
 
 ```python
 from ghdag.llm import validate_engine_model
@@ -638,153 +521,199 @@ model = validate_engine_model("claude", None)
 assert model
 ```
 
-`ghdag.llm.call(prompt, route=[("claude", None)])` runs the prompt and returns an `LLMResult`. The same call from the shell:
+`call(prompt, route=[("claude", None)])` runs the prompt and returns an `LLMResult`. From the shell:
 
 ```bash
 ghdag llm --engine claude --permission text_only "Summarize this repo in one line."
 ```
 
+### Result types
+
+`TaskResult` is the frozen dataclass returned by `wait_result` and `read_result`; `jobs_dir` is the queue directory.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `outcome` | `TaskOutcome` | Coarse outcome (values below); a plain string is converted, an unknown one raises `ConfigError` (`TASK_OUTCOME_INVALID`) |
+| `done` | `str` | First line of the done marker |
+| `body` | `str` | Result text without the reply block, stripped; empty without a result file |
+| `final_body` | `str` | Result text from the task's final-result file when a successful task has one; otherwise `body` |
+| `reply` | `ReplyBlock \| None` | Parsed reply block (`status`, `reason`, `code`, `engines`, `after`, `children`, `problems`, `skip_downstream`); `None` when absent or invalid |
+| `output_tail` | `str` | For a task that did not succeed, the last 2000 characters of `body`, or of the newest stderr log; otherwise empty |
+| `stderr_path` | `str \| None` | Newest stderr log of a task that did not succeed |
+| `resumed` | `bool` | Whether a successful task resumed an engine session (default `False`) |
+
+`TaskOutcome` is a `StrEnum`:
+
+| Value | Meaning |
+|---|---|
+| `success`, `rejected`, `empty_result` | Succeeded; rejected; empty result |
+| `engine_error`, `failed_exit` | The engine failed; non-zero exit code |
+| `other` | Any other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>` |
+
+The done marker can appear before the stderr log is written, so `output_tail` and `stderr_path` may lag; call `read_result` again to refresh them.
+
+`LLMResult` is the return type of `ghdag.llm.call`, which reports timeouts and missing binaries here instead of raising.
+
+| Field / member | Type | Meaning |
+|---|---|---|
+| `body`, `stdout`, `stderr` | `str` | Extracted result text (empty when `error` is set); stdout after normalization; stderr, ending with `TIMEOUT: <cli> timed out after <n>s` on timeout |
+| `returncode` | `int` | Exit code; `124` on timeout, `127` when the binary is missing, `126` when not executable |
+| `raw_stdout` | `str \| None` | JSONL before normalization for claude and cursor stream calls |
+| `latency_ms` | `float` | Wall-clock latency |
+| `session_id` | `str \| None` | Engine session ID when the adapter can extract one |
+| `failure_class`, `error`, `usage` | `FailureClass \| None`, `EngineError \| None`, `TokenUsage \| None` | Class set by `call` itself (for example `TIMEOUT`); structured adapter error; token usage |
+| `engine_used`, `model_used` | `str` | The route entry launched last |
+| `attempts`, `quota_reported` | `int`, `bool` | Route entries launched; whether this call reported a pause to the quota gate |
+| `additional_tags` | `dict[str, str]` | The tags passed to `call` |
+| `ok`, `timed_out` | properties | `returncode == 0 and error is None`; `failure_class is FailureClass.TIMEOUT` |
+
+With a `quota_gate`, `call` walks `route` front to back and skips paused engines. After `QUOTA_EXHAUSTED` or `AUTH` it may record a pause and try the next entry; after `ENGINE_ENVIRONMENT_ERROR` it tries the next entry without a pause; any other failure ends the walk. `resume_session_id` applies to the first entry only.
+
+### `DagConfig`
+
+The configuration of `DagEngine`. `<queue dir>` is the directory that contains `exec_jsonl_path`.
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `exec_jsonl_path` | `str \| Path` | required | Queue file |
+| `exec_done_dir` | `str \| Path` | `<queue dir>/done` | Done-marker directory; its parent also holds the other runtime directories |
+| `poll_interval` | `float` | `1.0` | Poll interval (seconds) |
+| `launch_stagger` | `float` | `0.5` | Delay between launches (seconds) |
+| `max_retry` | `int` | `1` | Engine-error retry budget |
+| `max_repair_turns` | `int` | `1` | Repair turns per task; `0` disables them |
+| `max_concurrency` | `int \| None` | `None` | Concurrent task cap |
+| `engine_limits` | `dict[str, int]` | `{}` | Concurrent task cap per engine |
+| `serialize_mutating` | `bool` | `False` | Run mutating tasks one at a time |
+| `task_timeout` | `float \| None` | `None` | Default task timeout, and how long a shutdown waits for running tasks |
+| `kill_grace` | `float` | `10.0` | SIGTERM -> SIGKILL grace (seconds) |
+| `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold |
+| `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds) |
+| `cwd` | `str \| Path \| None` | `None` | Task working directory |
+| `timezone` | `str \| None` | `None` | IANA time zone of file name and audit timestamps; `None` = machine local time |
+| `lock_file` | `str \| Path \| None` | `<queue dir>/.ghdag.lock` | Single-runner lock |
+| `quota_state_path` | `str \| Path \| None` | `<queue dir>/quota-gate.json` | Quota state file |
+| `quota_pause_ttl_seconds` | `int \| None` | `3600` | How long a pause without a resume time lasts |
+| `quota_audit_path` | `str \| Path \| None` | `<queue dir>/audit.jsonl` | Quota audit file |
+| `audit_path` | `Path \| None` | `<queue dir>/audit.jsonl` | Task audit file |
+| `nodes_path` | `str \| Path \| None` | `None` | [Execution nodes](#execution-nodes) file (`ghdag run --nodes`) |
+
 ## Error Reference
 
-Every exception type defined in ghdag. `except GhdagError` catches all of them. Each type has a default `code` and `exit_code`; `GhdagError.to_dict()` returns `code`, `message`, `hint` and `exit_code`.
+Every exception type is a `GhdagError` subclass, so `except GhdagError` catches all of them. Each type has a default `code` and `exit_code`, and `GhdagError.to_dict()` returns `code`, `message`, `hint` and `exit_code`. The public re-export of a class is shown in parentheses; the standard `ValueError` is also raised for an unknown permission preset or an invalid push policy.
 
 | Exception | Parent(s) | Code | Exit | Defined in | Raised when |
 |---|---|---|---|---|---|
-| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (also `ghdag`) | Base class; also raised directly, for example for a missing default repository (`FORGE_REPO_MISSING`), an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_*`) |
+| `GhdagError` | `Exception` | `GHDAG_ERROR` | 1 | `ghdag.core.exceptions` (public: `ghdag`) | Base class; also raised directly, for example for a missing default repository (`FORGE_REPO_MISSING`), an invalid language pack (`LANGUAGE_PACK_*`) or nodes file (`NODES_FILE_*`) |
 | `ConfigError` | `GhdagError`, `ValueError` | `CONFIG_INVALID` | 3 | `ghdag.core.exceptions` | Invalid configuration or input |
+| `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` (public: `ghdag.dag`) | Invalid reply block in an engine result |
+| `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
+| `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (public: `ghdag.llm`) | Unknown engine, or model not in the allow-list |
+| `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
+| `TemplateVariableError` | `ConfigError`, `KeyError` | `TEMPLATE_UNDEFINED_VARIABLE` | 3 | `ghdag.pipeline.order` (public: `ghdag.pipeline`) | A template variable is undefined |
+| `DependencyError` | `ConfigError` | `STEP_DEPENDENCY_INVALID` | 3 | `ghdag.pipeline.llm_pipeline` | Invalid step dependencies, `resume_from` or `redo` at enqueue |
+| `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
+| `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
 | `CliUsageError` | `GhdagError` | `CLI_USAGE` | 2 | `ghdag.core.exceptions` | Invalid CLI argument combination |
-| `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (also `ghdag.forge`) | A GitHub API call failed; has `status_code` |
+| `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (public: `ghdag.forge`) | A GitHub API call failed; has `status_code` |
 | `AuthError` | `GitHubApiError` | `GITHUB_AUTH` | 4 | `ghdag.core.exceptions` | 401, or no token configured |
 | `RateLimitError` | `GitHubApiError` | `GITHUB_RATE_LIMIT` | 4 | `ghdag.core.exceptions` | Rate limit exhausted; has `reset_at` (epoch seconds) |
 | `PermissionDeniedError` | `GitHubApiError` | `GITHUB_PERMISSION_DENIED` | 4 | `ghdag.core.exceptions` | 403 / 404 on a private resource |
 | `NetworkError` | `GitHubApiError` | `GITHUB_NETWORK` | 4 | `ghdag.core.exceptions` | Timeout, DNS or connection failure |
+| `GitHubGraphQLError` | `GitHubApiError`, `RuntimeError` | `GITHUB_GRAPHQL_ERROR` | 4 | `ghdag.core.exceptions` | `GitHubClient.pr_ready` got a GraphQL `errors` response, or the PR has no `node_id` (`GITHUB_NODE_ID_MISSING`) |
+| `EnginePausedError` | `GhdagError` | `ENGINE_PAUSED` | 1 | `ghdag.core.exceptions` (public: `ghdag`) | Every candidate engine of a step is paused by the quota gate during enqueue |
 | `RunnerLockedError` | `GhdagError`, `BlockingIOError` | `RUNNER_LOCKED` | 1 | `ghdag.core.exceptions` | Another runner holds the queue lock (`<queue dir>/.ghdag.lock`) |
 | `TaskResultTimeoutError` | `GhdagError`, `TimeoutError` | `TASK_RESULT_TIMEOUT` | 1 | `ghdag.core.exceptions` | `wait_result` timed out before the task's done marker appeared |
-| `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (also `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
+| `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (public: `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
 | `InputFileNotFoundError` | `GhdagError`, `FileNotFoundError` | `INPUT_FILE_NOT_FOUND` | 3 | `ghdag.core.exceptions` | `md_read` / `md_append` target or `TemplateOrderBuilder` template (`<step_id>.md`) does not exist, a bundled `ghdag ui` static file is missing, or a workflow, tool or `exec.jsonl` path passed to a loader does not exist |
 | `ForgeLockTimeoutError` | `GhdagError`, `TimeoutError` | `FORGE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | A `LocalForge` counter or comment lock was not acquired within 30 seconds |
 | `ForgeCapabilityError` | `GhdagError`, `NotImplementedError` | `FORGE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` | The forge backend does not support the operation (`LocalForge.graphql`) |
-| `GitHubGraphQLError` | `GitHubApiError`, `RuntimeError` | `GITHUB_GRAPHQL_ERROR` | 4 | `ghdag.core.exceptions` | `GitHubClient.pr_ready` got a GraphQL `errors` response, or the PR has no `node_id` (code `GITHUB_NODE_ID_MISSING`) |
 | `GitHubCliError` | `GhdagError`, `RuntimeError` | `GITHUB_CLI_ERROR` | 1 | `ghdag.core.exceptions` | A `python -m ghdag.github_cli` command failed outside argument parsing (also wraps uncoded `ValueError` / `KeyError` / `RuntimeError`) |
 | `LLMParseError` | `GhdagError` | `LLM_OUTPUT_NOT_JSON` | 3 | `ghdag.core.exceptions` | Engine output does not match `output_format`; has `raw`, `reason` |
-| `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
-| `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
-| `TemplateVariableError` | `ConfigError`, `KeyError` | `TEMPLATE_UNDEFINED_VARIABLE` | 3 | `ghdag.pipeline.order` (also `ghdag.pipeline`) | A template variable is undefined |
-| `DependencyError` | `ConfigError` | `STEP_DEPENDENCY_INVALID` | 3 | `ghdag.pipeline.llm_pipeline` | Invalid step dependencies |
-| `ModelValidationError` | `GhdagError` | `STEP_MODEL_INVALID` | 3 | `ghdag.pipeline.config` | Invalid model configuration |
-| `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` | An append would duplicate an active task UUID or idempotency key |
-| `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (also `ghdag.llm`) | Unknown engine, or model not in the allow-list |
-| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID`, `LLM_MODELS_UNKNOWN_KEY` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
 | `AdapterNotFoundError` | `GhdagError`, `ValueError` | `ADAPTER_NOT_FOUND` | 3 | `ghdag.core.command` | No command adapter for an engine name |
-| `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` | Invalid reply block in an engine result |
-| `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
-| `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
-| `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation, duplicate name, a file that fails to import, or a missing or invalid module-level tool variable |
 | `PathTraversalError` | `GhdagError`, `ValueError` | `PATH_TRAVERSAL` | 3 | `ghdag.core.models.files` | A Markdown path escapes the repository root |
+| `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` (public: `ghdag.io`) | An append would duplicate an active task UUID or idempotency key |
+| `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML or invalid, or the `models` path in `.ghdag/config.yml` does not exist |
+| `QuotaProbeUnsupportedError` | `GhdagError` | `QUOTA_PROBE_UNSUPPORTED_ENGINE` | 2 | `ghdag.llm.quota_probe` | A quota probe is requested for an engine that has none |
+| `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
 | `AppendRecoverError` | `GhdagError`, `ValueError` | `APPEND_RECOVER_FAILED` | 1 | `ghdag.files.append` | `md_append` cannot recover a partial append |
-| `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
-| `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
-| `ConflictError` | `GhdagError`, `RuntimeError` | `VCS_CONFLICT` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
-| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (also `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, or a leftover rebase state has unmerged paths |
-
-The public API also raises standard exceptions: `ValueError` (unknown permission preset, invalid container settings, invalid push policy).
+| `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation, duplicate name, a file that fails to import, or a missing or invalid module-level tool variable |
+| `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
+| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, or a leftover rebase state has unmerged paths |
+| `ConflictError` | `GhdagError`, `RuntimeError` | `VCS_CONFLICT` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
 
 ### CLI exit codes
 
 | Exit code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Operational failure (for example `RecoverError`, a trigger that dispatched nothing, a burst found by `audit-query --burst-detect`) |
-| 2 | CLI usage (`CliUsageError`, argparse errors, a command group such as `dag`, `tools`, `quota`, `node` or `schema` called without a subcommand) |
-| 3 | Configuration or input validation (`ConfigError` and its subclasses such as `NodeInputError`, `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`) |
-| 4 | GitHub API errors (`GitHubApiError` and its subclasses) |
+| 1 | Operational failure: `GhdagError` and subclasses without another exit code (for example `RecoverError`, `RunnerLockedError`, `EnginePausedError`), a trigger that dispatched nothing, a burst found by `audit-query --burst-detect` |
+| 2 | CLI usage: `CliUsageError`, `QuotaProbeUnsupportedError`, argparse errors, a command group such as `dag`, `tools`, `quota`, `node` or `schema` called without a subcommand |
+| 3 | Configuration or input validation: `ConfigError` and its subclasses, plus `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`, `LLMParseError` and the other `GhdagError` subclasses that set exit code 3 in the table above |
+| 4 | GitHub API errors: `GitHubApiError` and its subclasses |
 
-`ghdag llm` is the exception: it exits with the engine's own exit code, `124` on timeout (partial output is printed), `127` when the engine binary is missing and `126` when it is not executable.
+`ghdag llm` exits with the engine's own exit code: `124` on timeout (partial output is printed), `127` when the engine binary is missing, `126` when it is not executable.
 
-Some errors use a base exception type with a more specific `code`:
+### Error codes
 
-| Code | Exception | Exit | Raised when |
+Codes that a class does not carry as its default. The exception is the type raised, or a subclass of it.
+
+| Code(s) | Exception | Exit | Raised when |
 |---|---|---|---|
-| `FORGE_UNKNOWN` | `ConfigError` | 3 | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
-| `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository can be determined: no `repo` argument, `GITHUB_REPOSITORIES` or `repositories` in `.ghdag/config.yml` |
+| `FORGE_UNKNOWN` | `ConfigError` | 3 | The `forge` setting (`.ghdag/config.yml` or its environment variable) is neither `github` nor `local` |
+| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `forge_root` (or its environment variable) |
+| `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository: no `repo` argument, no `repositories` in `.ghdag/config.yml` and no repositories environment variable |
+| `FORGE_REPO_INVALID`, `FORGE_CLOSE_REASON_INVALID`, `LOCAL_FORGE_NUMBER_INVALID` | `ConfigError` | 3 | A repository is not `owner/repo`; an Issue close reason is not allowed; a `LocalForge` number is below 1 |
+| `GITHUB_NODE_ID_MISSING` | `GitHubGraphQLError` | 4 | `GitHubClient.pr_ready` found a PR without `node_id` |
+| `GITHUB_CLI_JQ_MISSING`, `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli` got a `--jq` query the built-in evaluator cannot run and no `jq` binary exists; `github_cli api` path is not a typed route and the forge has no `api_request` |
+| `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` got 404; other lookup failures carry the code of the underlying `GitHubApiError` |
+| `WORKFLOW_FILE_MISPLACED`, `WORKFLOW_YAML_PARSE`, `WORKFLOW_UNKNOWN_KEY`, `WORKFLOW_NAME_DUPLICATE`, `TRIGGER_HANDLER_UNDEFINED` | `ValidationError` | 3 | A workflow YAML file sits directly in the workflows directory; a file is not valid YAML or UTF-8; a key is not allowed (the message lists the path); two files define one workflow name; a trigger names an undefined handler |
+| `STEP_ENGINE_UNKNOWN`, `STEP_MODEL_REQUIRED`, `STEP_TEMPLATE_REQUIRED`, `STEP_ROUTE_INVALID`, `STEP_RESULT_CONTENT_SAME_HANDLER` | `ValidationError` | 3 | A step's `engine` is unknown; `model` is missing on a non-`shell` step; `template` is missing; `route` is malformed or combined with `engine` / `model` / `render: live`; a template reads the result content of a prior step of the same handler |
+| `STEP_PERMISSION_UNKNOWN` | `ValidationError`, `ConfigError` | 3 | `permission` is not a preset name |
+| `STEP_DEPENDENCY_UNKNOWN`, `STEP_DEPENDENCY_CYCLE` | `DependencyError`, `ConfigError` | 3 | `depends` names an unknown step, or has a cycle |
+| `STEP_RESUME_FROM_INVALID`, `STEP_REDO_INVALID` | `ValidationError`, `DependencyError` | 3 | `resume_from` is unknown or uses a different engine; `redo` is malformed or its `from` is not an ancestor step |
 | `STEP_CWD_INVALID` | `ConfigError` | 3 | A step `cwd` is relative, or `queue_dir` is relative while a step sets `cwd` |
-| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `GHDAG_FORGE_ROOT` or `forge_root` in `.ghdag/config.yml` |
+| `WORKFLOW_TEMPLATE_DIR_MISSING`, `ORDER_BUILDER_MISSING`, `TEMPLATE_SYNTAX_INVALID` | `ConfigError` | 3 | A workflow has no `template_dir` (load it with `load_workflows`); no order builder is configured; a template cannot be rendered |
 | `WORKFLOW_TRANSITIONS_MISSING` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` with a workflow that has no `transitions` |
 | `TRANSITION_REFUSED` | `GhdagError` | 1 | `python -m ghdag.workflow.state_machine` when the transition is refused or the label is not applied |
-| `RENDER_TEMPLATE_NOT_FOUND` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a template file that does not exist |
-| `RENDER_TEMPLATE_UNDEFINED_VARIABLE` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a template variable that is not passed as `key=value` |
+| `RENDER_TEMPLATE_NOT_FOUND`, `RENDER_TEMPLATE_UNDEFINED_VARIABLE` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a missing template file, or a variable not passed as `key=value` |
+| `WORKFLOWS_DIR_NOT_FOUND`, `WORKFLOWS_DIR_NOT_A_DIRECTORY` | `CliUsageError` | 2 | `ghdag validate`, `watch` or `trigger` when the workflows directory does not exist; `validate` when the path is not a directory |
+| `WORKFLOW_NONE_FOUND` | `ConfigError` | 3 | `ghdag trigger` when the workflows directory has no workflow YAML files |
+| `WORKFLOW_NOT_FOUND`, `WORKFLOW_AMBIGUOUS`, `HANDLER_NOT_FOUND` | `CliUsageError` | 2 | `ghdag trigger` names a workflow or handler that is not defined, or more than one workflow matches and `--workflow` was omitted |
+| `STATUS_TARGET_REQUIRED`, `STATUS_HANDLER_WORKFLOW_REQUIRED` | `CliUsageError` | 2 | `ghdag status` without `--issue` or `--running`; `--issue` without both `--handler` and `--workflow` |
+| `STATUS_INPUT_INVALID` | `ConfigError` | 3 | `issue_status()` without both `handler` and `workflow` |
 | `SCHEMA_UNKNOWN` | `ConfigError` | 3 | `ghdag schema show` with an unknown name |
 | `MCP_ARGUMENT_INVALID` | `ConfigError` | 3 | An MCP `tools/call` with unknown keys, invalid types or conflicting shapes; a `ghdag_read` path that `--read-path` does not allow |
-| `UI_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag ui --repo-root` names a path that is not an existing directory |
-| `UI_BIND_FAILED` | `GhdagError` | 1 | `ghdag ui` cannot bind `--host` / `--port` (for example the port is already in use) |
-| `WORKFLOWS_DIR_NOT_FOUND` | `CliUsageError` | 2 | `ghdag validate`, `ghdag watch` or `ghdag trigger` when the workflows directory does not exist |
-| `WORKFLOWS_DIR_NOT_A_DIRECTORY` | `CliUsageError` | 2 | `ghdag validate` when the workflows path exists but is not a directory (for example a workflow file) |
-| `WORKFLOW_NONE_FOUND` | `ConfigError` | 3 | `ghdag trigger` when the workflows directory has no workflow YAML files |
-| `WORKFLOW_NOT_FOUND` | `CliUsageError` | 2 | `ghdag trigger --workflow` names a workflow that is not present |
-| `WORKFLOW_AMBIGUOUS` | `CliUsageError` | 2 | `ghdag trigger` when more than one workflow matches and `--workflow` was omitted |
-| `HANDLER_NOT_FOUND` | `CliUsageError` | 2 | `ghdag trigger --handler` names a handler that the workflow does not define |
-| `STATUS_TARGET_REQUIRED` | `CliUsageError` | 2 | `ghdag status` without `--issue` or `--running` |
-| `STATUS_HANDLER_WORKFLOW_REQUIRED` | `CliUsageError` | 2 | `ghdag status --issue` without both `--handler` and `--workflow` |
-| `STATUS_INPUT_INVALID` | `ConfigError` | 3 | `issue_status()` without both `handler` and `workflow` |
-| `TASK_QUEUE_INPUT_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine` |
-| `TASK_OUTCOME_INVALID` | `ConfigError` | 3 | `TaskResult` built with an `outcome` that is not a `TaskOutcome` value |
+| `UI_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag ui --repo-root` is not an existing directory |
+| `UI_BIND_FAILED` | `GhdagError` | 1 | `ghdag ui` cannot bind `--host` / `--port` |
+| `TASK_QUEUE_INPUT_INVALID`, `TASK_OUTCOME_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine`; `TaskResult` built with an `outcome` that is not a `TaskOutcome` value |
 | `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
-| `ENGINE_INPUT_MODE_INVALID` | `ConfigError` | 3 | `render_exec_command` with an `EngineSpec` whose `input_mode` is unknown |
+| `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |
+| `ENGINE_UNKNOWN`, `MODEL_NOT_ALLOWED` | `ConfigError`, `EngineModelError` | 3 | An engine is not registered; a model is not in the allow-list or is empty |
+| `ENGINE_INPUT_MODE_INVALID`, `ENGINE_SPEC_INVALID` | `ConfigError` | 3 | An `EngineSpec` has an unknown `input_mode`, or an `output_adapter` / `permission_flag_builder` reference that is malformed, unimportable or not callable |
+| `ENGINE_NAME_INVALID`, `ENGINE_ALREADY_REGISTERED` | `ConfigError` | 3 | `register_engine` with a name outside `^[a-z][a-z0-9_-]*$`, or a name already registered |
+| `ENGINE_MODULE_IMPORT_FAILED`, `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported; a `call_observers` entry cannot be imported or is not callable |
+| `PERMISSION_INVALID` | `ConfigError` | 3 | Empty `container_image`, `NAME=value` in `container_env`, `sandbox="readonly"` combined with bypass permissions, or `sandbox="container"` on an engine without stdin input |
 | `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
-| `ENGINE_UNKNOWN` | `ConfigError` | 3 | `build_permission_flags` with an engine that is not registered |
-| `TASK_RESULT_TIMEOUT` | `TaskResultTimeoutError` | 1 | `wait_result` timed out before the task's done marker appeared |
 | `DAG_QUOTA_STATE_PATH_MISSING` | `ConfigError` | 3 | `DagConfig.quota_state_path` is not set when the DAG engine starts |
-| `FORGE_LOCK_TIMEOUT` | `ForgeLockTimeoutError` | 1 | A `LocalForge` counter or comment lock was not acquired in time |
-| `GITHUB_CLI_JQ_MISSING` | `GitHubCliError` | 1 | `github_cli` `--jq` query too complex for the built-in evaluator and no `jq` binary |
-| `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli api` path is not a typed route and the forge has no `api_request` |
-| `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` target repository lookup returned 404; other lookup failures are reported with the code of the underlying `GitHubApiError` |
-| `EXEC_JSONL_NOT_FOUND` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist |
-| `EXEC_JSONL_NOT_A_FILE` | `GhdagError` | 1 | `ghdag run` when the `exec.jsonl` path is a directory or another non-regular file |
-| `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` is a regular file that cannot be opened |
+| `QUOTA_INVALID_INPUT` | `GhdagError` (`ghdag quota *`), `ConfigError` (`QuotaGate`, quota report ops) | 1, 3 | A datetime, engine name or other argument is invalid |
+| `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
+| `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured; move it to `.ghdag/models.yml` |
+| `PROJECT_CONFIG_INVALID`, `PROJECT_CONFIG_TYPE`, `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` is not a valid mapping (or a `call_observers` entry is not `module:callable`); a value has the wrong type; a key is unknown |
+| `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
+| `ENV_MOVED` | `ConfigError` | 3 | A [moved environment variable](#moved-environment-variables) is set |
+| `VCS_CONFIG_INVALID`, `VCS_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | The VCS sink config cannot be read, is not a valid mapping, lacks `sinks.<name>`, lacks a required sink key or has a wrong-typed value (every sink is checked); a top-level or sink key is not allowed |
+| `LANGUAGE_PACK_INVALID`, `LANGUAGE_PACK_UNKNOWN_KEY`, `LANGUAGE_PACK_UNREADABLE` | `GhdagError` | 1 | The language pack has missing keys, empty values or a malformed `question_suffixes`; has only unknown keys (the hint lists the allowed ones); cannot be read or is not valid YAML |
+| `NODES_FILE_INVALID`, `NODES_FILE_UNKNOWN_KEY` | `GhdagError` | 1 | The nodes file cannot be read or is invalid; has a top-level or entry key that is not allowed |
+| `NODE_UNKNOWN` | `GhdagError` | 1 | `ghdag node drain` / `resume` names a node that the nodes file does not define |
+| `EXEC_JSONL_NOT_FOUND`, `EXEC_JSONL_NOT_A_FILE`, `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist, is not a regular file, or cannot be opened |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |
 | `TOOLS_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag tools list` when the `--path` directory does not exist |
-| `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when the `--path` exists but is not a directory |
-| `HOOKS_IMPORT_FAILED` | `GhdagError` | 1 | `ghdag run --hooks` when a hook module cannot be imported |
-| `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` when no suitable hook class is found in a module |
+| `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when `--path` exists but is not a directory |
+| `HOOKS_IMPORT_FAILED`, `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` cannot import the module, or finds no hook class in it |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
-| `LANGUAGE_PACK_INVALID` | `GhdagError` | 1 | Language pack top level is not a mapping, has missing keys, empty values or a malformed `question_suffixes` |
-| `LANGUAGE_PACK_UNKNOWN_KEY` | `GhdagError` | 1 | Language pack has only unknown-key problems; the hint lists the allowed keys |
-| `LANGUAGE_PACK_UNREADABLE` | `GhdagError` | 1 | Language pack file cannot be read or is not valid YAML |
-| `NODES_FILE_INVALID` | `GhdagError` | 1 | The nodes file cannot be read or is invalid |
-| `NODES_FILE_UNKNOWN_KEY` | `GhdagError` | 1 | The nodes file has a top-level or entry key that is not allowed; the hint lists the allowed keys |
-| `QUOTA_INVALID_INPUT` | `GhdagError` | 1 | `ghdag quota *` when a datetime or engine name argument is invalid |
-| `QUOTA_INVALID_INPUT` | `ConfigError` | 3 | `QuotaGate` methods and quota report ops given an invalid argument |
-| `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |
-| `AUDIT_QUERY_MODE_REQUIRED` | `CliUsageError` | 2 | `ghdag audit-query` without `--correlation-id` or `--burst-detect` |
-| `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` with both `--correlation-id` and `--burst-detect` |
-| `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` with an unparseable `--since` value |
-| `ENV_MOVED` | `ConfigError` | 3 | A [moved environment variable](#moved-environment-variables) is set |
-| `PROJECT_CONFIG_INVALID` | `ConfigError` | 3 | `.ghdag/config.yml` is not valid YAML, is not a mapping, or has a `call_observers` entry that is not `module:callable` |
-| `PROJECT_CONFIG_TYPE` | `ConfigError` | 3 | A `.ghdag/config.yml` value has the wrong type |
-| `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` has an unknown key |
-| `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured under `.ghdag/`; move it to `.ghdag/models.yml` |
-| `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
-| `VCS_CONFIG_INVALID` | `ConfigError` | 3 | The VCS sink config cannot be read, is not valid YAML, is not a mapping, has a `sinks` or `sinks.<name>` value that is not a mapping, lacks `sinks.<name>`, or a sink lacks a required key, or a sink value has the wrong type (checked for every sink, not only the requested one) |
-| `VCS_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | The VCS sink config has a top-level key other than `sinks` / `audit_path`, or a sink key not in the key table; the hint lists the allowed keys |
-| `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
-| `LLM_MODELS_CONFIG_INVALID` | `ConfigLoadError` | 3 | Models file missing (given path), unreadable, not valid YAML, or invalid structure, or the `models` path in `.ghdag/config.yml` does not exist |
-| `ENGINE_MODULE_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported |
-| `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A `call_observers` entry cannot be imported or is not callable |
-| `WORKFLOW_FILE_MISPLACED` | `ValidationError` | 3 | A workflow YAML file sits directly in the workflows directory instead of `<folder>/workflow.yml` |
-
-The `STEP_*` codes of workflow validation are listed under [Workflow YAML](#workflow-yaml).
-
-### Related types that are not exceptions
-
-| Type | Defined in | Meaning |
-|---|---|---|
-| `FailureClass` | `ghdag.core.models.metrics` (also `ghdag.metrics`) | Enum of task failure classes: `TIMEOUT`, `REJECTED`, `ENGINE_ERROR`, `QUOTA_EXHAUSTED`, `AUTH`, `ENGINE_ENVIRONMENT_ERROR`, `INTERACTIVE_PROMPT`, `PROCESS_ERROR`, `PIPELINE_FAILED`, `EMPTY_RESULT`, `FANOUT_CHILD_FAILED`, `FANOUT_PARSE_FAILED`, `DEP_FAILED`, `UNKNOWN_FAILURE` |
-| `EngineError` | `ghdag.core.ports.output` (also `ghdag.llm`) | Dataclass returned by `EngineOutputAdapter.extract_error` (`kind`, `message`, `retryable`, `resume_at`) |
-| `EngineErrorKind` | `ghdag.core.ports.output` | Enum: `CAPACITY`, `RATE_LIMIT`, `AUTH`, `QUOTA_EXHAUSTED`, `UNKNOWN` |
-| `QuotaWindow` | `ghdag.core.models.metrics` | One utilization window an engine reported (`window_minutes`, `used_percent`, `resets_at`) |
-| `TypeCheckError` | `ghdag.workflow.typecheck` | Dataclass describing a skill I/O mismatch between steps |
-| `WaitQuotaParseError` | `ghdag.dag._util` | Dataclass describing a `status: wait_quota` reply block that could not be parsed (or a missing one); the task is then treated as failed |
-| `CommitResult` | `ghdag.vcs.sink` (also `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`, `recovered_rebase`, `autostash_ref`) |
+| `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag.cli.commands.metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
+| `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag.cli.commands.metrics` when `metrics.jsonl` is not under the state directory |
+| `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without, or with both of, `--correlation-id` and `--burst-detect` |
+| `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` with an unparseable `--since` |
 
 ### Done markers
 
@@ -793,28 +722,39 @@ The `STEP_*` codes of workflow validation are listed under [Workflow YAML](#work
 | Value | Meaning | `FailureClass` |
 |---|---|---|
 | `0` | Success | none |
-| `REJECTED_FINAL` | The task was rejected: its reply block says `status: rejected`. The result file is kept and the runner does not retry the task | `REJECTED` |
-| `REJECTED` | Read as a rejection | `REJECTED` |
+| `REJECTED_FINAL` | The reply block says `status: rejected`; the result file is kept and the runner does not retry | `REJECTED` |
+| `REJECTED` | Read as a rejection; never written | `REJECTED` |
 | `ENGINE_ERROR` / `ENGINE_ERROR_FINAL` | Retryable engine error (retries remain / exhausted) | `ENGINE_ERROR` |
 | `ENGINE_ENVIRONMENT_ERROR` | Engine environment problem, such as a missing binary | same name |
 | `INTERACTIVE_PROMPT` | The engine stopped to ask a question | same name |
 | `TIMEOUT` | Task timeout | same name |
-| `EMPTY_RESULT` | An LLM task exited `0` but its result is empty or only whitespace. A task that runs no LLM engine (for example `shell`) succeeds with an empty result | same name |
+| `EMPTY_RESULT` | An LLM task exited `0` with an empty or whitespace-only result (a `shell` task succeeds with an empty result) | same name |
 | `DEP_FAILED` | An upstream task failed | same name |
 | `PIPELINE_FAILED:<reason>` | The task reported a failure status | `PIPELINE_FAILED` |
 | `FANOUT_CHILD_FAILED` / `FANOUT_PARSE_FAILED` | Fan-out failures | same name |
+| `RESUME_FAILED` | Resuming the engine session failed | `UNKNOWN_FAILURE` |
+| `RESUME_UNAVAILABLE:<reason>` | A required resume could not be resolved (`resume_required: true`) | `UNKNOWN_FAILURE` |
 | `UNKNOWN_FAILURE` | Unclassified failure | same name |
 | non-zero integer | Process exit code | `PROCESS_ERROR` |
-| `CANCELLED` | Cancelled through `cancel/<uuid>` | none (terminal, not a failure class) |
+| `CANCELLED` | Cancelled through `cancel/<uuid>` | none |
 | `SKIPPED_MISSING_INPUT` | A required input is missing | none |
-| `SKIPPED_BY_UPSTREAM` | An upstream task finished with `status: ok` and `skip_downstream: true`; the task was not launched | none |
+| `SKIPPED_BY_UPSTREAM` | An upstream task finished with `status: ok` and `skip_downstream: true`; not launched | none |
 | `ORPHAN_ARCHIVED` | Archived by `ghdag cleanup` as an orphan | none |
 | `ORPHANED_ON_RESTART` | Lost across a runner restart; recover with `ghdag dag recover` | none |
 | anything else | | `UNKNOWN_FAILURE` |
 
-`ghdag.io.done.done_failure_class(raw)` implements the third column. `issue_status` exposes it as `StepStatus.failure_class`, together with the `cause` and `retry_policy` of that class.
+`issue_status` exposes the third column as `StepStatus.failure_class`, together with the `cause` and `retry_policy` of that class. A non-zero `shell` task writes its stdout (stderr merged) plus a final `EXIT_CODE: <n>` line to its result file; the done marker keeps the exit code.
 
-A non-zero `shell` task writes its stdout (stderr merged) plus a final `EXIT_CODE: <n>` line to its result file; the done marker keeps the exit code.
+### Related types that are not exceptions
+
+| Type | Defined in | Meaning |
+|---|---|---|
+| `FailureClass` | `ghdag.core.models.metrics` (public: `ghdag.metrics`) | Enum of task failure classes: `TIMEOUT`, `REJECTED`, `ENGINE_ERROR`, `QUOTA_EXHAUSTED`, `AUTH`, `ENGINE_ENVIRONMENT_ERROR`, `INTERACTIVE_PROMPT`, `PROCESS_ERROR`, `PIPELINE_FAILED`, `EMPTY_RESULT`, `FANOUT_CHILD_FAILED`, `FANOUT_PARSE_FAILED`, `DEP_FAILED`, `UNKNOWN_FAILURE` |
+| `EngineError` | `ghdag.core.ports.output` (public: `ghdag.llm`) | Dataclass returned by `EngineOutputAdapter.extract_error` (`kind`, `message`, `retryable`, `resume_at`) |
+| `EngineErrorKind` | `ghdag.core.ports.output` (public: `ghdag.llm`) | Enum: `CAPACITY`, `RATE_LIMIT`, `AUTH`, `QUOTA_EXHAUSTED`, `UNKNOWN` |
+| `QuotaWindow` | `ghdag.core.models.metrics` (public: `ghdag.metrics`) | One utilization window an engine reported (`window_minutes`, `used_percent`, `resets_at`) |
+| `WaitQuotaParseError` | `ghdag.dag._util` | Dataclass describing a `status: wait_quota` reply block that could not be parsed (or a missing one); the task is then treated as failed |
+| `CommitResult` | `ghdag.vcs.sink` (public: `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`, `recovered_rebase`, `autostash_ref`) |
 
 ## Optional components
 
@@ -979,55 +919,57 @@ The two `POST` endpoints require `Content-Type: application/json` and reject cro
 
 Written by `QuotaGate` and `ghdag quota`; it decides whether an engine may launch (pause sources, drain, usage windows). `ghdag quota status` prints it with per-engine `queued` / `running` / `idle` counts. The bundled schema `quota-gate` describes the document.
 
-## Extending
-
-### Protocols
-
-These are the extension points. All are `typing.Protocol` classes.
-
-| Protocol | Defined in | Implement to |
-|---|---|---|
-| `DagHooks` | `ghdag.dag` | React to task lifecycle events: `on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, and name a file to promote a result to with `check_promote_target`. Write a class with these methods and load its module with `ghdag run --hooks` |
-| `ForgePort` | `ghdag.forge` | Provide an Issue / PR backend (`GitHubClient` and `LocalForge` implement it) |
-| `GitHubIssuePort` | not exported | The smaller Issue client that `WorkflowDispatcher` needs (`get_issue`, `list_issues`, `update_label`, `add_comment`, ...) |
-| `OrderBuilder` | `ghdag.pipeline` | Build order text: `build_order(step_id, context) -> str` |
-| `EngineOutputAdapter` | `ghdag.llm` | Parse engine output: `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error`, `classify_failure` |
-| `EngineAdapter` | not exported | Build the command line of a built-in or registered engine; use `register_engine` with an `EngineSpec` that points at the adapter |
-
-### Design and extension points
+<a id="extending"></a>
+## Design and extension points
 
 | Extension | Entry point | What you plug in |
 |---|---|---|
-| Task lifecycle | `ghdag run --hooks MODULE` and `DagHooks` | Subclass `DefaultHooks`; the module must expose `HOOKS_CLASS` or a public hook class |
-| Handler context | workflow `context_hook` | Shell that prints JSON (schema `context-hook-output`) merged into template variables before enqueue |
-| Order text | `OrderBuilder` on `TaskQueue` | Replace or augment how step templates become order files |
-| Engines | `register_engine` and `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from an importable module listed in the project settings |
-| Issue backend | `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` | `github` (default) or `local` with `GHDAG_FORGE_ROOT` or `forge_root` |
+| Task lifecycle | `DagHooks` (`ghdag.dag`); `ghdag run --hooks MODULE` | Implement its 11 methods (`on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, `check_promote_target`) or subclass `AuditHooks`, which also writes `audit.jsonl`. The module exposes `HOOKS_CLASS`, or its first public class with `on_task_success` is used |
+| Handler context | workflow `context_hook` | Shell command that prints a JSON object (schema `context-hook-output`) merged into template variables before enqueue |
+| Order text | `OrderBuilder` (`ghdag.pipeline`) on `TaskQueue` | `build_order(step_id, context) -> str`; swaps or extends how step templates become order files |
+| Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter implements `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error` and `classify_failure` |
+| Issue backend | `ForgePort` (`ghdag.forge`); `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` | `GitHubClient` (`github`, default) and `LocalForge` (`local`, with `GHDAG_FORGE_ROOT` or `forge_root`) implement it |
 | UI strings and state labels | `.ghdag/language.yml` | YAML language pack loaded at process start |
 | Capacity / pause | `ghdag quota drain` / `ghdag quota resume` | Stop or allow new launches per engine without stopping the runner |
 
+In a workflow template, `${workflow_dir}` is the absolute `template_dir` of the workflow.
+
 ## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `error[ENV_MOVED]` on every command | Unset the variable named in the message and write the setting as shown in [Moved environment variables](#moved-environment-variables) |
+| `error[RUNNER_LOCKED]` from `ghdag run` | Another runner holds `<queue dir>/.ghdag.lock`; stop it, or point this runner at its own queue directory |
+| `error[FORGE_REPO_MISSING]` | Set `repositories` in `.ghdag/config.yml`, the `GITHUB_REPOSITORIES` variable (`owner/repo`, comma-separated), or pass `repo` |
+| `error[GITHUB_AUTH]`, `error[GITHUB_RATE_LIMIT]` | Export `GITHUB_TOKEN` (or `GH_TOKEN`) with access to the repository; for a rate limit, wait until `reset_at` or use another token |
+| `error[ENGINE_MODEL_INVALID]` or `error[MODEL_NOT_ALLOWED]` | Run `ghdag llm --list-models`; use a listed model, or edit `.ghdag/models.yml` |
+| `error[WORKFLOW_FILE_MISPLACED]` | Move `<dir>/<name>.yml` to `<dir>/<name>/workflow.yml`, then run `ghdag validate <dir>` |
+| A task stays pending after `wait_quota`, or an engine is drained | `ghdag quota status` shows the pause; `ghdag quota resume <engine>` lifts a drain; a pause ends at its reported reset time |
+| Done marker `ORPHANED_ON_RESTART` | The runner restarted while the task ran; `ghdag dag recover --issue <n> --handler <name>` (add `--dry-run` to preview) |
+| Done marker `ENGINE_ENVIRONMENT_ERROR` | The engine CLI is not on the runner's `PATH`, or is not executable; install it or fix `PATH`, then recover the step |
+| Done marker `DEP_FAILED` | An upstream step failed; find it with `ghdag status --issue <n> --handler <name> --workflow <name>` and fix or recover that step |
+| Done marker `RESUME_FAILED` or `RESUME_UNAVAILABLE:<reason>` | The session to resume is gone or belongs to another engine; remove `resume_from` / `resume_required`, or fix the reference |
+
+Other markers and codes are in the [Error Reference](#error-reference).
 
 ### Moved environment variables
 
-These variables are not read. If any is set, even to an empty string, every `ghdag` command stops with `ConfigError` code `ENV_MOVED` (exit code 3).
+If any variable below is set, even to an empty string, every `ghdag` command stops with `ENV_MOVED` (exit code 3). Unset it where it is set (shell profile, `.env` file, process manager) and use the setting in the second column.
 
-| Variable | Use instead |
+| Variable | Where the setting lives now |
 |---|---|
 | `GHDAG_LLM_MODELS` | `.ghdag/models.yml` (or `models` in `.ghdag/config.yml`) |
 | `GHDAG_LANGUAGE_PACK` | `.ghdag/language.yml` (or `language` in `.ghdag/config.yml`) |
 | `GHDAG_REDACT_PATTERNS` | `.ghdag/redact.txt` (or `redact` in `.ghdag/config.yml`) |
-| `GHDAG_VCS_CONFIG` | `.ghdag/vcs.yml` (or `vcs` in `.ghdag/config.yml`); the git sink is on when it exists |
+| `GHDAG_VCS_CONFIG` | `.ghdag/vcs.yml` (or `vcs` in `.ghdag/config.yml`); the git sink is on when the file exists |
 | `GHDAG_ENGINE_MODULES` | `engine_modules` in `.ghdag/config.yml` |
 | `GHDAG_TASK_ENV_DENY` | `task_env_deny` in `.ghdag/config.yml` |
 | `GHDAG_ETAG_CACHE` | `etag_cache` in `.ghdag/config.yml` |
 | `GHDAG_AUDIT_PATH` | `audit_path` in `.ghdag/config.yml` |
-| `GHDAG_STATE_DIR` | No `.ghdag/` setting. State lives next to `exec.jsonl`; pass `--pipeline-state-dir` to move the pipeline state of `watch`, `trigger`, `status`, `mcp` and `dag recover`, or `--state-dir` to move the queue directory of `dag cancel`, `quota` and `node` |
+| `GHDAG_STATE_DIR` | No `.ghdag/` setting; state lives next to `exec.jsonl`. Pass `--pipeline-state-dir` (`watch`, `trigger`, `status`, `mcp`, `dag recover`) or `--state-dir` (`dag cancel`, `quota`, `node`) |
 | `GHDAG_EXEC_JSONL` | `ghdag status --exec-jsonl` (default `jobs/exec.jsonl`) |
-| `GHDAG_RUN_RECORDER` | `ghdag run --no-recorder` (replaces `GHDAG_RUN_RECORDER=0`) |
+| `GHDAG_RUN_RECORDER` | `ghdag run --no-recorder` |
 | `GHDAG_ENGINE_ISOLATION` | Pass `isolation=True` to the engine call |
-
-To fix it, unset the variable where it is set (shell profile, `.env` file, process manager), write the setting under `.ghdag/` and restart the process.
 
 ## Guarantees and limits
 
@@ -1146,7 +1088,7 @@ Every Python module under `src/ghdag/`.
 | `dag/_nodes.py` | `NodeSpec`, `NODES_FILE_KEYS`, `NODE_KEYS`, `load_nodes`, `pick_node`, `NodesFile` (reload on change): execution node definitions from YAML |
 | `dag/_process_host.py` | `LocalProcessHost` and `SshProcessHost`: local and SSH subprocess launch, process-group control, and pushing task inputs to a node |
 | `dag/_util.py` | Internal runner helpers |
-| `dag/audit_hooks.py` | `AuditHooks`: `DefaultHooks` plus `audit.jsonl` writes |
+| `dag/audit_hooks.py` | `AuditHooks`: the default hooks plus `audit.jsonl` writes |
 | `dag/cancel.py` | `request_cancel`: writes the `cancel/<uuid>` marker |
 | `dag/circuit_breaker.py` | `CircuitBreakerPolicy`: consecutive-failure breaker |
 | `dag/completion.py` | `decide_completion`: the pure decision of how a finished task is closed |
@@ -1156,7 +1098,7 @@ Every Python module under `src/ghdag/`.
 | `dag/engine_quarantine.py` | `EngineQuarantine`: temporary launch block for broken engines |
 | `dag/fanout.py` | Fan-out spec parsing and child record building (`FanoutError`) |
 | `dag/fanout_manager.py` | `FanOutManager`: child generation and join |
-| `dag/hooks.py` | `DefaultHooks` and the `DagHooks` re-export |
+| `dag/hooks.py` | The default hook implementation and the `DagHooks` re-export |
 | `dag/launch_gates.py` | Pre-launch gate chain (`run_gates`): engine quarantine, quota waits, node picking (`NodeGate`), route admission |
 | `dag/models.py` | `Task` / `DagConfig` re-export and the internal process record |
 | `dag/orphans.py` | `OrphanAdopter`: adopts or closes tasks left in `running/` after a runner restart |
