@@ -6,7 +6,6 @@ import http.client
 import io
 import json
 import threading
-import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -122,7 +121,7 @@ def make_client(fake: Fake, tmp_path: Path, waits: list[float], **kw: Any) -> Gi
     )
 
 
-def test_defaults_target_github_and_use_time_sleep(
+def test_defaults_target_github_and_retry_waits_through_injected_sleep(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     urls: list[str] = []
@@ -156,8 +155,12 @@ def test_defaults_target_github_and_use_time_sleep(
         return reply
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    monkeypatch.setattr(time, "sleep", slept.append)
-    client = GitHubClient(token="tok-abcdefgh", repo="o/r", etag_cache_path=tmp_path / "e")
+    client = GitHubClient(
+        token="tok-abcdefgh",
+        repo="o/r",
+        etag_cache_path=tmp_path / "e",
+        sleep=slept.append,
+    )
     assert client._request("GET", "/thing") == {"a": 1}
     assert client.graphql("query { x }") == {"k": 2}
     assert urls == [

@@ -1,0 +1,11 @@
+# Test files that still wait on real time.
+# One file per line: `path  # reason`. This list must not grow.
+# Remove a line when its file is fixed.
+tests/test_dag_engine_run_loop.py  # wait_for() and the state sampler poll with time.sleep
+tests/test_dag_request_cancel.py  # polls running/ and done/ markers with time.sleep
+tests/test_dag_skip_by_upstream.py  # polls done markers with time.sleep until a deadline
+tests/test_lock_callers.py  # polls that the blocked operation thread is still alive
+tests/test_orphan_adopter.py  # wait_gone() polls the process group with time.sleep
+tests/test_task_launcher_exit_repair.py  # _drain() polls check_completions with time.sleep
+tests/test_task_launcher_launch_exit.py  # _drain() and pid-file polling use time.sleep
+tests/test_workflow_dispatcher_poll_paths.py  # patches shared time.sleep via the dispatcher module; dispatcher has no sleep injection point
