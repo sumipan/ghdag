@@ -7,7 +7,7 @@ import shlex
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec
 from ghdag.core.parsers import parse_token_usage_json
 
-__all__ = ["parse_engine_model", "parse_token_usage_json"]
+__all__ = ["numeric_or_zero", "parse_engine_model", "parse_token_usage_json"]
 
 
 def parse_engine_model(command: str) -> tuple[str | None, str | None]:
@@ -43,3 +43,12 @@ def parse_engine_model(command: str) -> tuple[str | None, str | None]:
                 model = tokens[i + 1]
                 break
     return spec.name, model
+
+
+def numeric_or_zero(value: object) -> float:
+    """Return ``value`` as a float when numeric, otherwise ``0.0``."""
+    if value is None:
+        return 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    return 0.0

@@ -15,6 +15,7 @@ from ghdag.core.exceptions import (
     ConfigError,
     GhdagError,
     InputFileNotFoundError,
+    print_cli_error,
 )
 from ghdag.core.ports.forge import ForgePort
 from ghdag.forge import get_forge
@@ -126,12 +127,6 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _print_error(exc: GhdagError) -> None:
-    print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
-    if exc.hint:
-        print(f"  hint: {exc.hint}", file=sys.stderr)
-
-
 def _run(argv: list[str]) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -180,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(list(effective))
     except GhdagError as exc:
-        _print_error(exc)
+        print_cli_error(exc)
         return type(exc).exit_code
 
 

@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from typing import Any, NoReturn
 
-from ghdag.core.exceptions import CliUsageError, GhdagError, GitHubCliError
+from ghdag.core.exceptions import CliUsageError, GhdagError, GitHubCliError, print_cli_error
 from ghdag.core.ports.forge import ForgePort
 from ghdag.forge import get_forge
 
@@ -198,12 +198,6 @@ class _StrictParser(argparse.ArgumentParser):
                 if action.dest not in parts:
                     parts.append(action.dest)
         return "accepted arguments: " + " ".join(parts)
-
-
-def _print_cli_error(exc: GhdagError) -> None:
-    print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
-    if exc.hint:
-        print(f"  hint: {exc.hint}", file=sys.stderr)
 
 
 def _emit_json(data: Any, jq_query: str | None = None) -> None:
@@ -744,7 +738,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     if not argv:
         exc = CliUsageError("missing command", hint=_CLI_COMMANDS_HINT)
-        _print_cli_error(exc)
+        print_cli_error(exc)
         return exc.exit_code
 
     try:
@@ -752,13 +746,13 @@ def cli_main(argv: list[str] | None = None) -> int:
         client = get_forge()
         return int(handler(client, args))
     except CliUsageError as exc:
-        _print_cli_error(exc)
+        print_cli_error(exc)
         return exc.exit_code
     except GhdagError as exc:
-        _print_cli_error(exc)
+        print_cli_error(exc)
         return 1
     except (RuntimeError, ValueError, KeyError) as exc:
-        _print_cli_error(GitHubCliError(str(exc)))
+        print_cli_error(GitHubCliError(str(exc)))
         return 1
 
 

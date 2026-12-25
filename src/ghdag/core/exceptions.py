@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime
 
 
@@ -195,3 +196,10 @@ class LLMParseError(GhdagError):
             f"LLM output parse failed: {reason}",
             hint="Return exactly one JSON object; surrounding prose and a code fence are allowed",
         )
+
+
+def print_cli_error(exc: GhdagError) -> None:
+    """Print ``exc`` to stderr in the coded ``error[<code>]: <message>`` form."""
+    print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
+    if exc.hint:
+        print(f"  hint: {exc.hint}", file=sys.stderr)

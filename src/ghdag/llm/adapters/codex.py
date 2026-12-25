@@ -13,6 +13,7 @@ from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineErrorKind
 from ghdag.llm.adapters.failure_classification import (
     QUOTA_DEFAULT_PAUSE_SECONDS,
+    _decode_streams,
     classify_common_failure,
     looks_like_question,
 )
@@ -270,14 +271,6 @@ def _classify_error(message: str, observed_at: datetime) -> tuple[EngineErrorKin
     if any(token in lower for token in ("auth", "unauthorized", "forbidden")):
         return EngineErrorKind.AUTH, False, None
     return EngineErrorKind.UNKNOWN, False, None
-
-
-def _decode_streams(stdout: bytes, stderr: bytes) -> str:
-    stdout_text = stdout.decode("utf-8", errors="replace")
-    stderr_text = stderr.decode("utf-8", errors="replace")
-    if stdout_text and stderr_text:
-        return f"{stdout_text}\n{stderr_text}"
-    return stdout_text or stderr_text
 
 
 def _codex_quota_homes() -> list[Path]:

@@ -11,6 +11,7 @@ from typing import Any
 
 from ghdag.cli.main import _GhdagArgumentParser, _print_error
 from ghdag.core.exceptions import CliUsageError, GhdagError
+from ghdag.metrics.parsers import numeric_or_zero
 
 _NUMERIC_FIELDS = (
     "cost_usd",
@@ -38,14 +39,6 @@ def _parse_optional_date(value: str | None, flag: str) -> date | None:
             f"invalid {flag} date: {value!r} (expected YYYY-MM-DD)",
             code="METRICS_INVALID_DATE",
         ) from exc
-
-
-def _numeric(value: object) -> float:
-    if value is None:
-        return 0.0
-    if isinstance(value, (int, float)):
-        return float(value)
-    return 0.0
 
 
 def _is_task_row(row: object) -> bool:
@@ -105,7 +98,7 @@ def summarize(
             bucket["count"] += 1
             totals["count"] += 1
             for field in _NUMERIC_FIELDS:
-                amount = _numeric(parsed.get(field))
+                amount = numeric_or_zero(parsed.get(field))
                 bucket[field] += amount
                 totals[field] += amount
 

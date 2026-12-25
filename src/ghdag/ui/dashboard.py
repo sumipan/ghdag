@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ghdag.config.project import resolve_settings
 from ghdag.io.audit_query import read_task_exit_events
+from ghdag.metrics.parsers import numeric_or_zero
 
 __all__ = [
     "aggregate_task_status",
@@ -95,14 +96,6 @@ def aggregate_task_status(
     }
 
 
-def _numeric_sum(value: object) -> float:
-    if value is None:
-        return 0.0
-    if isinstance(value, (int, float)):
-        return float(value)
-    return 0.0
-
-
 def _metrics_row_in_period(row: object, since_epoch: float) -> bool:
     if not isinstance(row, dict):
         return False
@@ -148,7 +141,7 @@ def aggregate_token_usage(
             cid = str(row["correlation_id"])
             bucket = sums[cid]
             for field in _TOKEN_COST_FIELDS:
-                bucket[field] += _numeric_sum(row.get(field))
+                bucket[field] += numeric_or_zero(row.get(field))
             task_counts[cid] += 1
 
     sorted_items = sorted(
