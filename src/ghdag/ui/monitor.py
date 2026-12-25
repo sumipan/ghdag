@@ -13,7 +13,7 @@ from typing import Iterable, Optional, cast
 
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
-from ghdag.io.done import dep_succeeded, read_done_content
+from ghdag.io.done import dep_succeeded, interpret_done, read_done_content
 from ghdag.metrics.parsers import parse_engine_model
 from ghdag.pipeline.status import (
     STATE_DEFERRED,
@@ -26,8 +26,6 @@ from ghdag.pipeline.status import (
     STATE_REJECTED,
     STATE_RUNNING,
     STATE_UNKNOWN_DONE,
-    interpret_done,
-    label_for_done,
     state_label,
     task_status,
 )
@@ -38,7 +36,7 @@ __all__ = [
     "STATE_PENDING_DEPS", "STATE_PENDING_RUN", "STATE_RUNNING",
     "STATE_DEFERRED",
     "STATE_OK", "STATE_FAIL", "STATE_REJECTED", "STATE_EMPTY", "STATE_ENGINE_ERROR", "STATE_UNKNOWN_DONE",
-    "read_done_content", "interpret_done", "dep_succeeded", "label_for_done",
+    "read_done_content", "interpret_done", "dep_succeeded",
     "task_status", "task_state",
     "Row", "MonitorTask", "build_rows", "filter_rows",
     "relayout_tree_for_visible_rows", "apply_default_monitor_filters",

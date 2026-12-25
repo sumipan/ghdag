@@ -13,31 +13,22 @@ import ghdag.pipeline
 from ghdag.core import vocabulary as v
 from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.io.done import TaskOutcome, interpret_done
-from ghdag.pipeline.status import (
-    STATE_EMPTY,
-    STATE_ENGINE_ERROR,
-    STATE_FAIL,
-    STATE_OK,
-    STATE_REJECTED,
-    STATE_UNKNOWN_DONE,
-    label_for_done,
-)
 from ghdag.pipeline.task_result import TaskResult, read_result
 from ghdag.status import _done_kind
 
 CASES = [
-    ("0", TaskOutcome.SUCCESS, STATE_OK),
-    ('{"status": "ok", "exit_code": 0}', TaskOutcome.SUCCESS, STATE_OK),
-    ("3", TaskOutcome.FAILED_EXIT, STATE_FAIL),
-    (v.DONE_REJECTED, TaskOutcome.REJECTED, STATE_REJECTED),
-    (v.DONE_REJECTED_FINAL, TaskOutcome.REJECTED, STATE_REJECTED),
-    (v.DONE_EMPTY_RESULT, TaskOutcome.EMPTY_RESULT, STATE_EMPTY),
-    (v.DONE_ENGINE_ERROR, TaskOutcome.ENGINE_ERROR, STATE_ENGINE_ERROR),
-    (v.DONE_ENGINE_ERROR_FINAL, TaskOutcome.ENGINE_ERROR, STATE_ENGINE_ERROR),
-    (v.DONE_ENGINE_ENV_ERROR, TaskOutcome.ENGINE_ERROR, STATE_ENGINE_ERROR),
-    ("", TaskOutcome.OTHER, STATE_UNKNOWN_DONE),
-    (v.DONE_TIMEOUT, TaskOutcome.OTHER, STATE_UNKNOWN_DONE),
-    ("whatever", TaskOutcome.OTHER, STATE_UNKNOWN_DONE),
+    ("0", TaskOutcome.SUCCESS),
+    ('{"status": "ok", "exit_code": 0}', TaskOutcome.SUCCESS),
+    ("3", TaskOutcome.FAILED_EXIT),
+    (v.DONE_REJECTED, TaskOutcome.REJECTED),
+    (v.DONE_REJECTED_FINAL, TaskOutcome.REJECTED),
+    (v.DONE_EMPTY_RESULT, TaskOutcome.EMPTY_RESULT),
+    (v.DONE_ENGINE_ERROR, TaskOutcome.ENGINE_ERROR),
+    (v.DONE_ENGINE_ERROR_FINAL, TaskOutcome.ENGINE_ERROR),
+    (v.DONE_ENGINE_ENV_ERROR, TaskOutcome.ENGINE_ERROR),
+    ("", TaskOutcome.OTHER),
+    (v.DONE_TIMEOUT, TaskOutcome.OTHER),
+    ("whatever", TaskOutcome.OTHER),
 ]
 
 
@@ -71,8 +62,8 @@ def test_exports():
     assert ghdag.pipeline.TaskOutcome is ghdag.io.done.TaskOutcome
 
 
-@pytest.mark.parametrize(("body", "expected", "state"), CASES)
-def test_read_result_outcome(tmp_path, body, expected, state):
+@pytest.mark.parametrize(("body", "expected"), CASES)
+def test_read_result_outcome(tmp_path, body, expected):
     uid = str(uuidlib.uuid4())
     done = tmp_path / "done"
     done.mkdir()
@@ -81,11 +72,10 @@ def test_read_result_outcome(tmp_path, body, expected, state):
     assert read_result(done, tmp_path / "queue", uid).outcome is expected
 
 
-@pytest.mark.parametrize(("body", "expected", "state"), CASES)
-def test_interpret_and_status(body, expected, state):
+@pytest.mark.parametrize(("body", "expected"), CASES)
+def test_interpret_and_status(body, expected):
     assert interpret_done(body) is expected
     assert isinstance(interpret_done(body), TaskOutcome)
-    assert label_for_done(body) == state
     kind = _done_kind(body)
     assert type(kind) is str
     assert kind == expected.value

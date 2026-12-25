@@ -26,7 +26,6 @@ from ._nodes import load_nodes, pick_node
 from ._process_host import ENV_TASK_UUID
 from ._util import (
     WaitQuotaSignal,
-    parse_wait_quota_signal,
     pipeline_status_from_reply_block,
 )
 from .audit_hooks import AuditHooks
@@ -65,7 +64,6 @@ __all__ = [
     "load_nodes",
     "split_reply_block",
     "parse_fanout_spec",
-    "parse_wait_quota_signal",
     "pick_node",
     "pipeline_status_from_reply_block",
     "PIPELINE_REPLY_BLOCK_FAILED",

@@ -146,19 +146,6 @@ def _wait_reply_from_block(
     )
 
 
-def _wait_quota_from_block(
-    block: ReplyBlock,
-    *,
-    known_engines: frozenset[str],
-) -> WaitQuotaSignal | WaitQuotaParseError:
-    parsed = _wait_reply_from_block(block, known_engines=known_engines)
-    if isinstance(parsed, WaitReplyParseError):
-        return WaitQuotaParseError(parsed.reason)
-    if parsed.kind != "quota":
-        return WaitQuotaParseError("reply block status is not wait_quota")
-    return WaitQuotaSignal(after=parsed.after, engines=parsed.engines)
-
-
 def parse_wait_reply_signal(
     content: str,
     *,
@@ -183,21 +170,6 @@ def parse_wait_reply_result_path(
     except (OSError, FileNotFoundError) as exc:
         return WaitReplyParseError(f"cannot read result: {exc}")
     return parse_wait_reply_signal(content, known_engines=known_engines)
-
-
-def parse_wait_quota_signal(
-    content: str,
-    *,
-    known_engines: frozenset[str],
-) -> WaitQuotaSignal | WaitQuotaParseError:
-    """Parse WAIT_QUOTA protocol from a result file body."""
-    parsed = _parse_reply(content)
-    if isinstance(parsed, ReplyBlock):
-        return _wait_quota_from_block(parsed, known_engines=known_engines)
-    if isinstance(parsed, ReplyBlockError):
-        return WaitQuotaParseError(parsed.message)
-
-    return WaitQuotaParseError("missing reply block status: wait_quota")
 
 
 def _stderr_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:

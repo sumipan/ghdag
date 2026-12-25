@@ -13,10 +13,9 @@ from ghdag.core.reply_block import ReplyBlock
 from ghdag.dag import (
     NodeState,
     ReplyBlockError,
-    WaitQuotaSignal,
-    parse_wait_quota_signal,
     split_reply_block,
 )
+from ghdag.dag._util import WaitReplyParseError, WaitReplySignal, parse_wait_reply_signal
 from ghdag.llm.adapters.claude_json import ClaudeJsonAdapter
 from ghdag.llm.adapters.codex import CodexAdapter
 
@@ -46,16 +45,16 @@ def test_split_reply_block_invalid():
 
 
 @pytest.mark.parametrize("ts", FORMS)
-def test_parse_wait_quota_signal(ts):
-    sig = parse_wait_quota_signal(_reply(ts), known_engines=frozenset({"claude"}))
-    assert isinstance(sig, WaitQuotaSignal)
+def test_parse_wait_reply_signal(ts):
+    sig = parse_wait_reply_signal(_reply(ts), known_engines=frozenset({"claude"}))
+    assert isinstance(sig, WaitReplySignal)
+    assert sig.kind == "quota"
     assert sig.after == INSTANT
 
 
-def test_parse_wait_quota_signal_invalid():
-    res = parse_wait_quota_signal(_reply("not-a-date"), known_engines=frozenset({"claude"}))
-    assert not isinstance(res, WaitQuotaSignal)
-    assert type(res).__name__ == "WaitQuotaParseError"
+def test_parse_wait_reply_signal_invalid():
+    res = parse_wait_reply_signal(_reply("not-a-date"), known_engines=frozenset({"claude"}))
+    assert isinstance(res, WaitReplyParseError)
 
 
 def _claude(ts: str):
