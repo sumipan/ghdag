@@ -288,7 +288,7 @@ Every leaf command accepts `--json`. With `--json`, success is one JSON object o
 | `dag recover` | Clears the done markers of failed and pending steps so the runner runs them again; running steps are left alone. Existing result files are first moved to `<result>.prev-<timestamp>` unless `--keep-results` is given |
 | `dag cancel` | Creates `cancel/<uuid>` only when `running/<uuid>.json` exists (or the task is a waiting exclusive gate); otherwise raises `GhdagError` with `code="TASK_NOT_RUNNING"` (`error[TASK_NOT_RUNNING]: ...` on stderr, or JSON with `--json`). The CLI never signals a process: the runner sees the marker, stops the task's process group and writes `CANCELLED` |
 | `llm` exit codes | Exits with the engine's exit code; `124` on timeout (partial output is printed), `127` when the engine binary is missing, `126` when it is not executable |
-| `validate` | Exits `3` when one or more workflow files fail validation, `2` when the directory does not exist |
+| `validate` | Exits `3` when one or more workflow files fail validation, `2` when the directory does not exist or the path is not a directory |
 | `ui` start-up | Loads the language pack before binding, so an invalid [`language.yml`](#language-pack-languageyml) fails the command. `.ghdag/` is read from the process working directory, not from `--repo-root` |
 | Failed `shell` tasks | A non-zero `shell` task writes its stdout (stderr merged) plus a final `EXIT_CODE: <n>` line to its result file; the done marker keeps the exit code |
 
@@ -1332,6 +1332,7 @@ Some errors use a base exception type with a more specific `code`:
 | `UI_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag ui --repo-root` names a path that is not an existing directory |
 | `UI_BIND_FAILED` | `GhdagError` | 1 | `ghdag ui` cannot bind `--host` / `--port` (for example the port is already in use) |
 | `WORKFLOWS_DIR_NOT_FOUND` | `CliUsageError` | 2 | `ghdag validate`, `ghdag watch` or `ghdag trigger` when the workflows directory does not exist |
+| `WORKFLOWS_DIR_NOT_A_DIRECTORY` | `CliUsageError` | 2 | `ghdag validate` when the workflows path exists but is not a directory (for example a workflow file) |
 | `WORKFLOW_NONE_FOUND` | `ConfigError` | 3 | `ghdag trigger` when the workflows directory has no workflow YAML files |
 | `WORKFLOW_NOT_FOUND` | `CliUsageError` | 2 | `ghdag trigger --workflow` names a workflow that is not present |
 | `WORKFLOW_AMBIGUOUS` | `CliUsageError` | 2 | `ghdag trigger` when more than one workflow matches and `--workflow` was omitted |

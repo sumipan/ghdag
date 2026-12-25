@@ -55,6 +55,15 @@ def cmd_validate(args) -> None:
             code="WORKFLOWS_DIR_NOT_FOUND",
             hint="pass the path to a directory containing workflow YAML files",
         )
+    if not workflows_dir.is_dir():
+        raise CliUsageError(
+            f"not a directory: {workflows_dir}",
+            code="WORKFLOWS_DIR_NOT_A_DIRECTORY",
+            hint=(
+                "pass the directory that contains the workflow files "
+                "(<folder>/workflow.yml), not a single file"
+            ),
+        )
 
     load_result = collect_workflows(workflows_dir)
     errors: list[dict[str, object]] = []

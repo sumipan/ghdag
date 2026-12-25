@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `ghdag validate` given a path that is not a directory (for example a workflow file) now raises `WORKFLOWS_DIR_NOT_A_DIRECTORY` (exit 2) instead of reporting `validated 0 file(s), 0 error(s)` with exit 0.
 - `ghdag run` reports a directory or unopenable `exec.jsonl` path as `EXEC_JSONL_NOT_A_FILE` / `EXEC_JSONL_UNREADABLE` instead of a traceback.
 - `ghdag ui` no longer ends in a traceback for three startup failures. A missing `--repo-root` directory raises `UI_REPO_ROOT_NOT_FOUND` (exit 2), a bind failure such as a port in use raises `UI_BIND_FAILED` (exit 1), and a missing bundled static file raises `InputFileNotFoundError` (`INPUT_FILE_NOT_FOUND`, exit 3). Each prints `error[<CODE>]:` with a `hint:` line.
 - Remaining bare built-in raises in the workflow loader, tool registry, `exec_jsonl`, DAG engine and `LocalForge` now use coded errors: missing paths raise `InputFileNotFoundError` (`INPUT_FILE_NOT_FOUND`), a missing `quota_state_path` raises `ConfigError` (`DAG_QUOTA_STATE_PATH_MISSING`), and lock waits raise the new `ForgeLockTimeoutError` (`FORGE_LOCK_TIMEOUT`, exit 1). Messages are unchanged except `exec_jsonl.validate`, which now uses `File not found: <path>`, and `except FileNotFoundError` / `except ValueError` / `except TimeoutError` still catch these errors.
