@@ -1295,7 +1295,7 @@ Every exception type defined in ghdag. `except GhdagError` catches all of them. 
 | `ReplyBlockError` | `ConfigError` | `REPLY_BLOCK_INVALID` | 3 | `ghdag.core.reply_block` | Invalid reply block in an engine result |
 | `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
 | `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
-| `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation or duplicate |
+| `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation, duplicate name, a file that fails to import, or a missing or invalid module-level tool variable |
 | `PathTraversalError` | `GhdagError`, `ValueError` | `PATH_TRAVERSAL` | 3 | `ghdag.core.models.files` | A Markdown path escapes the repository root |
 | `AppendRecoverError` | `GhdagError`, `ValueError` | `APPEND_RECOVER_FAILED` | 1 | `ghdag.files.append` | `md_append` cannot recover a partial append |
 | `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
@@ -1354,6 +1354,7 @@ Some errors use a base exception type with a more specific `code`:
 | `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` is a regular file that cannot be opened |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |
 | `TOOLS_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag tools list` when the `--path` directory does not exist |
+| `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when the `--path` exists but is not a directory |
 | `HOOKS_IMPORT_FAILED` | `GhdagError` | 1 | `ghdag run --hooks` when a hook module cannot be imported |
 | `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` when no suitable hook class is found in a module |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |

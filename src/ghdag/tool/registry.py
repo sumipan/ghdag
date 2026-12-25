@@ -25,12 +25,19 @@ class ToolRegistry:
 
         Raises:
             InputFileNotFoundError: If path does not exist (a FileNotFoundError).
-            ToolRegistryError: On a file naming violation or duplicate Tool names.
+            ToolRegistryError: On a non-directory path, a file naming violation,
+                an import failure or duplicate Tool names.
         """
         if not path.exists():
             raise InputFileNotFoundError(
                 f"Directory not found: {path}",
                 hint="Check the path exists and is a directory",
+            )
+        if not path.is_dir():
+            raise ToolRegistryError(
+                f"Tools path is not a directory: {path}",
+                code="TOOLS_PATH_NOT_A_DIRECTORY",
+                hint="pass a directory that contains tool definition .py files with --path",
             )
 
         tools: dict[str, ToolDef] = {}
@@ -42,7 +49,11 @@ class ToolRegistry:
 
             if not _FILENAME_PATTERN.match(py_file.name):
                 raise ToolRegistryError(
-                    f"Invalid tool filename (must match [a-z][a-z0-9_]*.py): {py_file.name}"
+                    f"Invalid tool filename (must match [a-z][a-z0-9_]*.py): {py_file.name}",
+                    hint=(
+                        "rename the file to lowercase letters, digits and underscores, "
+                        "starting with a letter (for example my_tool.py)"
+                    ),
                 )
 
             tool = _load_tool_from_file(py_file)
@@ -50,7 +61,11 @@ class ToolRegistry:
             if tool.name in tools:
                 prev = sources[tool.name]
                 raise ToolRegistryError(
-                    f"Duplicate tool name '{tool.name}': {prev} and {py_file}"
+                    f"Duplicate tool name '{tool.name}': {prev} and {py_file}",
+                    hint=(
+                        f"give each ToolDef a unique name; '{tool.name}' "
+                        "is defined in both files"
+                    ),
                 )
 
             tools[tool.name] = tool
@@ -63,22 +78,36 @@ def _load_tool_from_file(py_file: Path) -> ToolDef:
     module_name = f"ghdag_tool_{py_file.stem}"
     spec = importlib.util.spec_from_file_location(module_name, py_file)
     if spec is None or spec.loader is None:
-        raise ToolRegistryError(f"Failed to load module from {py_file}")
+        raise ToolRegistryError(
+            f"Failed to load module from {py_file}",
+            hint=f"check that {py_file} is a readable Python source file",
+        )
 
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except Exception as e:
+        raise ToolRegistryError(
+            f"Failed to import tool definition {py_file}: {type(e).__name__}: {e}",
+            hint=(
+                f"fix the error in {py_file.name} so it imports, "
+                "or remove the file from the tools directory"
+            ),
+        ) from e
 
     try:
         tool = module.tool
     except AttributeError as e:
         raise ToolRegistryError(
-            f"Module {py_file.name} must export a 'tool' variable"
+            f"Module {py_file.name} must export a 'tool' variable",
+            hint="define a module-level variable: tool = ToolDef(...)",
         ) from e
 
     if not isinstance(tool, ToolDef):
         raise ToolRegistryError(
             f"Module {py_file.name}: 'tool' must be a ToolDef instance, "
-            f"got {type(tool).__name__}"
+            f"got {type(tool).__name__}",
+            hint="assign a ToolDef instance to the module-level 'tool' variable",
         )
 
     return tool
