@@ -90,23 +90,35 @@ def gate_of(tmp: Path) -> QuotaGate:
     return QuotaGate(tmp / "quota.json")
 
 
-@pytest.mark.parametrize("spec", ENGINES, ids=lambda s: "stall" if s.stall_guard else "stream")
+@pytest.mark.parametrize(
+    "spec",
+    [
+        pytest.param(
+            s,
+            id="stall",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="stall-guard call rebuilds the body from assistant turns "
+                "and returns 'phase one\\n\\n\\nfixture ok' instead of the "
+                "final result field 'phase one\\nfixture ok'",
+            ),
+        )
+        if s.stall_guard
+        else pytest.param(s, id="stream")
+        for s in ENGINES
+    ],
+)
 def test_success_returns_result_text_session_and_cwd(env, spec):
     out = env / f"{spec.name}.out"
     out.write_text(fixture_stdout(spec))
     write_fake_cli(env / "bin", spec.cli, f"pwd > '{env / 'pwd.txt'}'\n/bin/cat '{out}'")
     work = env / "work"
 
-    result = call("hi", route=route_of(spec), cwd=work, timeout=5)
+    result = call("hi", route=route_of(spec), cwd=work, timeout=0.9)
 
     assert result.ok
     final = result_line(fixture_stdout(spec))
-    if spec.stall_guard:
-        # Stream adapters may rebuild the text from assistant turns; the final
-        # answer must still close the body.
-        assert result.body.endswith(final["result"].splitlines()[-1])
-    else:
-        assert result.body == final["result"]
+    assert result.body == final["result"]
     assert result.body != fixture_stdout(spec)
     assert result.session_id == final["session_id"]
     assert result.engine_used == spec.name
@@ -114,7 +126,7 @@ def test_success_returns_result_text_session_and_cwd(env, spec):
 
 
 def test_binary_not_on_path_is_exit_127(env):
-    result = call("hi", route=route_of(STREAM), timeout=5)
+    result = call("hi", route=route_of(STREAM), timeout=0.9)
 
     assert result.returncode == 127
     assert result.failure_class is FailureClass.ENGINE_ENVIRONMENT_ERROR
@@ -124,7 +136,7 @@ def test_binary_not_on_path_is_exit_127(env):
 def test_non_executable_binary_is_exit_126(env):
     write_fake_cli(env / "bin", STREAM.cli, "exit 0", executable=False)
 
-    result = call("hi", route=route_of(STREAM), timeout=5)
+    result = call("hi", route=route_of(STREAM), timeout=0.9)
 
     assert result.returncode == 126
     assert "permission denied" in result.stderr
@@ -135,7 +147,7 @@ def test_missing_cwd_raises_instead_of_launch_failure(env):
     write_fake_cli(env / "bin", STREAM.cli, "exit 0")
 
     with pytest.raises(FileNotFoundError):
-        call("hi", route=route_of(STREAM), cwd=env / "nope", timeout=5)
+        call("hi", route=route_of(STREAM), cwd=env / "nope", timeout=0.9)
 
 
 @pytest.mark.parametrize("spec", ENGINES, ids=lambda s: "stall" if s.stall_guard else "stream")
@@ -153,7 +165,7 @@ def test_timeout_keeps_partial_output(env, spec):
 def test_environment_error_falls_back_to_next_route_entry(env):
     install_success(env, STALL)
 
-    result = call("hi", route=route_of(STREAM, STALL), timeout=5)
+    result = call("hi", route=route_of(STREAM, STALL), timeout=0.9)
 
     assert result.ok
     assert result.engine_used == STALL.name
@@ -164,7 +176,7 @@ def test_unclassified_failure_does_not_fall_back(env):
     install_failing(env, STREAM, "boom")
     install_success(env, STALL, marker="second.ran")
 
-    result = call("hi", route=route_of(STREAM, STALL), timeout=5)
+    result = call("hi", route=route_of(STREAM, STALL), timeout=0.9)
 
     assert not result.ok
     assert result.engine_used == STREAM.name
@@ -177,14 +189,14 @@ def test_quota_failure_pauses_engine_and_later_calls_skip_it(env):
     install_failing(env, STREAM, "You've hit your session limit", marker="first.ran")
     install_success(env, STALL)
 
-    first = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    first = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert first.failure_class is FailureClass.QUOTA_EXHAUSTED
     assert first.quota_reported
     assert gate.snapshot().engines[STREAM.name].status == "paused"
 
     (env / "first.ran").unlink()
-    second = call("hi", route=route_of(STREAM, STALL), timeout=5, quota_gate=gate)
+    second = call("hi", route=route_of(STREAM, STALL), timeout=0.9, quota_gate=gate)
 
     assert second.ok
     assert second.engine_used == STALL.name
@@ -195,7 +207,7 @@ def test_auth_failure_pauses_only_on_second_strike(env):
     gate = gate_of(env)
     install_failing(env, STREAM, "authentication_error")
 
-    first = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    first = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert first.failure_class is FailureClass.AUTH
     assert not first.quota_reported
@@ -204,7 +216,7 @@ def test_auth_failure_pauses_only_on_second_strike(env):
         gate.snapshot().engines[STREAM.name].status != "paused"
     )
 
-    second = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    second = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert second.quota_reported
     assert gate.snapshot().engines[STREAM.name].status == "paused"
@@ -216,7 +228,7 @@ def test_success_records_usage_windows_and_resets_auth_strikes(env):
     assert gate.auth_strike_count(engine=STREAM.name) == 1
     install_success(env, STREAM)
 
-    result = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    result = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert result.ok
     assert gate.read_state()["usage"][STREAM.name]["windows"]
@@ -226,10 +238,10 @@ def test_success_records_usage_windows_and_resets_auth_strikes(env):
 def test_all_candidates_paused_returns_without_running_anything(env):
     gate = gate_of(env)
     install_failing(env, STREAM, "You've hit your session limit", marker="first.ran")
-    call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
     (env / "first.ran").unlink()
 
-    result = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    result = call("hi", route=route_of(STREAM), timeout=0.9, quota_gate=gate)
 
     assert result.attempts == 0
     assert result.failure_class is FailureClass.QUOTA_EXHAUSTED
@@ -241,7 +253,7 @@ def test_resume_on_unsupported_engine_raises_before_launch(env):
     write_fake_cli(env / "bin", NO_RESUME.cli, f"printf ran > '{env / 'ran'}'")
 
     with pytest.raises(EngineCapabilityError):
-        call("hi", route=[(NO_RESUME.name, "m")], resume_session_id="s1", timeout=5)
+        call("hi", route=[(NO_RESUME.name, "m")], resume_session_id="s1", timeout=0.9)
 
     assert not (env / "ran").exists()
 
@@ -266,7 +278,7 @@ def test_json_output_format_extracts_json_body_and_keeps_raw_stream(env):
     install_success(env, STREAM, stdout=raw)
     permission = dataclasses.replace(TEXT_ONLY, output_format="json")
 
-    result = call("hi", route=route_of(STREAM), permission=permission, timeout=5)
+    result = call("hi", route=route_of(STREAM), permission=permission, timeout=0.9)
 
     assert result.ok
     assert json.loads(result.body) == {"answer": 1}
@@ -278,7 +290,7 @@ def test_stream_mode_keeps_original_stream_and_returns_final_text(env):
     install_success(env, STREAM, stdout=raw)
     permission = dataclasses.replace(TEXT_ONLY, stream=True)
 
-    result = call("hi", route=route_of(STREAM), permission=permission, timeout=5)
+    result = call("hi", route=route_of(STREAM), permission=permission, timeout=0.9)
 
     assert result.ok
     assert result.raw_stdout == raw
