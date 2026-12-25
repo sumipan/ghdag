@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.168.0 - 2026-12-25
+
 ### Fixed
 
 - `McpServer` no longer sends a non-object tool result as `structuredContent`, which validating clients rejected. `call_tool` may return any JSON value; it is always sent as JSON text in `content[0].text`, and `structuredContent` is included only when the value is a dict.
@@ -14,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The runtime PyYAML floor is now `pyyaml>=6.0.3`, the first release with a Linux wheel for Python 3.14. CI gains a `min-deps` job that installs that exact floor and runs the tests.
+
 ### Added
 
 - `ghdag.status.issue_statuses`: returns the status of every Issue x handler in a workflow as a `(handler, issue_number)` dict, reading `exec.jsonl` once; each value equals `issue_status` for that pair.
