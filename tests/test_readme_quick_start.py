@@ -8,6 +8,7 @@ temporary directory with no GitHub access. It must exit 0, leave
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -42,7 +43,9 @@ def test_readme_quick_start_runs_as_written(tmp_path: Path, tmp_path_factory: py
     script = _quick_start_script()
 
     shim = tmp_path_factory.mktemp("bin")
-    (shim / "python").symlink_to(sys.executable)
+    python_shim = shim / "python"
+    python_shim.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} \"$@\"\n")
+    python_shim.chmod(0o755)
     env = dict(os.environ)
     env["GHDAG_QUICKSTART_WORKDIR"] = str(tmp_path)
     env["PYTHONPATH"] = str(_ROOT / "src")
