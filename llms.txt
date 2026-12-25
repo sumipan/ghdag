@@ -4,7 +4,7 @@
 
 ## Docs
 
-- [Quick Start](README.md#quick-start): end-to-end examples without GitHub, queue files, label dispatch, engines, git sinks
+- [Quick Start](README.md#quick-start): one script that runs a labelled Issue through a local forge and a shell step, without GitHub access
 - [CLI Reference](README.md#cli-reference): global options, commands, defaults, module entry points
 - [Public API](README.md#public-api): supported import paths, package exports, key signatures
 - [Design and extension points](README.md#design-and-extension-points): hooks, workflow hooks, order builders, engines, forge, language pack, quota

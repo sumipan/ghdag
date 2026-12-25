@@ -1,9 +1,9 @@
 # ghdag
 
-ghdag is a local workflow foundation for agent work. It does three things, and only these three:
+ghdag is a local workflow foundation for agent work, for one machine and files only. It does three things, and only these three:
 
 - **Intake** — turn a request into queued tasks. `ghdag watch` polls labelled Issues (GitHub, or a file-backed `LocalForge`), `ghdag trigger` dispatches one Issue, and the MCP tool `ghdag_enqueue` accepts tasks from an agent. All of them append lines to `exec.jsonl`.
-- **Execution** — `ghdag run` reads `exec.jsonl` and starts each task on your machine once its dependencies have succeeded. Tasks are local engine CLIs (`claude`, `cursor-agent`, `codex`, `gemini`) or `bash`.
+- **Execution** — `ghdag run` reads `exec.jsonl` and starts each task on your machine once its dependencies have succeeded. Tasks are local engine CLIs (the `claude`, `codex` and `cursor` engines) or `shell` (`bash`) steps.
 - **Recording** — every task leaves a `done/<uuid>` marker, lifecycle events in `audit.jsonl`, and a result file, so a run can be inspected and recovered after the fact. ([Guarantees and limits](#guarantees-and-limits))
 
 Intake and execution are separate processes that share nothing but files on disk. There is no server, no hosted runner and no database: coordination is the queue file, a few runtime directories and `fcntl` locks.
@@ -12,47 +12,37 @@ Intake and execution are separate processes that share nothing but files on disk
 
 - Not a hosted CI service: ghdag runs where you start it and uses no hosted runners.
 - Not an LLM SDK: engines are invoked through their own CLIs, and ghdag never calls a model HTTP API.
-- Not a distributed scheduler: one runner per queue directory, coordinated through local files and `fcntl` locks. See [Guarantees and limits](#guarantees-and-limits) for what is guaranteed on one machine.
+- Not a distributed scheduler: see [Guarantees and limits](#guarantees-and-limits).
 - Not a general git client: `ghdag.vcs` commits only owned path prefixes and never resolves a conflict for you.
 - No agents, personas or chat integrations: applications build those on top of the intake and execution primitives.
 
 ## Status
 
-![stability](https://img.shields.io/badge/stability-pre--1.0-orange)
-[![version](https://img.shields.io/github/v/tag/sumipan/ghdag?sort=semver&label=version)](https://github.com/sumipan/ghdag/releases)
-![python](https://img.shields.io/badge/python-%3E%3D3.14-blue)
-![license](https://img.shields.io/badge/license-MIT-green)
+![stability](https://img.shields.io/badge/stability-pre--1.0-orange) [![version](https://img.shields.io/github/v/tag/sumipan/ghdag?sort=semver&label=version)](https://github.com/sumipan/ghdag/releases) ![python](https://img.shields.io/badge/python-%3E%3D3.14-blue) ![license](https://img.shields.io/badge/license-MIT-green)
 
 | Item | Value |
 |---|---|
 | Releases | Git tags `vX.Y.Z`, listed on [GitHub releases](https://github.com/sumipan/ghdag/releases) |
 | Stability | pre-1.0 (`0.Y.Z`): public symbols, CLI options and file formats may change in any minor release |
-| Python | `>=3.14` (classifiers: 3.14, 3.15) |
 | Platform | POSIX (`fcntl` locks, process groups) |
-| License | MIT (SPDX: `MIT`) |
 
-[llms.txt](./llms.txt) is a short overview for LLM readers. [TESTING.md](./TESTING.md) describes what the tests pin. [CHANGELOG.md](./CHANGELOG.md) lists every release. [SECURITY.md](./SECURITY.md) explains how to report a vulnerability privately.
+[llms.txt](./llms.txt) is a short overview for LLM readers. [TESTING.md](./TESTING.md) describes what the tests pin. [CHANGELOG.md](./CHANGELOG.md) records releases from its first entry onward; earlier changes are not recorded. [SECURITY.md](./SECURITY.md) explains how to report a vulnerability privately.
 
 ## Installation
 
 Prerequisites:
 
-- Python 3.14 or newer on a POSIX system.
-- For LLM steps, the engine CLI on `PATH`: `claude`, `cursor-agent`, `codex` or `gemini`. Shell steps need only `bash`.
+- Python `>=3.14` on a POSIX system.
+- For LLM steps, the engine CLI on `PATH` (see [Engines](#engines)). Shell steps need only `bash`.
 - `git` for `ghdag.vcs` sinks and for `LocalForge`. `docker` only when a permission uses `sandbox="container"`.
 
-Install a release tag from GitHub. Replace `<tag>` with a tag from [GitHub releases](https://github.com/sumipan/ghdag/releases) (for example the latest one):
+Install a release tag from GitHub. Replace `<tag>` with a tag from [GitHub releases](https://github.com/sumipan/ghdag/releases), or install from a checkout with the development tools:
 
 ```bash
 pip install "git+https://github.com/sumipan/ghdag.git@<tag>"
 ghdag version
-```
-
-Install from a checkout with the development tools:
-
-```bash
-git clone https://github.com/sumipan/ghdag.git
-cd ghdag
+# from a checkout:
+git clone https://github.com/sumipan/ghdag.git && cd ghdag
 pip install -e ".[dev]"
 ```
 
@@ -61,15 +51,13 @@ pip install -e ".[dev]"
 | Console script | `ghdag` -> `ghdag.cli:main` (also `python -m ghdag`) |
 | Runtime dependencies | `pyyaml>=6.0.3` |
 | `dev` extra | `pytest>=7.0.0`, `pytest-timeout>=2.3.1`, `pytest-cov>=4.0.0`, `mypy>=1.10.0`, `ruff>=0.4.0`, `import-linter>=2.0`, `types-PyYAML>=6.0`, `jsonschema>=4.0` |
-| Package data | `ghdag/py.typed`, `ghdag/ui/static/*` |
+| Package data | `ghdag/py.typed`, `ghdag/ui/static/*`, `ghdag/schemas/*.json` |
 
 GitHub access uses the standard library (`urllib`). ghdag needs neither `requests` nor the `gh` CLI.
 
 ## Quick Start
 
-### End to end without GitHub
-
-This script needs no token. It uses `GHDAG_FORGE=local` with a throwaway git checkout as the forge, defines a one-step shell workflow, creates a labelled Issue, enqueues it with `ghdag watch --once`, and lets a background `ghdag run` execute it.
+This script needs no token. It uses `GHDAG_FORGE=local` with a throwaway git checkout as the forge, defines a one-step shell workflow, creates a labelled Issue, enqueues it with `ghdag watch --once`, and lets a background `ghdag run` execute it. Set `GHDAG_QUICKSTART_WORKDIR` to choose the working directory.
 
 <!-- ghdag-localforge-quick-start -->
 ```bash
@@ -130,9 +118,11 @@ test "$(grep -cve '^[[:space:]]*$' jobs/exec.jsonl || true)" -eq 1
 
 Afterwards `jobs/exec.jsonl` holds one task line, `jobs/done/<uuid>` contains `0`, and `jobs/audit.jsonl` holds the lifecycle events.
 
-### Run a queue file directly
+## Concepts
 
-Each line of `exec.jsonl` is one task; `depends` lists the UUIDs of upstream tasks.
+### Processes and files
+
+Intake (`ghdag watch`, `ghdag trigger`, `ghdag mcp`) and execution (`ghdag run`) never import each other and meet only in `jobs/exec.jsonl`, one task per line; `depends` lists upstream UUIDs. A hand-written file runs the same way, and lines appended later run without a restart:
 
 ```bash
 mkdir -p jobs
@@ -143,147 +133,52 @@ EOF
 ghdag run jobs/exec.jsonl   # long-running; stop with Ctrl-C (SIGINT) or SIGTERM
 ```
 
-`demo-0002` starts only after `demo-0001` succeeds. The runner keeps watching the file, so lines appended later run without a restart.
-
-### Dispatch from GitHub Issue labels
-
-`workflows/sample-pipeline/workflow.yml`:
-
-```yaml
-name: sample-pipeline
-triggers:
-  - label: "pipeline:develop-ready"
-    handler: impl
-handlers:
-  impl:
-    steps:
-      - template: impl
-        model: claude-sonnet-4-6
-polling_interval: 30
-```
-
-Each step `template` must exist as `<template_dir>/<template>.md`. This example sets no `template_dir`, so the template is `workflows/sample-pipeline/impl.md`; that file is the order text handed to the engine.
-
-```bash
-export GITHUB_TOKEN="<token>"            # or GH_TOKEN
-export GITHUB_REPOSITORIES="owner/repo"
-ghdag validate workflows
-ghdag watch workflows --exec-jsonl jobs/exec.jsonl --once
-ghdag status --issue 12 --handler impl --workflow sample-pipeline
-```
-
-`watch` appends the steps of every Issue labelled `pipeline:develop-ready` to `jobs/exec.jsonl`; a running `ghdag run jobs/exec.jsonl` executes them.
-
-### Call an engine from Python
-
-`validate_engine_model` checks an engine / model pair without launching anything (the same check `ghdag llm` uses):
-
-```python
-from ghdag.llm import validate_engine_model
-
-model = validate_engine_model("claude", None)
-assert model
-```
-
-`ghdag.llm.call(prompt, route=[("claude", None)])` runs the prompt and returns an `LLMResult`. The same call from the shell:
-
-```bash
-ghdag llm --engine claude --permission text_only "Summarize this repo in one line."
-```
-
-### Commit owned paths through a git sink
-
-`LocalGitSink.create` builds a throwaway bare remote plus a clone, which is handy for trying the sink:
-
-```python
-from pathlib import Path
-from tempfile import mkdtemp
-
-from ghdag.vcs import LocalGitSink
-
-sink = LocalGitSink.create(Path(mkdtemp()), owner="host", allow_prefixes=["notes/"])
-(sink.repo_root / "notes").mkdir()
-(sink.repo_root / "notes" / "entry.md").write_text("entry\n", encoding="utf-8")
-
-result = sink.commit(["notes/entry.md"], "host(notes): add entry")
-print(result.committed, result.pushed, result.sha)
-```
-
-In production, use `ghdag.vcs.get_sink(name)` with a [VCS sink config](#vcs-sink-config-vcsyml).
-
-## Concepts
-
-### Processes and files
-
-```
-Issues and labels (GitHub, or LocalForge)        agent (MCP client)
-        |                                               |
-        v                                               v
- intake: ghdag watch / ghdag trigger               ghdag mcp
-        |            (workflow/ + pipeline/)            |
-        +----------------- TaskQueue.enqueue -----------+
-                                |
-                                v
-                         jobs/exec.jsonl
-                                |
-                                v
- execution: ghdag run  (dag/ DagEngine)  ---> engine CLIs / bash
-                                |
-                                v
- recording: done/<uuid>, jobs/audit.jsonl, result files
-```
-
-The intake side and the execution side never import each other; `import-linter` contracts in `pyproject.toml` enforce this, along with `ghdag.core` depending on no other ghdag package and `io` / `files` / `llm` / `quota` not importing orchestration code.
-
-| File | Written by | Read by | Contents |
+| Entry | Written by | Read by | Contents |
 |---|---|---|---|
-| `jobs/exec.jsonl` | `TaskQueue.enqueue`, `DagEngine.append_task` | `DagEngine` | One task record per line ([fields](#execjsonl-task-fields)) |
-| `jobs/audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, `ghdag.io.read_latest_rate_limit`, Web UI | Lifecycle events (rotated by size) |
-| `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers) |
-| `running/<uuid>.json` | the runner at launch | `ghdag dag cancel`, `ghdag status --running`, restart adoption | `pgid`, `started_at`; optional `interrupted_at`, `interrupted_reruns`. Removed when the task exits |
+| `exec.jsonl` | `TaskQueue.enqueue`, `DagEngine.append_task` | `DagEngine` | One task record per line ([fields](#execjsonl-task-fields)) |
+| order and result files | intake (order), the runner (result) | the engine, people | The order text a task runs, and the text it produced (`result_path`) |
+| `audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, Web UI | Lifecycle events, correlation IDs and `stderr_path`; rotated by size |
+| `metrics.jsonl`, `task-records/<uuid>.jsonl` | `ghdag run`; running tasks | people; the runner | One metrics record per finished task; records a running task appends, which the runner forwards to `audit.jsonl` and then removes |
+| `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers): `0` or a failure class |
+| `running/<uuid>.json` | the runner at launch | `ghdag dag cancel`, `ghdag status --running`, the next runner | `pgid`, `started_at`; optional `interrupted_at`, `interrupted_reruns`. Removed when the task exits |
 | `cancel/<uuid>` | `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner | Empty marker requesting cancellation |
 | `events/<uuid>.jsonl` | the runner | Web UI progress | Engine stream events of one task |
-| `stderr/<uuid>/` | the runner | people | Stderr of failed tasks ([details](#reviewing-task-runs)) |
+| `stderr/<uuid>/` | the runner | people | Redacted stderr of failed tasks ([details](#reviewing-task-runs)) |
 | `exclusive.json` | the runner | `ghdag status`, MCP | The current [exclusive](#exclusive-tasks) gate |
-| `fanout-pending/<uuid>.json` | the runner | the runner on restart | Children a fan-out parent is waiting for |
-| `quota-waiting/<uuid>.json` | the runner | the runner on restart | Engines a task is waiting on after `WAIT_QUOTA` |
+| `fanout-pending/<uuid>.json`, `quota-waiting/<uuid>.json` | the runner | the runner on restart | Children a fan-out parent waits for; engines a task waits on after `wait_quota` |
+| `redo/<uuid>.json` | the runner | the runner | State of a [redo](#runner-lifecycle): attempts used, `max`, archived results |
 | `.sessions/` | the runner | `resume_from` steps | Engine session IDs per task |
-| `quota-gate.json` | `QuotaGate`, `ghdag quota` | launch admission | [Quota state](#quota-state-quota-gatejson) |
+| `quota-gate.json`, `quota-gate.json.lock` | `QuotaGate`, `ghdag quota` | launch admission | [Quota state](#quota-state-quota-gatejson) and its lock file |
+| `.ghdag.lock` | the runner | the runner | Runner lock, see [One machine](#one-machine) |
+| `node-groups.json`, `node-drain.json`, `node-unreachable.json` | the runner, `ghdag node drain` / `resume` | the runner, `ghdag node status` | [Execution node](#execution-nodes) bindings, drained nodes, nodes skipped after an `ssh` failure |
 | `.pipeline-state/` | `TaskQueue` | dispatcher, `ghdag status`, `ghdag dag recover` | Which tasks belong to which Issue / handler run |
-| `node-groups.json` | the runner | the runner | [Node group](#execution-nodes) bindings: node, label, whether the group holds a slot, last launch time |
-| `node-drain.json` | `ghdag node drain` / `resume` | the runner, `ghdag node status` | Drained nodes with reason and time |
-| `node-unreachable.json` | the runner | the runner, `ghdag node status` | Nodes skipped after an `ssh` failure, with the end time and the last stderr lines |
 
-`exec.jsonl` and `audit.jsonl` live in the queue directory (`jobs/`). The runtime state (`done/`, `running/`, `cancel/`, `events/`, `.sessions/`, `quota-gate.json`, `node-*.json`) lives next to `exec.jsonl` in the same directory, and `.pipeline-state/` lives one level above it (for `jobs/exec.jsonl`, the repository root). To put state elsewhere, pass `--pipeline-state-dir` (watch, trigger, status, mcp, dag recover) or `--state-dir` (dag cancel, quota, node) to each command.
+These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), except `.pipeline-state/`, which lives one level above it (for `jobs/exec.jsonl`, the repository root). To put state elsewhere, pass `--pipeline-state-dir` (watch, trigger, status, mcp, dag recover) or `--state-dir` (dag cancel, quota, node) to each command.
 
 ### Runner lifecycle
 
 | Phase | Behavior |
 |---|---|
 | Launch | A task starts when every task in `depends` has succeeded and `QuotaGate.admit` admits its engine. Each task runs in its own process group, with the environment described under [Task environment](#task-environment) |
-| Dependency failure | Tasks downstream of a failed task get `DEP_FAILED` |
-| Dependency skip | Tasks downstream of a task whose reply block has `skip_downstream: true`, directly or transitively, are not launched and get `SKIPPED_BY_UPSTREAM`; `on_task_skipped_by_upstream` is called once per skipped task and one `task_skipped_by_upstream` audit line is written. A task with any failed dependency still gets `DEP_FAILED` |
-| Timeout / cancel | SIGTERM to the process group, SIGKILL after `DagConfig.kill_grace`; done marker `TIMEOUT` / `CANCELLED` |
-| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`). When the process exits `0` without an engine error, this block is the only part of the result text that decides how the task is closed: `status: rejected` gives `REJECTED_FINAL`, `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, `status: wait_quota` keeps the task pending, and `status: ok` or no block is a success unless the result is [empty](#done-markers). `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `status: ok` with `skip_downstream: true` and a one-sentence `reason` (not combined with `code` or `children`) closes the task with `0` and closes every task that depends on it, directly or transitively, with `SKIPPED_BY_UPSTREAM` instead of launching it; `DEP_FAILED` wins when any dependency failed. ghdag moves no labels when a run ends, so a step that sends `skip_downstream` must perform any finishing label transition itself (or the workflow places that step so it does not depend on the skipped branch). |
-| Repair turn | When the reply block or fan-out is invalid and the task has a stored session, the runner resumes that session once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`). The relaunch goes through quota admission like any launch; if it is refused, the original failure stands |
-| Quota wait | A task whose reply block reports `status: wait_quota` stays pending without a done marker. The named engines are paused in the quota gate and the task is relaunched when one of them is available again |
-| Retry | Retryable engine errors are relaunched up to `DagConfig.max_retry` times |
-| Engine quarantine | An engine whose environment is broken (missing binary, for example) is temporarily blocked from launching |
-| Circuit breaker | The runner stops after `max_consecutive_failures` failures in a row (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` apart |
+| Dependency failure or skip | Tasks downstream of a failed task get `DEP_FAILED`. Tasks downstream of a task whose reply block has `skip_downstream: true`, directly or transitively, are not launched and get `SKIPPED_BY_UPSTREAM` (`on_task_skipped_by_upstream` is called once per skipped task and one `task_skipped_by_upstream` audit line is written); a task with any failed dependency still gets `DEP_FAILED` |
+| Timeout / cancel | SIGTERM to the process group, SIGKILL after `DagConfig.kill_grace` (10 s); done marker `TIMEOUT` / `CANCELLED` |
+| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block`; keys `status`, `reason`, `skip_downstream`, `code`, `engines`, `after`, `problems`, `children`). When the process exits `0` without an engine error, this block is the only part of the result text that decides how the task is closed: `status: rejected` gives `REJECTED_FINAL` (unless a redo applies, next row), `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, `status: wait_quota` keeps the task pending, and `status: ok` or no block is a success unless the result is [empty](#done-markers). `status: ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `status: ok` with `skip_downstream: true` and a one-sentence `reason` (not combined with `code` or `children`) closes the task with `0` and its dependents with `SKIPPED_BY_UPSTREAM`; `DEP_FAILED` wins when any dependency failed. ghdag moves no labels when a run ends, so a step that sends `skip_downstream` must perform any finishing label transition itself |
+| Redo | A step with `redo: {from: <step id>, max: <n>}` that replies `status: rejected` while redo attempts remain gets no done marker. The steps from `from` through the check step run again; previous results are kept as `<result>.prev-<timestamp>`, the state is in `redo/<uuid>.json`, and the rerun steps receive `GHDAG_REDO_ATTEMPT`, `GHDAG_REDO_REASON_PATH` and `GHDAG_REDO_PREVIOUS_RESULT`. Without `redo`, or once `max` is used up, `status: rejected` closes the step with `REJECTED_FINAL` and its dependents get `DEP_FAILED` |
+| Repair turn | When the reply block or fan-out is invalid and the task has a stored session, the runner resumes that session once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`). The relaunch goes through quota admission; if it is refused, the original failure stands |
+| Quota wait | A `wait_quota` task stays pending without a done marker. The named engines are paused in the quota gate and the task is relaunched when one of them is available again |
+| Retry | Retryable engine errors are relaunched up to `DagConfig.max_retry` times. An engine whose environment is broken (missing binary, for example) is temporarily blocked from launching |
+| Circuit breaker | The runner stops after `max_consecutive_failures` (5) failures in a row (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` (60 s) apart |
 | Stall guard | For cursor tasks, a `cat` child that sits at zero CPU for 180 seconds is sent SIGTERM (audit event `stall_guard`). The limit is fixed and the guard cannot be turned off |
-| First SIGTERM / SIGINT | Stops launching, records `interrupted_at` for the running tasks, and waits for them up to `task_timeout` (no wait when it is `None`); whatever remains is terminated |
-| Second SIGTERM / SIGINT | Exits immediately |
-| Restart | On startup, live tasks in `running/` are adopted; dead non-exclusive tasks are relaunched once with the same UUID (`GHDAG_PREVIOUS_ATTEMPT=interrupted`), then closed with `ORPHANED_ON_RESTART`; exclusive tasks are not rerun. See [Guarantees and limits](#guarantees-and-limits) |
+| SIGTERM / SIGINT | The first stops launching, records `interrupted_at` for the running tasks, and waits for them up to `task_timeout` (no wait when it is `None`); whatever remains is terminated. The second exits immediately |
+| Restart | See [Runner restart](#runner-restart) |
 
 ### Exclusive tasks
 
 Some work, such as replacing the runner's own code, must not overlap with any other task. Mark such a task exclusive with `annotations._exclusive: "true"` on its `exec.jsonl` line, `"exclusive": true` on a `ghdag_enqueue` step, or `StepConfig(exclusive=True)` in Python. Workflow YAML has no key for it.
 
-- The first eligible exclusive task in queue order becomes the **gate**. While a gate exists, no other task is launched.
-- The gate starts when nothing else is running, and nothing else starts until it finishes. Several exclusive tasks run one after another.
+- The first eligible exclusive task in queue order becomes the **gate**. While a gate exists, no other task is launched; it starts when nothing else is running. Several exclusive tasks run one after another.
 - The runner writes `exclusive.json` as `{"uuid": "<gate>", "state": "waiting" | "running"}`. `ghdag status` and `ghdag_status` report `blocked_by` on the tasks the gate is holding back.
 - `ghdag dag cancel <uuid>` works on a gate that is still waiting.
-- On shutdown, a running exclusive task is not signalled; it keeps running and the next runner adopts it. An exclusive task is never rerun after an interruption: if its process is gone, it is closed with `ORPHANED_ON_RESTART`.
 
 ### Engine output and failure classification
 
@@ -293,22 +188,13 @@ Some work, such as replacing the runner's own code, must not overlap with any ot
 | Interactive prompts | A failed run whose last non-empty output line ends with `?` (or a suffix from the language pack) is `INTERACTIVE_PROMPT`: permanent, never retried |
 | Missing engine binary | `command not found`, `No such file or directory` or `permission denied` for the engine's CLI, or exit `127`, is `ENGINE_ENVIRONMENT_ERROR` |
 | Authentication | Auth wording in the output (`unauthorized`, `not logged in`, `invalid api key`, `authentication_error`, ...) is classified `AUTH` |
-| Quota exhaustion | `QUOTA_EXHAUSTED` pauses the engine in the quota gate until the reported reset time, or for a fixed 18000 seconds (5 hours) when the engine gives none |
-| cursor `RetriableError:` | `[resource_exhausted]` is a rate limit, other codes are capacity errors; both are retried |
+| Quota exhaustion | `QUOTA_EXHAUSTED` pauses the engine in the quota gate until the reported reset time, or for a fixed 18000 seconds (5 hours) when the engine gives none. For cursor `RetriableError:`, `[resource_exhausted]` is a rate limit and other codes are capacity errors; both are retried |
 
 ### Reviewing task runs
 
-What each artifact or interface tells you about a handler run (Issue + workflow + handler) or about one task:
-
-| Artifact or interface | Look up by | What it shows |
-|---|---|---|
-| `exec.jsonl` | task UUID (field `uuid`) | The command, the `depends` edges and the intake metadata |
-| `done/<uuid>` | task UUID | The outcome: `0`, or one of the [done markers](#done-markers) |
-| `audit.jsonl` | task UUID and event type (`task_started`, `task_exit`, ...) | The timeline, durations, correlation IDs, and `stderr_path` for failures |
-| result file | `result_path` on the task line | The text the engine or shell step produced |
-| `stderr/<uuid>/...` | task UUID | The redacted stderr of a failed or empty-result task |
-| `ghdag status` | Issue, handler and workflow, or `--running` | Step states, done values and failure classes; `--json` output follows the `issue-status` schema |
-| `ghdag_status` (MCP) | task UUIDs, or Issue + handler + workflow | The same snapshot for agents without a shell |
+- `ghdag status` (by Issue, handler and workflow, or `--running`): step states, done values and failure classes; `--json` output follows the `issue-status` schema.
+- `ghdag_status` (MCP): the same snapshot for agents without a shell, by task UUIDs or Issue + handler + workflow.
+- `ghdag audit-query`: the timeline of `audit.jsonl` events such as `task_started` and `task_exit`.
 
 Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestamp>-r<retry>.log`, and that path is recorded as `stderr_path` in `audit.jsonl`. The file is redacted like audit records, capped at 1 MiB (the tail is kept), and never overwritten. Successful, cancelled and dependency-failed tasks leave no file.
 
@@ -445,6 +331,37 @@ Step validation errors carry these codes:
 | `STEP_DEPENDENCY_CYCLE` | `depends` has a cycle |
 | `STEP_RESUME_FROM_INVALID` | `resume_from` is unknown or uses a different engine |
 | `STEP_NODE_LABEL_INVALID` / `STEP_NODE_GROUP_INVALID` | `node_label` / `node_group` is not a string, is blank or has invalid `${...}` syntax |
+
+#### Dispatch from GitHub Issue labels
+
+`workflows/sample-pipeline/workflow.yml`:
+
+```yaml
+name: sample-pipeline
+triggers:
+  - label: "pipeline:develop-ready"
+    handler: impl
+handlers:
+  impl:
+    steps:
+      - template: impl
+        model: claude-sonnet-4-6
+polling_interval: 30
+```
+
+Each step `template` must exist as `<template_dir>/<template>.md`. This example sets no `template_dir`, so the template is `workflows/sample-pipeline/impl.md`; that file is the order text handed to the engine. The commands below create it before validating.
+
+```bash
+mkdir -p workflows/sample-pipeline jobs
+printf 'Implement the Issue.\n' > workflows/sample-pipeline/impl.md   # the order text of the step
+export GITHUB_TOKEN="<token>"            # or GH_TOKEN
+export GITHUB_REPOSITORIES="owner/repo"
+ghdag validate workflows
+ghdag watch workflows --exec-jsonl jobs/exec.jsonl --once
+ghdag status --issue 12 --handler impl --workflow sample-pipeline
+```
+
+`watch` appends the steps of every Issue labelled `pipeline:develop-ready` to `jobs/exec.jsonl`; a running `ghdag run jobs/exec.jsonl` executes them.
 
 ### exec.jsonl task fields
 
@@ -865,6 +782,23 @@ The gemini integration is defined but not exercised in day-to-day maintenance (`
 
 Built-in engines live in `ENGINE_SPECS`. To add engines in your own code, call `register_engine` with an `EngineSpec` before any ghdag command that resolves models (import time in a plugin module is typical). List the plugin modules under `engine_modules` in [`.ghdag/config.yml`](#project-settings-ghdag); ghdag imports each module once per process (current working directory is prepended to `sys.path` while loading). A failed import raises `ConfigError` (`ENGINE_MODULE_IMPORT_FAILED`); duplicate names or invalid identifiers also raise `ConfigError`.
 
+### Calling an engine
+
+`validate_engine_model` checks an engine / model pair without launching anything (the same check `ghdag llm` uses):
+
+```python
+from ghdag.llm import validate_engine_model
+
+model = validate_engine_model("claude", None)
+assert model
+```
+
+`ghdag.llm.call(prompt, route=[("claude", None)])` runs the prompt and returns an `LLMResult`. The same call from the shell:
+
+```bash
+ghdag llm --engine claude --permission text_only "Summarize this repo in one line."
+```
+
 ## Error Reference
 
 Every exception type defined in ghdag. `except GhdagError` catches all of them. Each type has a default `code` and `exit_code`; `GhdagError.to_dict()` returns `code`, `message`, `hint` and `exit_code`.
@@ -1155,6 +1089,26 @@ A sink commits a fixed set of path prefixes on behalf of one owner. `GitSink.com
 | Audit | With an audit path, writes `vcs_commit`, `vcs_skipped` or `vcs_conflict` events; each record includes `recovered_rebase` and `autostash_ref` |
 | `get_sink(name)` | Returns a `NullSink` when `.ghdag/` has no [`vcs`](#vcs-sink-config-vcsyml) file; raises `ConfigError` (`VCS_CONFIG_INVALID`) when the config has no `sinks.<name>`, and `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`) when the file has an unknown top-level or sink key |
 
+#### Commit owned paths through a git sink
+
+`LocalGitSink.create` builds a throwaway bare remote plus a clone, which is handy for trying the sink:
+
+```python
+from pathlib import Path
+from tempfile import mkdtemp
+
+from ghdag.vcs import LocalGitSink
+
+sink = LocalGitSink.create(Path(mkdtemp()), owner="host", allow_prefixes=["notes/"])
+(sink.repo_root / "notes").mkdir()
+(sink.repo_root / "notes" / "entry.md").write_text("entry\n", encoding="utf-8")
+
+result = sink.commit(["notes/entry.md"], "host(notes): add entry")
+print(result.committed, result.pushed, result.sha)
+```
+
+In production, use `ghdag.vcs.get_sink(name)` with a [VCS sink config](#vcs-sink-config-vcsyml).
+
 ### Web UI
 
 `ghdag ui` serves one page plus a JSON / SSE API over `<repo-root>/jobs/`. The page takes its strings and state labels from the active language pack.
@@ -1237,8 +1191,7 @@ To fix `ENV_MOVED`, unset the variables and write the settings under `.ghdag/`. 
 | Topic | Behavior |
 |---|---|
 | Working directory of tasks | `ghdag run` starts tasks with `cwd` set to the parent of the directory that holds `exec.jsonl` (for `jobs/exec.jsonl`, the repository root) |
-| One runner per queue | `DagEngine` holds `<queue dir>/.ghdag.lock`; a second runner on the same queue logs "Another DagEngine is already running", then exits with `error[RUNNER_LOCKED]: ...` (or the JSON error object with `--json`) and exit code 1 |
-| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see [Reply block](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND`, a directory or other non-regular file raises `EXEC_JSONL_NOT_A_FILE`, and a file that cannot be opened raises `EXEC_JSONL_UNREADABLE`, all before the runner starts |
+| `run --hooks` | Each module is imported with the current directory on `sys.path` and supplies `HOOKS_CLASS`, or else its first public class with `on_task_success`. Several modules are chained in order: lifecycle methods call every hook, and `check_promote_target` uses the first non-`None` return. Hooks cannot change how a task is closed; see the Reply block row of [Runner lifecycle](#runner-lifecycle). A failed import raises `HOOKS_IMPORT_FAILED`; a missing hook class raises `HOOKS_CLASS_NOT_FOUND`. A missing `exec.jsonl` raises `EXEC_JSONL_NOT_FOUND`, a directory or other non-regular file raises `EXEC_JSONL_NOT_A_FILE`, and a file that cannot be opened raises `EXEC_JSONL_UNREADABLE`, all before the runner starts |
 | `watch` and rate limits | `watch` never sleeps on a rate limit. After a `RateLimitError` it skips polls until the reset time (log: `rate limited: skip poll until <ISO8601>`), and it doubles the polling interval while the remaining quota is low. Pause-file checks and workflow hot reload keep running |
 | `trigger --redispatch` | Increments the handler generation and starts a new run, for when `dag recover` is not possible; `--reason` is written to `audit.jsonl` |
 | `dag recover` | Clears the done markers of failed and pending steps so the runner runs them again; running steps are left alone. Existing result files are first moved to `<result>.prev-<timestamp>` unless `--keep-results` is given |
@@ -1250,55 +1203,35 @@ To fix `ENV_MOVED`, unset the variables and write the settings under `.ghdag/`. 
 
 ## Guarantees and limits
 
-ghdag documents what the current code actually does. The guarantees below apply **on one machine** (the host where the runner and queue directory live). They are not a promise beyond that scope.
-
 ### One machine
 
 | Topic | What the runner does |
 |---|---|
-| Scope | Guarantees cover the queue directory, its runtime state and the local or SSH-launched processes the runner controls on that deployment |
-| One runner per queue | `DagEngine` takes an exclusive `fcntl` lock on `<queue dir>/.ghdag.lock`; a second runner on the same queue raises `RunnerLockedError` (`RUNNER_LOCKED`, exit code 1) immediately |
+| One runner per queue | The runner takes an exclusive `fcntl` lock on `<queue dir>/.ghdag.lock`. A second runner on the same queue logs "Another DagEngine is already running" and exits at once with `RunnerLockedError` (`error[RUNNER_LOCKED]: ...`, or the JSON error object with `--json`) and exit code 1 |
 | Done markers | `mark_done` writes `done/<uuid>` under an `fcntl` lock on the marker file |
 | Execution nodes | Task state stays on the runner machine. When `ssh` fails before a task starts, the task returns to waiting and the node is skipped for 60 seconds (`node-unreachable.json`) |
-| Multiple machines | ghdag does not coordinate queues across hosts. There is no cross-machine recovery or ownership guarantee |
+| Multiple machines | Guarantees cover the queue directory, its runtime state and the local or SSH-launched processes the runner controls. ghdag does not coordinate queues across hosts: there is no cross-machine recovery or ownership guarantee |
 
 ### Runner restart
 
-When the runner starts, it reads `running/<uuid>.json` and decides whether to adopt the process, relaunch the task or close it (`OrphanAdopter.adopt` / `reap` in `orphans.py`). Outcomes depend on the file, whether `interrupted_at` was recorded at shutdown, whether the process group still exists, and whether the task is exclusive (`annotations._exclusive` / `"true"`).
-
-| State in `running/` | Non-exclusive task | Exclusive task (`_exclusive`) |
+| `running/<uuid>.json` | Non-exclusive task | [Exclusive task](#exclusive-tasks) |
 |---|---|---|
-| Corrupt or unreadable JSON | `ORPHANED_ON_RESTART` | `ORPHANED_ON_RESTART` |
-| Interrupted (`interrupted_at` set), process still alive | Stop it (SIGTERM, then SIGKILL after `kill_grace`), then relaunch | Adopt (keep running) |
-| Interrupted, process already dead | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
-| No interruption record, process alive | Adopt | Adopt |
-| No interruption record, process dead | Relaunch | `ORPHANED_ON_RESTART` |
+| Corrupt or unreadable | `ORPHANED_ON_RESTART` | `ORPHANED_ON_RESTART` |
+| Process still alive | Adopt it; if `interrupted_at` was recorded at shutdown, stop it (SIGTERM, then SIGKILL after `kill_grace`, 10 s) and relaunch | Adopt (keep running) |
+| Process dead | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
 
-- **Relaunch** reuses the same task UUID once. The runner sets `GHDAG_PREVIOUS_ATTEMPT=interrupted` on that attempt. After `_MAX_INTERRUPTED_RERUNS` (1) relaunch, the task is closed with `ORPHANED_ON_RESTART`.
-- **Adopt** means the new runner does not own the task's stdout or exit code. When the adopted process eventually exits, `reap` applies the same rules as for a dead process (non-exclusive tasks may still be relaunched once).
-- Non-exclusive task commands may therefore run **twice** (at least once, at most twice). Commands should tolerate a second run; use `GHDAG_PREVIOUS_ATTEMPT` to handle leftovers from an interrupted attempt.
+- A relaunch reuses the task UUID once and sets `GHDAG_PREVIOUS_ATTEMPT=interrupted`; a task interrupted again is closed with `ORPHANED_ON_RESTART`. The new runner does not own the output or exit code of an adopted process; when that process exits, the same rules apply as for a dead one.
+- Non-exclusive commands may therefore run twice (at least once, at most twice). Make them tolerate a second run, and use `GHDAG_PREVIOUS_ATTEMPT` to handle leftovers.
 
 ### Records
 
-What typically remains after tasks finish:
-
-- Done markers under `done/<uuid>`
-- Lifecycle lines in `audit.jsonl` (and rotated `audit.<UTC timestamp>.jsonl` files)
-- Result files and stderr logs where a task wrote them
-
-Audit and metrics files are ordinary append-only logs. Lines are not chained with hashes or signatures.
-
-When a record cannot be written (`OSError`, including rotation failure), ghdag emits a `logging` record at level WARNING (message starting `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`) and continues the run. The logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.files.writer`, `ghdag.files.promote` and `ghdag.metrics.recorder` (metrics write failures log a WARNING; a failure to write `<output>.errors.log` logs an ERROR). Gaps in the audit trail are possible. Operators who cannot tolerate missing records should watch their configured log handlers (and disk space) for those warnings. Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
+- Done markers, `audit.jsonl` lines (and rotated `audit.<UTC timestamp>.jsonl` files), result files and stderr logs remain after tasks finish. Audit and metrics files are append-only logs; lines are not chained with hashes or signatures.
+- When a record cannot be written (`OSError`, including rotation failure), ghdag emits a `logging` record at level WARNING (message starting `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`) and continues the run. The logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.files.writer`, `ghdag.files.promote` and `ghdag.metrics.recorder` (metrics write failures log a WARNING; a failure to write `<output>.errors.log` logs an ERROR). Gaps in the audit trail are possible: operators who cannot tolerate missing records should watch their log handlers (and disk space). Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
 
 ### Retention
 
-**How long to keep records, and where, is the operator's decision.** ghdag rotates and archives but does not delete audit history by itself.
-
-| Mechanism | Behavior |
-|---|---|
-| `audit.jsonl` rotation | When the file exceeds 64 MiB it is renamed to `audit.<UTC timestamp>.jsonl` (for example `audit.2026-01-31T09-00-00.jsonl`). ghdag does not delete `audit.jsonl` or any rotated audit file |
-| `ghdag cleanup` | Moves completed task orders, results and stderr under `<archive>/YYYY-MM/` (orphans under `<archive>/YYYY-MM/orphan/`). It removes the matching `exec.jsonl` lines and done markers for archived tasks. It does **not** modify `audit.jsonl` or existing archive contents |
-| Deletion and off-site copy | Outside ghdag: operators choose retention, storage location and when to remove old audit or archive files |
+- When `audit.jsonl` exceeds 64 MiB it is renamed to `audit.<UTC timestamp>.jsonl` (for example `audit.2026-01-31T09-00-00.jsonl`). ghdag does not delete `audit.jsonl` or any rotated audit file.
+- `ghdag cleanup` moves completed task orders, results and stderr under `<archive>/YYYY-MM/` (orphans under `<archive>/YYYY-MM/orphan/`) and removes the matching `exec.jsonl` lines and done markers. It does **not** modify `audit.jsonl` or existing archive contents. How long to keep records, where, and when to delete or copy them off-site is the operator's decision.
 
 ## API Stability
 
