@@ -97,6 +97,11 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
     try:
         with path.open(encoding="utf-8") as f:
             data = yaml.safe_load(f)
+    except UnicodeDecodeError as exc:
+        raise ConfigLoadError(
+            f"Cannot load models file {path}: file is not valid UTF-8: {exc}",
+            hint=f"save {path} as UTF-8",
+        ) from exc
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigLoadError(
             f"Cannot load models file {path}: {exc}", hint=f"fix or remove {path}"

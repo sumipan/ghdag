@@ -74,6 +74,12 @@ def load_nodes(path: str | Path) -> list[NodeSpec]:
         )
     try:
         raw = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise GhdagError(
+            f"nodes file {p} is not valid UTF-8: {exc}",
+            code="NODES_FILE_INVALID",
+            hint=f"save {p} as UTF-8",
+        ) from exc
     except OSError as exc:
         raise GhdagError(
             f"nodes file not found or not readable: {p}: {exc}",

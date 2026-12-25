@@ -38,6 +38,12 @@ def _load_config(path: str) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
+    except UnicodeDecodeError as exc:
+        raise ConfigError(
+            f"cannot load vcs config {path}: file is not valid UTF-8: {exc}",
+            code="VCS_CONFIG_INVALID",
+            hint=f"save {path} as UTF-8",
+        ) from exc
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(
             f"cannot load vcs config {path}: {exc}",

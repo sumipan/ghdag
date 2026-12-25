@@ -252,6 +252,12 @@ def load_language_pack(path: str | Path) -> LanguagePack:
     )
     try:
         text = source.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise GhdagError(
+            f"language pack {source} is not valid UTF-8: {exc}",
+            code="LANGUAGE_PACK_UNREADABLE",
+            hint=unreadable_hint,
+        ) from exc
     except OSError as exc:
         raise GhdagError(
             f"cannot read language pack {source}: {exc}",

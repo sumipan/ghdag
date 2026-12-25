@@ -124,7 +124,7 @@ class WorkflowLoadResult:
 def _peek_workflow_name(path: Path) -> str | None:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except yaml.YAMLError:
+    except (yaml.YAMLError, UnicodeDecodeError):
         return None
     if isinstance(data, dict):
         name = data.get("name")
@@ -332,6 +332,12 @@ def load_workflow_file(path: str | Path) -> WorkflowConfig:
     path = Path(path)
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as e:
+        raise ValidationError(
+            f"YAML parse error ({path}): file is not valid UTF-8: {e}",
+            code="WORKFLOW_YAML_PARSE",
+            hint=f"save {path} as UTF-8",
+        ) from e
     except yaml.YAMLError as e:
         raise ValidationError(
             f"YAML parse error ({path.name}): {e}",

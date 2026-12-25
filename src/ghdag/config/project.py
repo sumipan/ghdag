@@ -86,6 +86,12 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
     if config_path.is_file():
         try:
             raw = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        except UnicodeDecodeError as exc:
+            raise ConfigError(
+                f"{config_path}: file is not valid UTF-8: {exc}",
+                code="PROJECT_CONFIG_INVALID",
+                hint=f"save {config_path} as UTF-8",
+            ) from exc
         except yaml.YAMLError as exc:
             raise ConfigError(
                 f"{config_path}: invalid YAML: {exc}",
