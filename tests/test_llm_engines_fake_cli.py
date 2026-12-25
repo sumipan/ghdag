@@ -1,0 +1,285 @@
+"""``ghdag.llm.call`` against fake ``sh`` engine CLIs that are alone on ``PATH``.
+
+Only the CLI boundary is faked: each engine binary is a small script under
+``tmp_path`` and nothing in the ``ghdag`` package is patched.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from ghdag.core.exceptions import ConfigError
+from ghdag.core.models.metrics import FailureClass
+from ghdag.llm import ENGINE_SPECS, TEXT_ONLY, EngineCapabilityError, call
+from ghdag.llm.engines import TIMEOUT_RETURNCODE
+from ghdag.quota import QuotaGate
+
+FIXTURES = Path(__file__).parent / "fixtures" / "cli_output"
+STDOUT_MARK = "--- stdout ---"
+STDERR_MARK = "--- stderr ---"
+
+
+def _fixture_engines() -> list:
+    return [s for s in ENGINE_SPECS.values() if (FIXTURES / s.name / "success.txt").is_file()]
+
+
+STREAM = next(s for s in _fixture_engines() if not s.stall_guard)
+STALL = next(s for s in _fixture_engines() if s.stall_guard)
+NO_RESUME = next(
+    s for s in ENGINE_SPECS.values()
+    if "resume" in (s.unsupported_permission_attrs - s.ignored_permission_attrs)
+)
+ENGINES = [STREAM, STALL]
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    monkeypatch.setenv("PATH", str(bin_dir))
+    monkeypatch.chdir(tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    return tmp_path
+
+
+def write_fake_cli(bin_dir: Path, name: str, script_body: str, executable: bool = True) -> Path:
+    path = bin_dir / name
+    path.write_text("#!/bin/sh\n/bin/cat > /dev/null\n" + script_body + "\n")
+    path.chmod(0o755 if executable else 0o644)
+    return path
+
+
+def fixture_stdout(spec) -> str:
+    text = (FIXTURES / spec.name / "success.txt").read_text()
+    out = text.split(STDOUT_MARK + "\n", 1)[1]
+    return out.split("\n" + STDERR_MARK, 1)[0] + "\n"
+
+
+def install_success(tmp: Path, spec, marker: str | None = None, stdout: str | None = None) -> Path:
+    out = tmp / f"{spec.name}.out"
+    out.write_text(fixture_stdout(spec) if stdout is None else stdout)
+    body = f"/bin/cat '{out}'\n"
+    if marker:
+        body = f"printf ran > '{tmp / marker}'\n" + body
+    return write_fake_cli(tmp / "bin", spec.cli, body)
+
+
+def install_failing(tmp: Path, spec, stderr: str, marker: str | None = None) -> Path:
+    body = f"printf '%s\\n' \"{stderr}\" >&2\nexit 1\n"
+    if marker:
+        body = f"printf ran > '{tmp / marker}'\n" + body
+    return write_fake_cli(tmp / "bin", spec.cli, body)
+
+
+def result_line(stdout: str) -> dict:
+    lines = [json.loads(ln) for ln in stdout.splitlines() if ln.startswith("{")]
+    return [d for d in lines if d.get("type") == "result"][-1]
+
+
+def route_of(*specs):
+    return [(s.name, None) for s in specs]
+
+
+def gate_of(tmp: Path) -> QuotaGate:
+    return QuotaGate(tmp / "quota.json")
+
+
+@pytest.mark.parametrize("spec", ENGINES, ids=lambda s: "stall" if s.stall_guard else "stream")
+def test_success_returns_result_text_session_and_cwd(env, spec):
+    out = env / f"{spec.name}.out"
+    out.write_text(fixture_stdout(spec))
+    write_fake_cli(env / "bin", spec.cli, f"pwd > '{env / 'pwd.txt'}'\n/bin/cat '{out}'")
+    work = env / "work"
+
+    result = call("hi", route=route_of(spec), cwd=work, timeout=5)
+
+    assert result.ok
+    final = result_line(fixture_stdout(spec))
+    if spec.stall_guard:
+        # Stream adapters may rebuild the text from assistant turns; the final
+        # answer must still close the body.
+        assert result.body.endswith(final["result"].splitlines()[-1])
+    else:
+        assert result.body == final["result"]
+    assert result.body != fixture_stdout(spec)
+    assert result.session_id == final["session_id"]
+    assert result.engine_used == spec.name
+    assert (env / "pwd.txt").read_text().strip() == str(work)
+
+
+def test_binary_not_on_path_is_exit_127(env):
+    result = call("hi", route=route_of(STREAM), timeout=5)
+
+    assert result.returncode == 127
+    assert result.failure_class is FailureClass.ENGINE_ENVIRONMENT_ERROR
+    assert "command not found" in result.stderr
+
+
+def test_non_executable_binary_is_exit_126(env):
+    write_fake_cli(env / "bin", STREAM.cli, "exit 0", executable=False)
+
+    result = call("hi", route=route_of(STREAM), timeout=5)
+
+    assert result.returncode == 126
+    assert "permission denied" in result.stderr
+    assert result.failure_class is FailureClass.ENGINE_ENVIRONMENT_ERROR
+
+
+def test_missing_cwd_raises_instead_of_launch_failure(env):
+    write_fake_cli(env / "bin", STREAM.cli, "exit 0")
+
+    with pytest.raises(FileNotFoundError):
+        call("hi", route=route_of(STREAM), cwd=env / "nope", timeout=5)
+
+
+@pytest.mark.parametrize("spec", ENGINES, ids=lambda s: "stall" if s.stall_guard else "stream")
+def test_timeout_keeps_partial_output(env, spec):
+    write_fake_cli(env / "bin", spec.cli, "printf 'partial-marker\\n'\nexec /bin/sleep 5")
+
+    result = call("hi", route=route_of(spec), timeout=0.5)
+
+    assert result.timed_out
+    assert result.returncode == TIMEOUT_RETURNCODE
+    assert "partial-marker" in result.stdout
+    assert any(ln.startswith("TIMEOUT:") for ln in result.stderr.splitlines())
+
+
+def test_environment_error_falls_back_to_next_route_entry(env):
+    install_success(env, STALL)
+
+    result = call("hi", route=route_of(STREAM, STALL), timeout=5)
+
+    assert result.ok
+    assert result.engine_used == STALL.name
+    assert result.attempts == 2
+
+
+def test_unclassified_failure_does_not_fall_back(env):
+    install_failing(env, STREAM, "boom")
+    install_success(env, STALL, marker="second.ran")
+
+    result = call("hi", route=route_of(STREAM, STALL), timeout=5)
+
+    assert not result.ok
+    assert result.engine_used == STREAM.name
+    assert result.attempts == 1
+    assert not (env / "second.ran").exists()
+
+
+def test_quota_failure_pauses_engine_and_later_calls_skip_it(env):
+    gate = gate_of(env)
+    install_failing(env, STREAM, "You've hit your session limit", marker="first.ran")
+    install_success(env, STALL)
+
+    first = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+
+    assert first.failure_class is FailureClass.QUOTA_EXHAUSTED
+    assert first.quota_reported
+    assert gate.snapshot().engines[STREAM.name].status == "paused"
+
+    (env / "first.ran").unlink()
+    second = call("hi", route=route_of(STREAM, STALL), timeout=5, quota_gate=gate)
+
+    assert second.ok
+    assert second.engine_used == STALL.name
+    assert not (env / "first.ran").exists()
+
+
+def test_auth_failure_pauses_only_on_second_strike(env):
+    gate = gate_of(env)
+    install_failing(env, STREAM, "authentication_error")
+
+    first = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+
+    assert first.failure_class is FailureClass.AUTH
+    assert not first.quota_reported
+    assert gate.auth_strike_count(engine=STREAM.name) == 1
+    assert STREAM.name not in gate.snapshot().engines or (
+        gate.snapshot().engines[STREAM.name].status != "paused"
+    )
+
+    second = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+
+    assert second.quota_reported
+    assert gate.snapshot().engines[STREAM.name].status == "paused"
+
+
+def test_success_records_usage_windows_and_resets_auth_strikes(env):
+    gate = gate_of(env)
+    gate.increment_auth_strike(engine=STREAM.name, observed_at=datetime.now(timezone.utc))
+    assert gate.auth_strike_count(engine=STREAM.name) == 1
+    install_success(env, STREAM)
+
+    result = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+
+    assert result.ok
+    assert gate.read_state()["usage"][STREAM.name]["windows"]
+    assert gate.auth_strike_count(engine=STREAM.name) == 0
+
+
+def test_all_candidates_paused_returns_without_running_anything(env):
+    gate = gate_of(env)
+    install_failing(env, STREAM, "You've hit your session limit", marker="first.ran")
+    call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+    (env / "first.ran").unlink()
+
+    result = call("hi", route=route_of(STREAM), timeout=5, quota_gate=gate)
+
+    assert result.attempts == 0
+    assert result.failure_class is FailureClass.QUOTA_EXHAUSTED
+    assert STREAM.name in result.stderr
+    assert not (env / "first.ran").exists()
+
+
+def test_resume_on_unsupported_engine_raises_before_launch(env):
+    write_fake_cli(env / "bin", NO_RESUME.cli, f"printf ran > '{env / 'ran'}'")
+
+    with pytest.raises(EngineCapabilityError):
+        call("hi", route=[(NO_RESUME.name, "m")], resume_session_id="s1", timeout=5)
+
+    assert not (env / "ran").exists()
+
+
+def test_empty_route_raises_config_error(env):
+    with pytest.raises(ConfigError):
+        call("hi", route=[])
+
+
+def _stream_with_result(text: str) -> str:
+    events = [
+        {"type": "system", "subtype": "init", "session_id": "sid"},
+        {"type": "result", "subtype": "success", "is_error": False,
+         "result": text, "session_id": "sid"},
+    ]
+    return "".join(json.dumps(e) + "\n" for e in events)
+
+
+def test_json_output_format_extracts_json_body_and_keeps_raw_stream(env):
+    payload = json.dumps({"answer": 1})
+    raw = _stream_with_result(payload)
+    install_success(env, STREAM, stdout=raw)
+    permission = dataclasses.replace(TEXT_ONLY, output_format="json")
+
+    result = call("hi", route=route_of(STREAM), permission=permission, timeout=5)
+
+    assert result.ok
+    assert json.loads(result.body) == {"answer": 1}
+    assert result.raw_stdout == raw
+
+
+def test_stream_mode_keeps_original_stream_and_returns_final_text(env):
+    raw = _stream_with_result("final text")
+    install_success(env, STREAM, stdout=raw)
+    permission = dataclasses.replace(TEXT_ONLY, stream=True)
+
+    result = call("hi", route=route_of(STREAM), permission=permission, timeout=5)
+
+    assert result.ok
+    assert result.raw_stdout == raw
+    assert result.body == "final text"
