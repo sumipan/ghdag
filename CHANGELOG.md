@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `ghdag run` reports a directory or unopenable `exec.jsonl` path as `EXEC_JSONL_NOT_A_FILE` / `EXEC_JSONL_UNREADABLE` instead of a traceback.
+- `ghdag ui` no longer ends in a traceback for three startup failures. A missing `--repo-root` directory raises `UI_REPO_ROOT_NOT_FOUND` (exit 2), a bind failure such as a port in use raises `UI_BIND_FAILED` (exit 1), and a missing bundled static file raises `InputFileNotFoundError` (`INPUT_FILE_NOT_FOUND`, exit 3). Each prints `error[<CODE>]:` with a `hint:` line.
 
 ## 0.168.0 - 2026-12-25
 

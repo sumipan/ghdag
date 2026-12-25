@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 from ghdag.config.env import RuntimePaths, resolve_runtime_paths
 from ghdag.config.language import LanguagePack, get_language_pack
+from ghdag.core.exceptions import GhdagError, InputFileNotFoundError
 from ghdag.io.audit_query import get_correlation_top_n
 
 from .dashboard import (
@@ -63,9 +64,9 @@ def _get_github_base_url(repo_root: Path) -> str | None:
 def _read_static(filename: str) -> bytes:
     path = _STATIC_DIR / filename
     if not path.exists():
-        raise FileNotFoundError(
-            f"Static asset missing: {path}. "
-            "Reinstall ghdag from PyPI/git URL (not editable) to get bundled assets."
+        raise InputFileNotFoundError(
+            f"Static asset missing: {path}",
+            hint="Reinstall ghdag from PyPI/git URL (not editable) to get bundled assets.",
         )
     return path.read_bytes()
 
@@ -477,7 +478,14 @@ def run_server(
                 return
             super().handle_error(request, client_address)
 
-    server = _ThreadingHTTPServer((host, port), _Handler)
+    try:
+        server = _ThreadingHTTPServer((host, port), _Handler)
+    except OSError as exc:
+        raise GhdagError(
+            f"cannot bind {host}:{port}: {exc.strerror or exc}",
+            code="UI_BIND_FAILED",
+            hint=f"pass --port with a free port, or stop the process that uses {host}:{port}",
+        ) from exc
     logger.info("ghdag ui: http://%s:%d (repo: %s)", host, port, repo_root)
     print(f"ghdag ui: http://{host}:{port}  (repo: {repo_root})")
     try:

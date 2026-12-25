@@ -7,12 +7,20 @@ import os
 from pathlib import Path
 from typing import cast
 
+from ghdag.core.exceptions import CliUsageError
+
 
 def cmd_ui(args) -> None:
     """ghdag ui: launch the Web UI dashboard."""
     from ghdag.ui.server import run_server
 
     repo_root = Path(args.repo_root).resolve()
+    if not repo_root.is_dir():
+        raise CliUsageError(
+            f"directory not found: {repo_root}",
+            code="UI_REPO_ROOT_NOT_FOUND",
+            hint="pass --repo-root PATH pointing to an existing directory",
+        )
     os.chdir(repo_root)
 
     run_server(
