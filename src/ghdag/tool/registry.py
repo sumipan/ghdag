@@ -6,6 +6,7 @@ import importlib.util
 import re
 from pathlib import Path
 
+from ghdag.core.exceptions import InputFileNotFoundError
 from ghdag.tool.exceptions import ToolRegistryError
 from ghdag.tool.schema import ToolDef
 
@@ -27,7 +28,10 @@ class ToolRegistry:
             ToolRegistryError: On a file naming violation or duplicate Tool names.
         """
         if not path.exists():
-            raise FileNotFoundError(f"Directory not found: {path}")
+            raise InputFileNotFoundError(
+                f"Directory not found: {path}",
+                hint="Check the path exists and is a directory",
+            )
 
         tools: dict[str, ToolDef] = {}
         sources: dict[str, Path] = {}

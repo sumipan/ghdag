@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import IO
 
-from ghdag.core.exceptions import RunnerLockedError
+from ghdag.core.exceptions import ConfigError, RunnerLockedError
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -66,7 +66,11 @@ class DagEngine:
         )
         quota_state_path = config.quota_state_path
         if quota_state_path is None:
-            raise ValueError("DagConfig.quota_state_path must be set")
+            raise ConfigError(
+                "DagConfig.quota_state_path must be set",
+                code="DAG_QUOTA_STATE_PATH_MISSING",
+                hint="Set quota_state_path on DagConfig",
+            )
         self._launcher = TaskLauncher(
             config, self._hooks, self._circuit_breaker,
             self._fanout_manager, self._run_promote,

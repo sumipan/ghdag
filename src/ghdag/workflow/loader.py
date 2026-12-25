@@ -14,7 +14,7 @@ import yaml
 
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.engine_spec import ENGINE_SPECS
-from ghdag.core.exceptions import ConfigError
+from ghdag.core.exceptions import ConfigError, InputFileNotFoundError
 from ghdag.core.models.workflow import (
     HANDLER_KEYS,
     NONTERMINAL_CLOSED_KEYS,
@@ -228,7 +228,10 @@ def collect_workflows(directory: str | Path) -> WorkflowLoadResult:
     """Load each workflow file independently, collecting validation failures."""
     directory = Path(directory)
     if not directory.exists():
-        raise FileNotFoundError(f"Directory not found: {directory}")
+        raise InputFileNotFoundError(
+            f"Directory not found: {directory}",
+            hint="Check the path exists and is a directory",
+        )
 
     base = directory.resolve()
     loaded: dict[Path, WorkflowConfig] = {}
@@ -292,7 +295,10 @@ def load_workflows(directory: str | Path) -> list[WorkflowConfig]:
     """
     directory = Path(directory)
     if not directory.exists():
-        raise FileNotFoundError(f"Directory not found: {directory}")
+        raise InputFileNotFoundError(
+            f"Directory not found: {directory}",
+            hint="Check the path exists and is a directory",
+        )
 
     flat_failures = _flat_file_failures(directory)
     if flat_failures:

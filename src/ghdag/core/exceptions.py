@@ -155,6 +155,13 @@ class InputFileNotFoundError(GhdagError, FileNotFoundError):
     exit_code = 3
 
 
+class ForgeLockTimeoutError(GhdagError, TimeoutError):
+    """A LocalForge lock file could not be acquired before the deadline."""
+
+    code = "FORGE_LOCK_TIMEOUT"
+    exit_code = 1
+
+
 class ForgeCapabilityError(GhdagError, NotImplementedError):
     """The forge backend does not support the requested operation."""
 

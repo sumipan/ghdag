@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ghdag.config.env import resolve_runtime_paths
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import GhdagError, InputFileNotFoundError
 from ghdag.core.models.dag import Task
 from ghdag.core.ports.quota import QuotaAdmissionPort
 from ghdag.io.atomic import file_lock
@@ -534,7 +534,9 @@ def validate(exec_jsonl_path: Path) -> list[tuple[int, str]]:
     """Return [(1-based lineno, text), ...] for lines that fail json.loads."""
     path = Path(exec_jsonl_path)
     if not path.exists():
-        raise FileNotFoundError(path)
+        raise InputFileNotFoundError(
+            str(path), hint="Check the exec.jsonl path exists"
+        )
 
     invalid: list[tuple[int, str]] = []
     with open(path, encoding="utf-8") as f:

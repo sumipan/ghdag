@@ -48,3 +48,34 @@ def test_pr_ready(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps({"errors": ["boom"]}).encode()))
     exc = _raises("GITHUB_GRAPHQL_ERROR", lambda: client.pr_ready(7), GitHubGraphQLError, GitHubApiError, hint=False)
     assert str(exc) == "GraphQL error: ['boom']" and exc.status_code == 200 and isinstance(exc, RuntimeError)
+def test_missing_path_sites(tmp_path):
+    from ghdag.io.exec_jsonl import validate
+    from ghdag.tool.registry import ToolRegistry
+    from ghdag.workflow.loader import collect_workflows
+    missing = tmp_path / "nope"
+    for fn in (lambda: collect_workflows(missing), lambda: ToolRegistry.discover(missing), lambda: validate(missing)):
+        _raises("INPUT_FILE_NOT_FOUND", fn, InputFileNotFoundError, FileNotFoundError)
+def test_dag_engine_quota_state_path_missing(tmp_path):
+    from ghdag.dag.engine import DagConfig, DagEngine
+    config = DagConfig(exec_jsonl_path=tmp_path / "q")
+    config.quota_state_path = None
+    exc = _raises("DAG_QUOTA_STATE_PATH_MISSING", lambda: DagEngine(config), ConfigError, ValueError)
+    assert str(exc) == "DagConfig.quota_state_path must be set"
+def test_local_forge_lock_timeouts(tmp_path, monkeypatch):
+    from ghdag.core.exceptions import ForgeLockTimeoutError
+    forge = LocalForge(tmp_path)
+    ticks = iter(range(0, 10_000, 31))
+    monkeypatch.setattr("ghdag.forge.local.time.monotonic", lambda: next(ticks))
+    forge._forge.mkdir(parents=True, exist_ok=True)
+    forge._lock_path.touch()
+    exc = _raises("FORGE_LOCK_TIMEOUT", forge._allocate_number, ForgeLockTimeoutError, TimeoutError)
+    assert "forge counter lock" in str(exc)
+    forge._issues_dir.mkdir(parents=True, exist_ok=True)
+    (forge._issues_dir / "1.comments.lock").touch()
+    def enter():
+        with forge._comments_lock(1): pass
+    exc = _raises("FORGE_LOCK_TIMEOUT", enter, ForgeLockTimeoutError, TimeoutError)
+    assert "comment lock" in str(exc)
+def test_builtin_catch_compat(tmp_path):
+    from ghdag.tool.registry import ToolRegistry
+    with pytest.raises(FileNotFoundError): ToolRegistry.discover(tmp_path / "nope")

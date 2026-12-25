@@ -22,7 +22,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
-from ghdag.core.exceptions import ConfigError, ForgeCapabilityError, GitHubApiError
+from ghdag.core.exceptions import (
+    ConfigError,
+    ForgeCapabilityError,
+    ForgeLockTimeoutError,
+    GitHubApiError,
+)
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS
 from ghdag.io.atomic import atomic_write_text
 
@@ -97,8 +102,9 @@ class LocalForge:
                 )
             except FileExistsError:
                 if time.monotonic() > deadline:
-                    raise TimeoutError(
-                        f"timed out waiting for forge counter lock at {self._lock_path}"
+                    raise ForgeLockTimeoutError(
+                        f"timed out waiting for forge counter lock at {self._lock_path}",
+                        hint="Remove a stale lock file if no other process holds it",
                     )
                 time.sleep(0.01)
                 continue
@@ -134,8 +140,9 @@ class LocalForge:
                 break
             except FileExistsError:
                 if time.monotonic() > deadline:
-                    raise TimeoutError(
-                        f"timed out waiting for comment lock at {lock_path}"
+                    raise ForgeLockTimeoutError(
+                        f"timed out waiting for comment lock at {lock_path}",
+                        hint="Remove a stale lock file if no other process holds it",
                     )
                 time.sleep(0.01)
         try:
