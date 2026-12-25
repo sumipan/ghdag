@@ -12,22 +12,6 @@ from ghdag.io.done import is_done as _is_done
 from ghdag.io.done import mark_done as _mark_done
 
 
-def validate_exec_jsonl(exec_jsonl_path: Path) -> list[tuple[int, str]]:
-    """Validate each line of exec.jsonl with json.loads() and return the failing lines.
-
-    Args:
-        exec_jsonl_path: path to exec.jsonl
-    Returns:
-        [(1-based line number, invalid line text), ...]
-        Empty and whitespace-only lines are skipped and not reported.
-    Raises:
-        FileNotFoundError: if exec_jsonl_path does not exist
-    """
-    from ghdag.io import exec_jsonl
-
-    return exec_jsonl.validate(Path(exec_jsonl_path))
-
-
 def repair_exec_jsonl(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
     """Remove lines that json.loads() cannot parse from exec.jsonl.
 

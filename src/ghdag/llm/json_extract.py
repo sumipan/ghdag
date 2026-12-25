@@ -6,7 +6,7 @@ import json
 
 from ghdag.core.exceptions import LLMParseError
 
-__all__ = ["extract_json", "extract_json_text"]
+__all__ = ["extract_json_text"]
 
 
 def extract_json_text(text: str) -> str:
@@ -46,11 +46,6 @@ def extract_json_text(text: str) -> str:
     except json.JSONDecodeError as e:
         raise LLMParseError(raw=text, reason=str(e)) from e
     return stripped
-
-
-def extract_json(text: str):
-    """Parse JSON extracted from ``text``."""
-    return json.loads(extract_json_text(text))
 
 
 def _fence_bodies(text: str) -> list[str]:

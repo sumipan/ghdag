@@ -140,7 +140,6 @@ __all__ = [
     "read",
     "parse",
     "parse_with_skipped",
-    "parse_as_dict",
     "check_idempotency",
     "find_records_by_idempotency_key",
     "append",
@@ -262,29 +261,6 @@ def parse(text: str) -> list[Task]:
     """Parse JSONL text into a Task list (duplicate uuid → last line wins)."""
     tasks, _skipped = parse_with_skipped(text)
     return tasks
-
-
-def parse_as_dict(exec_jsonl_path: Path) -> dict[str, str]:
-    """Return {uuid: command} from exec.jsonl."""
-    path = Path(exec_jsonl_path)
-    if not path.exists():
-        return {}
-
-    result: dict[str, str] = {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            try:
-                data = json.loads(stripped)
-            except json.JSONDecodeError:
-                continue
-            uuid = data.get("uuid")
-            command = data.get("command")
-            if uuid and command:
-                result[uuid] = command
-    return result
 
 
 def check_idempotency(exec_jsonl_path: Path, key: str) -> bool:

@@ -399,8 +399,8 @@ Top-level modules without `__all__`:
 
 | Module | Names |
 |---|---|
-| `ghdag.maintenance` | `validate_exec_jsonl(exec_jsonl_path)`, `repair_exec_jsonl(exec_jsonl_path, *, dry_run=False)`, `repair_jobs_done(exec_jsonl_path, done_dir, *, dry_run=False)` |
-| `ghdag.github_client` | `create_github_client`, `create_github_clients(*, token=None, rate_limit_max_wait_sec=None)` |
+| `ghdag.maintenance` | `repair_exec_jsonl(exec_jsonl_path, *, dry_run=False)`, `repair_jobs_done(exec_jsonl_path, done_dir, *, dry_run=False)` |
+| `ghdag.github_client` | `create_github_clients(*, token=None, rate_limit_max_wait_sec=None)` |
 
 ### `TaskResult`
 

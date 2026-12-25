@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- **Breaking:** Removed the unused functions `ghdag.io.exec_jsonl.parse_as_dict`, `ghdag.io.audit_query.get_latest_status`, `ghdag.llm.json_extract.extract_json`, `ghdag.maintenance.validate_exec_jsonl` and `ghdag.github_client.create_github_client`. Migration: for `parse_as_dict`, build the mapping from the tasks returned by `ghdag.io.exec_jsonl.parse(text)`; for `get_latest_status`, read `status` of the last item of `read_task_exit_events(audit_path, correlation_id=...)`; for `extract_json`, use `json.loads(extract_json_text(text))`; for `validate_exec_jsonl`, use `ghdag.io.exec_jsonl.validate(path)`; for `create_github_client`, use `create_github_clients(...)[0]` or `GitHubClient(token=..., repo="owner/name")`.
 - **Breaking:** Removed the unused methods `TaskQueue.remove_idempotency_for_handler`, `SessionStore.invalidate`, `SessionStore.gc`, `QuotaGate.auth_strike_count` and `LocalForge._write_pull`. Migration: read `QuotaGate.read_state()["auth_strikes"]` (a missing engine means 0) instead of `auth_strike_count`. The other four have no replacement.
 - **Breaking:** `ghdag.pipeline.status.label_for_done` (also re-exported from `ghdag.ui.monitor`) and `ghdag.dag.parse_wait_quota_signal` are removed; nothing in the package called them. Use `ghdag.pipeline.status.task_status` / `ghdag.status` instead of `label_for_done`, and `ghdag.dag._util.parse_wait_reply_signal` (check `kind == "quota"`) instead of `parse_wait_quota_signal`.
 

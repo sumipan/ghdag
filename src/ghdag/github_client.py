@@ -1324,23 +1324,6 @@ class GitHubClient:
         return cast(dict[str, Any], self._request("GET", "/rate_limit"))
 
 
-def create_github_client(
-    *,
-    token: str | None = None,
-    owner: str | None = None,
-    repo: str | None = None,
-) -> ForgePort:
-    """Create a client for a single repository.
-
-    If owner/repo is not given, the first entry of GITHUB_REPOSITORIES is used.
-    """
-    token_value = _resolve_token(token)
-    if owner and repo:
-        return GitHubClient(token=token_value, repo=f"{owner}/{repo}")
-    resolved_owner, resolved_repo = _resolve_repos()[0]
-    return GitHubClient(token=token_value, repo=f"{resolved_owner}/{resolved_repo}")
-
-
 def create_github_clients(
     *,
     token: str | None = None,

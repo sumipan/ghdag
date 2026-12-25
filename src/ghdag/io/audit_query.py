@@ -14,7 +14,6 @@ __all__ = [
     "RateLimitSnapshot",
     "detect_correlation_bursts",
     "get_correlation_top_n",
-    "get_latest_status",
     "read_audit_records",
     "read_latest_rate_limit",
     "read_task_exit_events",
@@ -179,14 +178,6 @@ def read_task_exit_events(
         results = results[-limit:]
 
     return results
-
-
-def get_latest_status(audit_path: Path, correlation_id: str) -> str | None:
-    """Return the latest status for correlation_id. None means not recorded."""
-    events = read_task_exit_events(audit_path, correlation_id=correlation_id)
-    if not events:
-        return None
-    return events[-1].get("status")
 
 
 def _aggregate_correlation_counts(events: list[dict]) -> list[dict]:
