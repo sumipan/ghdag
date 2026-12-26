@@ -123,7 +123,7 @@ def test_long_line_across_blocks(tmp_path, monkeypatch):
 def test_multibyte_across_boundary(tmp_path, monkeypatch, pad):
     monkeypatch.setattr(audit_query, "_TAIL_BLOCK_SIZE", 16)
     cur = tmp_path / "audit.jsonl"
-    cid = "a" * pad + "日本語é" * 5
+    cid = "a" * pad + "\u65e5\u672c\u8a9e\u00e9" * 5
     cur.write_text(_row(correlation_id=cid) + "\n", encoding="utf-8")
     assert read_latest_rate_limit(cur).correlation_id == cid
 
