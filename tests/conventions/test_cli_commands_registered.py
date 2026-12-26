@@ -12,8 +12,12 @@ from ghdag.cli.main import _build_parser, main
 ROOT = Path(__file__).resolve().parents[2]
 
 _PROG = r"(?:python3? -m ghdag(?![\w.])|ghdag(?![\w.-]))"
-_START = re.compile(r"(?:^|&&|\|\||;|\||\$\()\s*(?:[$#]\s+)?(" + _PROG + r"[^`]*)")
-_ANY = re.compile(r"(?<![\w./-])(" + _PROG + r"[^\n]*)")
+_SEP = r"&&|\|\||;|\||\$\("
+_START = re.compile(
+    r"(?:^|" + _SEP + r")\s*(?:[$#]\s+)?(" + _PROG + r"(?:(?!" + _SEP + r")[^`])*)"
+)
+_NEXT = r"(?<![\w./-])ghdag(?![\w.-])"
+_ANY = re.compile(r"(?<![\w./-])(" + _PROG + r"(?:(?!" + _NEXT + r")[^\n])*)")
 _SPAN = re.compile(r"`([^`\n]+)`")
 _WORD = re.compile(r"[a-z][a-z0-9-]*$")
 
@@ -75,9 +79,12 @@ def command_words(command: str) -> tuple[str, ...]:
         tokens = tokens[2:]
     words: list[str] = []
     for tok in tokens[1:]:
-        if not _WORD.match(tok):
+        bare = tok.rstrip(",.;:!?)")
+        if not _WORD.match(bare):
             break
-        words.append(tok)
+        words.append(bare)
+        if bare != tok:
+            break
     return tuple(words)
 
 
@@ -171,3 +178,13 @@ def test_prose_is_not_a_command():
     assert markdown_commands("`python -m ghdag.workflow.render x`") == []
     assert hint_commands("Reinstall from PyPI") == []
     assert not command_words("ghdag UI")
+
+
+def test_every_command_in_a_chunk_is_collected():
+    found = markdown_commands("```\nghdag validate x && ghdag frobnicate\n```")
+    assert [command_words(c) for _, c in found] == [("validate", "x"), ("frobnicate",)]
+    assert hint_commands("run ghdag status, then ghdag frobnicate") == [
+        "ghdag status, then",
+        "ghdag frobnicate",
+    ]
+    assert command_words("ghdag status, then") == ("status",)
