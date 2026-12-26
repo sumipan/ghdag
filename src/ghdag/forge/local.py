@@ -4,10 +4,10 @@ Data layout under ``<root>/.forge/``:
 
 - ``issues/<n>.json`` — title / body / labels / state / milestone
 - ``issues/<n>.comments.jsonl`` — one JSON object per comment
-- ``issues/<n>.comments.lock`` — per-Issue comment write lock (``fcntl.flock`` via ``ghdag.io.file_lock``; file stays)
+- ``issues/<n>.comments.lock`` — per-Issue comment write lock (``flock`` via ``ghdag.io.file_lock``; file stays)
 - ``pulls/<n>.json`` — head / base / state / merged / title / body
 - ``milestones.json`` — milestone list
-- ``counter`` — shared Issue/PR number allocator (``fcntl.flock`` via ``ghdag.io.file_lock``; file stays)
+- ``counter`` — shared Issue/PR number allocator (``flock`` via ``ghdag.io.file_lock``; file stays)
 """
 
 from __future__ import annotations
