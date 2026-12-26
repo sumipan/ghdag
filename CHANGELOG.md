@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The `ghdag-mcp` skill, bundled at `ghdag/mcp/skills/ghdag-mcp/SKILL.md`, explains how to use the MCP tools and what to do after a timeout. `ghdag mcp` now returns `initialize` instructions that name the skill and its installed path.
 - Codex CLI output fixtures under `tests/fixtures/cli_output/codex/` and a test that parses them through the codex output adapter.
 
 ### Changed

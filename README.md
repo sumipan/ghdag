@@ -50,7 +50,7 @@ pip install -e ".[dev]"
 |---|---|
 | Console script | `ghdag` -> `ghdag.cli:main` (also `python -m ghdag`) |
 | Dependencies | `[project]` and `[project.optional-dependencies]` in `pyproject.toml` (the `dev` extra holds the test and lint tools) |
-| Package data | `ghdag/py.typed`, `ghdag/ui/static/*`, `ghdag/schemas/*.json` |
+| Package data | `ghdag/py.typed`, `ghdag/ui/static/*`, `ghdag/schemas/*.json`, `ghdag/mcp/skills/ghdag-mcp/SKILL.md` |
 
 GitHub access uses the standard library (`urllib`). ghdag needs neither `requests` nor the `gh` CLI.
 
@@ -767,6 +767,12 @@ Pass a nodes file with `ghdag run --nodes PATH` to run steps on other machines; 
 | `ghdag_enqueue` | `steps`: 1 to 20, each with `engine` and `command` or `prompt`; returns `{"uuids": {<step id>: <uuid>}}` |
 | `ghdag_status` | `uuids`: 1 to 100, or `issue` + `handler` + `workflow`; returns task states or the Issue run snapshot |
 | `ghdag_read` | `path` allowed by `--read-path`; read-only, capped at 64 KiB |
+
+The package ships the skill `ghdag-mcp` at `ghdag/mcp/skills/ghdag-mcp/SKILL.md`. It says when to use each tool, what to check before the call, how to read the result, and what to do after a timeout (poll `ghdag_status`, or run `ghdag audit-query --correlation-id <id>`; do not enqueue again). `initialize` returns short instructions with the absolute path of the installed file. To print the path on the host:
+
+```bash
+python -c "import importlib.resources as r; print(r.files('ghdag.mcp') / 'skills/ghdag-mcp/SKILL.md')"
+```
 
 Domain failures return `isError: true` with a `GhdagError.to_dict()` body, other tool exceptions the code `TOOL_FAILED`, and unknown tools JSON-RPC error `-32602`. `tools/list` has the full input schemas; `src/ghdag/operations.py` explains why other commands are not exposed.
 

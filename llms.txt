@@ -79,6 +79,10 @@ Print one with `ghdag schema show <name>`.
 - [language-pack](src/ghdag/schemas/language-pack.schema.json)
 - [quota-gate](src/ghdag/schemas/quota-gate.schema.json)
 
+## MCP
+
+- [ghdag-mcp skill](src/ghdag/mcp/skills/ghdag-mcp/SKILL.md): how to use `ghdag_enqueue`, `ghdag_status` and `ghdag_read`; installed at `ghdag/mcp/skills/ghdag-mcp/SKILL.md` and named in the `ghdag mcp` initialize instructions
+
 ## Optional
 
 - [CHANGELOG.md](CHANGELOG.md)

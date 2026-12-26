@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.resources
 import os
 import sys
 from pathlib import Path, PurePosixPath
@@ -14,6 +15,28 @@ from ghdag.mcp import McpServer
 from ghdag.mcp.tools import McpRuntime, McpToolRegistry
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
+
+
+SKILL_NAME = "ghdag-mcp"
+
+
+def skill_path() -> Path:
+    """Absolute path of the installed ghdag-mcp skill file."""
+    return Path(
+        str(importlib.resources.files("ghdag.mcp").joinpath("skills", SKILL_NAME, "SKILL.md"))
+    )
+
+
+def server_instructions() -> str:
+    """Short MCP server instructions that point to the bundled skill."""
+    return "\n".join(
+        [
+            "ghdag queues shell commands and agent runs on this repository and runs them in dependency order.",
+            "ghdag_enqueue returns task uuids at once and does not wait for the work; follow them with ghdag_status.",
+            "After a timeout or a lost reply, do not call ghdag_enqueue again; check first whether the tasks were queued.",
+            f"Read the skill {SKILL_NAME} before using these tools: {skill_path()}",
+        ]
+    )
 
 
 def _normalize_read_paths(paths: list[str] | None) -> frozenset[str]:
@@ -67,7 +90,7 @@ def cmd_mcp(args) -> None:
         repo_root=repo_root,
         read_paths=read_paths,
     )
-    server = McpServer(McpToolRegistry(runtime))
+    server = McpServer(McpToolRegistry(runtime), instructions=server_instructions())
     server.serve(sys.stdin, sys.stdout)
 
 

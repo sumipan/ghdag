@@ -40,6 +40,7 @@ where = ["src"]
 "ghdag.ui" = ["static/*"]
 "ghdag" = ["py.typed"]
 "ghdag.schemas" = ["*.json"]
+"ghdag.mcp" = ["skills/*/SKILL.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
