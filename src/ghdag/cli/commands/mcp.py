@@ -16,7 +16,6 @@ from ghdag.mcp.tools import McpRuntime, McpToolRegistry
 from ghdag.pipeline.order import InlineOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
 
-
 SKILL_NAME = "ghdag-mcp"
 
 
