@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import cast
 
+from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.core.exceptions import CliUsageError
 
 
@@ -42,12 +43,12 @@ def cmd_watch(args) -> None:
     workflows = list(load_result.loaded.values())
     for wf in workflows:
         wf.polling_interval = args.interval
-    if isinstance(args.pipeline_state_dir, str):
-        state_dir = args.pipeline_state_dir
-    elif exec_jsonl_resolved.parent.name == "jobs":
-        state_dir = str(exec_jsonl_resolved.parent.parent / ".pipeline-state")
-    else:
-        state_dir = ".pipeline-state"
+    state_dir = str(
+        resolve_pipeline_state_dir(
+            args.pipeline_state_dir if isinstance(args.pipeline_state_dir, str) else None,
+            exec_jsonl_resolved,
+        )
+    )
     order_builders = build_order_builders(workflows)
     default_order_builder = TemplateOrderBuilder(
         workflows_path.resolve() / "templates"

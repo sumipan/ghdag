@@ -8,7 +8,7 @@ import sys
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from ghdag.config.env import resolve_runtime_paths
+from ghdag.config.env import resolve_pipeline_state_dir, resolve_runtime_paths
 from ghdag.core.exceptions import ConfigError
 from ghdag.mcp import McpServer
 from ghdag.mcp.tools import McpRuntime, McpToolRegistry
@@ -45,12 +45,9 @@ def cmd_mcp(args) -> None:
         exec_jsonl = (repo_root / exec_jsonl).resolve()
     queue_dir = str(exec_jsonl.parent)
 
-    if args.pipeline_state_dir is not None:
-        state_dir = Path(args.pipeline_state_dir).resolve()
-    elif exec_jsonl.parent.name == "jobs":
-        state_dir = exec_jsonl.parent.parent / ".pipeline-state"
-    else:
-        state_dir = repo_root / ".pipeline-state"
+    state_dir = resolve_pipeline_state_dir(
+        args.pipeline_state_dir, exec_jsonl, base_dir=repo_root
+    ).resolve()
 
     read_paths = _normalize_read_paths(getattr(args, "read_path", None))
     os.chdir(repo_root)

@@ -23,6 +23,7 @@ __all__ = [
     "github_repositories_raw",
     "RuntimePaths",
     "resolve_runtime_paths",
+    "resolve_pipeline_state_dir",
     "ghdag_forge",
     "ghdag_forge_root",
     "ghdag_quota_view",
@@ -108,6 +109,26 @@ def resolve_runtime_paths(exec_jsonl_path: str | Path) -> RuntimePaths:
         quota_state_path=runtime_state / "quota-gate.json",
         audit_path=queue_dir / "audit.jsonl",
     )
+
+
+def resolve_pipeline_state_dir(
+    explicit: str | Path | None,
+    exec_jsonl_path: str | Path,
+    *,
+    base_dir: str | Path = ".",
+) -> Path:
+    """Return the pipeline state directory (no I/O besides path resolution).
+
+    ``explicit`` wins and is returned unresolved. Otherwise, when the
+    ``exec.jsonl`` lives in a directory named ``jobs``, the state directory is
+    ``<that directory's parent>/.pipeline-state``; else ``base_dir/.pipeline-state``.
+    """
+    if explicit is not None:
+        return Path(explicit)
+    queue_dir = Path(exec_jsonl_path).resolve().parent
+    if queue_dir.name == "jobs":
+        return queue_dir.parent / ".pipeline-state"
+    return Path(base_dir) / ".pipeline-state"
 
 
 def set_pending_env_denied_count(count: int) -> None:

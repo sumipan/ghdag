@@ -61,7 +61,6 @@ Module entry points ([Module entry points](README.md#module-entry-points)):
 - `python -m ghdag.github_cli`
 - `python -m ghdag.workflow.state_machine`
 - `python -m ghdag.workflow.render`
-- `python -m ghdag.cli.commands.metrics`
 
 ## Schemas
 

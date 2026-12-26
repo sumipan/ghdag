@@ -8,8 +8,19 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.cli.commands.trigger import _load_workflow_for_cli
 from ghdag.dag.recover import execute_recover, format_recover_plan, plan_recover, running_uuids_from_queue_dir
+
+
+def _hint_if_state_dir_missing(state_dir: Path) -> None:
+    if not state_dir.is_dir():
+        print(
+            f"hint: pipeline state directory not found: {state_dir}; "
+            "generation 0 is assumed. Pass --pipeline-state-dir PATH if the state "
+            "lives elsewhere.",
+            file=sys.stderr,
+        )
 
 
 def cmd_recover(args) -> None:
@@ -23,8 +34,13 @@ def cmd_recover(args) -> None:
     done_dir = queue_state_dir / "done"
     running_uuids = running_uuids_from_queue_dir(queue_state_dir)
 
+    state_dir = resolve_pipeline_state_dir(
+        args.pipeline_state_dir, exec_jsonl_resolved
+    ).resolve()
+    _hint_if_state_dir_missing(state_dir)
+
     plan = plan_recover(
-        state_dir=args.pipeline_state_dir or ".pipeline-state",
+        state_dir=str(state_dir),
         exec_jsonl_path=str(exec_jsonl_resolved),
         workflow_name=workflow.name,
         handler_name=handler_name,
@@ -136,7 +152,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory, the TaskQueue state (default: .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
     )
     recover_parser.add_argument(
         "--keep-results",

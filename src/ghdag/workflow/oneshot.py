@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.core.exceptions import CliUsageError, ConfigError
 from ghdag.core.models.workflow import WorkflowConfig
 
@@ -136,12 +137,7 @@ def trigger(
 
     exec_jsonl_resolved = Path(exec_jsonl_path).resolve()
     queue_dir = str(exec_jsonl_resolved.parent)
-    if state_dir is not None:
-        state_dir_str = str(state_dir)
-    elif exec_jsonl_resolved.parent.name == "jobs":
-        state_dir_str = str(exec_jsonl_resolved.parent.parent / ".pipeline-state")
-    else:
-        state_dir_str = ".pipeline-state"
+    state_dir_str = str(resolve_pipeline_state_dir(state_dir, exec_jsonl_resolved))
 
     order_builders = build_order_builders([wf])
     order_builder = order_builders[wf.name]

@@ -4,11 +4,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
 from pathlib import Path
 from typing import cast
 
+from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.core.exceptions import CliUsageError
+
+
+def _hint_if_state_dir_missing(state_dir: Path) -> None:
+    if not state_dir.is_dir():
+        print(
+            f"hint: pipeline state directory not found: {state_dir}; "
+            "generation 0 is assumed. Pass --pipeline-state-dir PATH if the state "
+            "lives elsewhere.",
+            file=sys.stderr,
+        )
 
 
 def cmd_status(args) -> None:
@@ -31,7 +43,7 @@ def cmd_status(args) -> None:
         if args.running_dir
         else queue_state_dir / "running"
     )
-    state_dir = Path(args.pipeline_state_dir or ".pipeline-state").resolve()
+    state_dir = resolve_pipeline_state_dir(args.pipeline_state_dir, exec_jsonl).resolve()
     audit_path = Path(args.audit_path).resolve() if args.audit_path else None
 
     if args.running and not args.issue_number:
@@ -55,6 +67,8 @@ def cmd_status(args) -> None:
             code="STATUS_HANDLER_WORKFLOW_REQUIRED",
             hint="pass both --handler NAME and --workflow NAME with --issue",
         )
+
+    _hint_if_state_dir_missing(state_dir)
 
     running_uuids: set[str] = set()
     if running_dir.is_dir():
@@ -148,7 +162,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         dest="pipeline_state_dir",
         default=None,
         metavar="PATH",
-        help="Pipeline state directory, the TaskQueue state (default: .pipeline-state)",
+        help="Pipeline state directory, the TaskQueue state (default: derived from --exec-jsonl parent's parent / .pipeline-state)",
     )
     status_parser.add_argument(
         "--done-dir",

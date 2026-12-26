@@ -1,19 +1,17 @@
 """Summarize task metrics from state_dir/metrics.jsonl.
 
-Entries: ``ghdag metrics`` and ``python -m ghdag.cli.commands.metrics``.
+Entry: ``ghdag metrics``.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ghdag.cli.main import _GhdagArgumentParser, _print_error
 from ghdag.core.exceptions import CliUsageError, GhdagError
 from ghdag.metrics.parsers import numeric_or_zero
 
@@ -228,25 +226,3 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     parser.set_defaults(func=cmd_metrics)
     return parser
 
-
-def main(argv: list[str] | None = None) -> None:
-    effective_argv = sys.argv[1:] if argv is None else argv
-    output_json = "--json" in effective_argv
-
-    parser = _GhdagArgumentParser(
-        prog="python -m ghdag.cli.commands.metrics",
-        description="Summarize metrics.jsonl under a ghdag state directory",
-    )
-    _add_arguments(parser)
-
-    try:
-        args = parser.parse_args(argv)
-        cmd_metrics(args)
-    except GhdagError as exc:
-        _print_error(exc, output_json=output_json)
-        raise SystemExit(exc.exit_code) from None
-    raise SystemExit(0)
-
-
-if __name__ == "__main__":
-    main()

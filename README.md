@@ -341,7 +341,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default); `--no-recorder` (do not install the built-in audit / metrics recorder that is used when `--hooks` is omitted) |
 | `watch` | `workflows_dir`; `--interval-sec SEC` (`30`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--pipeline-state-dir PATH` (`<exec.jsonl parent's parent>/.pipeline-state`) |
 | `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch` (new run with the next handler generation, for when `dag recover` is not possible); `--reason TEXT` (written to `audit.jsonl`); `--pipeline-state-dir PATH` (as `watch`) |
-| `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--pipeline-state-dir PATH` (`.pipeline-state`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
+| `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--pipeline-state-dir PATH` (derived as for `watch`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
 | `validate` | `workflows_dir` |
 | `llm` | `[prompt]` (stdin when omitted); `--engine` / `-e` (`claude`); `--model` / `-m` (engine default); `--timeout-sec SEC` (no limit); `--permission {text_only,json_only,web_research,dangerous_full_access,readonly_observe}`; `--stdin` (also pipe stdin to the engine); `--list-engines`; `--list-models`; `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`; no audit when unset); `--correlation-id ID`; `--request-id ID` |
 | `mcp` | `--repo-root PATH` (`.`); `--exec-jsonl PATH` (`jobs/exec.jsonl` under the repo root); `--pipeline-state-dir PATH` (derived as for `watch`); `--read-path PATH` (repeatable; repo-relative allowlist for `ghdag_read`) |
@@ -350,7 +350,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `audit-query` | `--correlation-id ID`; `--burst-detect`; `--since ISO8601` (correlation-ID mode only); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`); `--threshold N` (`10`) |
 | `metrics` | `STATE_DIR`; `--since DATE`; `--until DATE`; `--group-by {correlation,engine,model,day}` (`correlation`); `--json` |
 | `version`, `schema list` | none |
-| `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (`.pipeline-state`) |
+| `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (derived as for `watch`) |
 | `dag cancel` | `uuid`; `--state-dir DIR` (`jobs`) |
 | `quota report` | `engine`; `--status {available,paused}` (required); `--observed-at ISO8601` (required, with timezone); `--resume-at ISO8601`; `--reason TEXT`; `--state-dir DIR` (`jobs`; contains `quota-gate.json`) |
 | `quota clear` | `engine`; `--observed-at ISO8601` (required); `--state-dir DIR` (as above) |
@@ -370,7 +370,6 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Command names are checked before the forge is built. `issue create`, `issue edit` and `pr create` accept `--body-file` |
 | `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it | 
 | `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail`. |
-| `python -m ghdag.cli.commands.metrics STATE_DIR [--since DATE] [--until DATE] [--group-by {correlation,engine,model,day}] [--json]` | Same as `ghdag metrics`: summarize `metrics.jsonl` under `STATE_DIR`; dates are `YYYY-MM-DD`, `--json` prints JSON |
 
 
 ## Public API
@@ -695,8 +694,8 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when `--path` exists but is not a directory |
 | `HOOKS_IMPORT_FAILED`, `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` cannot import the module, or finds no hook class in it |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
-| `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` (or `python -m ghdag.cli.commands.metrics`) with a `--since` / `--until` that is not `YYYY-MM-DD` |
-| `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag metrics` (or `python -m ghdag.cli.commands.metrics`) when `metrics.jsonl` is not under the state directory |
+| `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
+| `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag metrics` when `metrics.jsonl` is not under the state directory |
 | `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without, or with both of, `--correlation-id` and `--burst-detect` |
 | `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` with an unparseable `--since` |
 
@@ -931,7 +930,7 @@ Every Python module under `src/ghdag/`.
 | `cli/commands/cleanup.py` | `ghdag cleanup` |
 | `cli/commands/llm.py` | `ghdag llm` |
 | `cli/commands/mcp.py` | `ghdag mcp` |
-| `cli/commands/metrics.py` | `ghdag metrics` and `python -m ghdag.cli.commands.metrics`: summarizes `metrics.jsonl` |
+| `cli/commands/metrics.py` | `ghdag metrics`: summarizes `metrics.jsonl` |
 | `cli/commands/node.py` | `ghdag node` subcommands |
 | `cli/commands/quota.py` | `ghdag quota` subcommands |
 | `cli/commands/recover.py` | `ghdag dag recover` |

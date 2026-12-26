@@ -1,4 +1,4 @@
-"""Tests for ghdag.cli.commands.metrics.main (metrics.jsonl summary)."""
+"""Tests for ``ghdag metrics`` (metrics.jsonl summary)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from ghdag.cli.commands.metrics import main
+from ghdag.cli.main import main as ghdag_main
 
 
 def _write(state_dir: Path, rows: list[Any]) -> None:
@@ -21,10 +21,13 @@ def _row(ts: str = "2026-01-10T00:00:00Z", uuid: str = "u", **extra: Any) -> dic
 
 
 def _run(capsys: pytest.CaptureFixture[str], state_dir: Path, *args: str) -> tuple[int, str, str]:
-    with pytest.raises(SystemExit) as exc_info:
-        main([str(state_dir), *args])
+    try:
+        ghdag_main(["metrics", str(state_dir), *args])
+        code = 0
+    except SystemExit as exc:
+        code = exc.code or 0
     out = capsys.readouterr()
-    return exc_info.value.code, out.out, out.err
+    return code, out.out, out.err
 
 
 def _json(capsys: pytest.CaptureFixture[str], state_dir: Path, *args: str) -> dict[str, Any]:
@@ -275,38 +278,10 @@ def test_missing_file_json_mode(tmp_path, capsys):
     assert json.loads(out)["error"]["code"] == "METRICS_NOT_FOUND"
 
 
-def _run_both(capsys, state_dir, *args):
-    from ghdag.cli.main import main as ghdag_main
-
-    results = []
-    for entry in (lambda a: ghdag_main(["metrics", *a]), lambda a: main(a)):
-        try:
-            entry([str(state_dir), *args])
-            code = 0
-        except SystemExit as exc:
-            code = exc.code or 0
-        results.append((code, capsys.readouterr().out))
-    return results
-
-
 def test_ghdag_help_lists_metrics(capsys):
-    from ghdag.cli.main import main as ghdag_main
-
     with pytest.raises(SystemExit):
         ghdag_main(["--help"])
     assert "metrics" in capsys.readouterr().out
     with pytest.raises(SystemExit) as exc_info:
         ghdag_main(["metrics", "--help"])
     assert exc_info.value.code == 0
-
-
-@pytest.mark.parametrize("flags", [(), ("--json",), ("--group-by", "day", "--json")])
-def test_ghdag_metrics_matches_module_entry(tmp_path, capsys, flags):
-    _write(tmp_path, [_row(uuid="a", cost_usd=1.5, engine="claude"), _row(uuid="b", cost_usd=0.5)])
-    first, second = _run_both(capsys, tmp_path, *flags)
-    assert first == second and first[0] == 0 and first[1]
-
-
-def test_ghdag_metrics_missing_file_matches_module_entry(tmp_path, capsys):
-    first, second = _run_both(capsys, tmp_path, "--json")
-    assert first == second and first[0] == 1

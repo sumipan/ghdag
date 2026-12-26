@@ -145,7 +145,7 @@ def test_status_default_state_dir(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(("given", "expected"), [
     (True, "state"),
-    (False, ".pipeline-state"),
+    (False, "DEFAULT"),
 ])
 def test_recover_state_dir(tmp_path, monkeypatch, given, expected):
     seen = {}
@@ -161,7 +161,7 @@ def test_recover_state_dir(tmp_path, monkeypatch, given, expected):
         argv += ["--pipeline-state-dir", str(tmp_path / "state")]
     with pytest.raises(_Stop):
         main(argv)
-    assert seen["state_dir"] == (str(tmp_path / "state") if given else expected)
+    assert seen["state_dir"] == (str(tmp_path / "state") if given else str((tmp_path / ".pipeline-state").resolve()))
 
 
 @pytest.mark.parametrize(("exec_rel", "flag", "expected"), [
