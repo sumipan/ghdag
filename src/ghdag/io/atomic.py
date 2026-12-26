@@ -8,8 +8,11 @@ import json
 import logging
 import os
 import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
+
+from ghdag.core.exceptions import FileLockTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +60,47 @@ def atomic_write_json(path: str | os.PathLike[str], payload: object) -> None:
 
 
 @contextlib.contextmanager
-def file_lock(path: str | os.PathLike[str], *, exclusive: bool = True) -> Iterator[None]:
+def file_lock(
+    path: str | os.PathLike[str],
+    *,
+    exclusive: bool = True,
+    timeout: float | None = None,
+) -> Iterator[None]:
+    """Hold an advisory ``flock`` on ``path``.
+
+    ``timeout=None`` waits without limit. ``timeout=0`` tries once; a positive
+    value retries until the deadline. On expiry ``FileLockTimeoutError`` is
+    raised. The lock file is never removed.
+    """
+    if timeout is not None and timeout < 0:
+        raise ValueError(f"timeout must not be negative, got {timeout}")
     lock_path = os.fspath(path)
+    mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        if timeout is None:
+            fcntl.flock(fd, mode)
+        else:
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    fcntl.flock(fd, mode | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise FileLockTimeoutError(
+                            f"timed out after {timeout} seconds waiting for file lock at {lock_path}",
+                            hint=(
+                                f"another process holds the lock on {lock_path}; "
+                                "retry later or pass a larger timeout"
+                            ),
+                        ) from None
+                    time.sleep(min(0.01, remaining))
+    except BaseException:
+        os.close(fd)
+        raise
+    try:
         yield None
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)

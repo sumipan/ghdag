@@ -68,22 +68,23 @@ def test_local_forge_lock_timeouts(tmp_path, monkeypatch):
     import itertools
     from types import SimpleNamespace
     from ghdag.core.exceptions import ForgeLockTimeoutError
+    from ghdag.io.atomic import file_lock
     forge = LocalForge(tmp_path)
     monkeypatch.setattr(
-        "ghdag.forge.local.time",
+        "ghdag.io.atomic.time",
         SimpleNamespace(monotonic=itertools.count(0, 100).__next__, sleep=lambda s: None),
     )
     forge._forge.mkdir(parents=True, exist_ok=True)
-    forge._lock_path.touch()
-    exc = _raises("FORGE_LOCK_TIMEOUT", forge._allocate_number, ForgeLockTimeoutError, TimeoutError)
+    with file_lock(forge._lock_path):
+        exc = _raises("FORGE_LOCK_TIMEOUT", forge._allocate_number, ForgeLockTimeoutError, TimeoutError)
     assert "forge counter lock" in str(exc)
     assert str(forge._lock_path) in exc.hint
     forge._issues_dir.mkdir(parents=True, exist_ok=True)
     comments_lock = forge._issues_dir / "1.comments.lock"
-    comments_lock.touch()
     def enter():
         with forge._comments_lock(1): pass
-    exc = _raises("FORGE_LOCK_TIMEOUT", enter, ForgeLockTimeoutError, TimeoutError)
+    with file_lock(comments_lock):
+        exc = _raises("FORGE_LOCK_TIMEOUT", enter, ForgeLockTimeoutError, TimeoutError)
     assert "comment lock" in str(exc)
     assert str(comments_lock) in exc.hint
     assert forge._lock_path.exists() and comments_lock.exists()

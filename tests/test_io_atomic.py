@@ -270,3 +270,120 @@ def test_private_helpers_use_public_api() -> None:
                 f"{path}: {func_name} must call {expected_call}"
             )
             assert _function_body_has_forbidden_calls(tree, func_name) == []
+
+class _FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+        self.calls_after_deadline = 0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> _FakeClock:
+    clock = _FakeClock()
+    monkeypatch.setattr("ghdag.io.atomic.time", clock)
+    return clock
+
+
+def _hold(path: Path, mode: int) -> int:
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(fd, mode)
+    return fd
+
+
+def test_file_lock_timeout_positive_raises(tmp_path: Path, fake_clock: _FakeClock) -> None:
+    from ghdag.core.exceptions import FileLockTimeoutError
+
+    lock = tmp_path / "l.lock"
+    fd = _hold(lock, fcntl.LOCK_EX)
+    try:
+        with pytest.raises(FileLockTimeoutError) as ei:
+            with file_lock(lock, timeout=0.2):
+                pytest.fail("must not enter")
+    finally:
+        os.close(fd)
+    assert isinstance(ei.value, TimeoutError)
+    assert ei.value.code == "FILE_LOCK_TIMEOUT"
+    assert str(lock) in str(ei.value)
+    assert fake_clock.sleeps
+    assert fake_clock.now == pytest.approx(0.2)
+
+
+def test_file_lock_timeout_zero_never_sleeps(tmp_path: Path, fake_clock: _FakeClock) -> None:
+    from ghdag.core.exceptions import FileLockTimeoutError
+
+    lock = tmp_path / "l.lock"
+    fd = _hold(lock, fcntl.LOCK_EX)
+    try:
+        with pytest.raises(FileLockTimeoutError):
+            with file_lock(lock, timeout=0):
+                pytest.fail("must not enter")
+    finally:
+        os.close(fd)
+    assert fake_clock.sleeps == []
+
+
+def test_file_lock_shared_timeout_zero(tmp_path: Path, fake_clock: _FakeClock) -> None:
+    from ghdag.core.exceptions import FileLockTimeoutError
+
+    lock = tmp_path / "l.lock"
+    fd = _hold(lock, fcntl.LOCK_EX)
+    try:
+        with pytest.raises(FileLockTimeoutError):
+            with file_lock(lock, exclusive=False, timeout=0):
+                pytest.fail("must not enter")
+    finally:
+        os.close(fd)
+    fd = _hold(lock, fcntl.LOCK_SH)
+    try:
+        entered = False
+        with file_lock(lock, exclusive=False, timeout=0):
+            entered = True
+        assert entered
+    finally:
+        os.close(fd)
+
+
+def test_file_lock_timeout_free_lock(tmp_path: Path, fake_clock: _FakeClock) -> None:
+    lock = tmp_path / "l.lock"
+    entered = False
+    with file_lock(lock, timeout=1):
+        entered = True
+    assert entered
+    fd = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.close(fd)
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="needs /proc/self/fd")
+def test_file_lock_timeout_leaks_no_fd(tmp_path: Path, fake_clock: _FakeClock) -> None:
+    from ghdag.core.exceptions import FileLockTimeoutError
+
+    lock = tmp_path / "l.lock"
+    fd = _hold(lock, fcntl.LOCK_EX)
+    try:
+        before = len(os.listdir("/proc/self/fd"))
+        with pytest.raises(FileLockTimeoutError):
+            with file_lock(lock, timeout=0.1):
+                pass
+        after = len(os.listdir("/proc/self/fd"))
+    finally:
+        os.close(fd)
+    assert before == after
+
+
+def test_file_lock_negative_timeout(tmp_path: Path) -> None:
+    lock = tmp_path / "l.lock"
+    with pytest.raises(ValueError):
+        with file_lock(lock, timeout=-1):
+            pass
+    assert not lock.exists()

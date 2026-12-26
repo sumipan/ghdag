@@ -4,17 +4,16 @@ Data layout under ``<root>/.forge/``:
 
 - ``issues/<n>.json`` — title / body / labels / state / milestone
 - ``issues/<n>.comments.jsonl`` — one JSON object per comment
-- ``issues/<n>.comments.lock`` — per-Issue comment write lock (O_CREAT|O_EXCL)
+- ``issues/<n>.comments.lock`` — per-Issue comment write lock (``fcntl.flock`` via ``ghdag.io.file_lock``; file stays)
 - ``pulls/<n>.json`` — head / base / state / merged / title / body
 - ``milestones.json`` — milestone list
-- ``counter`` — shared Issue/PR number allocator (locked via O_CREAT|O_EXCL)
+- ``counter`` — shared Issue/PR number allocator (``fcntl.flock`` via ``ghdag.io.file_lock``; file stays)
 """
 
 from __future__ import annotations
 
 import contextlib
 import json
-import os
 import subprocess
 import time
 from collections.abc import Iterator
@@ -24,12 +23,15 @@ from typing import Any, cast
 
 from ghdag.core.exceptions import (
     ConfigError,
+    FileLockTimeoutError,
     ForgeCapabilityError,
     ForgeLockTimeoutError,
     GitHubApiError,
 )
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS
-from ghdag.io.atomic import atomic_write_text
+from ghdag.io.atomic import atomic_write_text, file_lock
+
+_LOCK_TIMEOUT_SECONDS = 30.0
 
 
 def _utcnow() -> str:
@@ -90,75 +92,39 @@ class LocalForge:
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(path, content)
 
+    @contextlib.contextmanager
+    def _forge_lock(self, path: Path, label: str) -> Iterator[None]:
+        """Hold ``file_lock`` on ``path``; map a timeout to ``ForgeLockTimeoutError``."""
+        with contextlib.ExitStack() as stack:
+            try:
+                stack.enter_context(file_lock(path, timeout=_LOCK_TIMEOUT_SECONDS))
+            except FileLockTimeoutError as exc:
+                raise ForgeLockTimeoutError(
+                    f"timed out waiting for {label} at {path}",
+                    hint=f"another process holds the lock on {path}; retry later",
+                ) from exc
+            yield
+
     def _allocate_number(self) -> int:
-        """Allocate the next Issue/PR number using O_CREAT|O_EXCL lock."""
+        """Allocate the next Issue/PR number under the counter lock."""
         self._forge.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + 30.0
-        while True:
-            try:
-                fd = os.open(
-                    str(self._lock_path),
-                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                )
-            except FileExistsError:
-                if time.monotonic() > deadline:
-                    raise ForgeLockTimeoutError(
-                        f"timed out waiting for forge counter lock at {self._lock_path}",
-                        hint=(
-                            "another process may hold the lock; if none does, "
-                            f"remove the stale lock file {self._lock_path}"
-                        ),
-                    )
-                time.sleep(0.01)
-                continue
-            try:
-                raw = (
-                    self._counter_path.read_text(encoding="utf-8").strip()
-                    if self._counter_path.exists()
-                    else "0"
-                )
-                current = int(raw or "0")
-                nxt = current + 1
-                self._counter_path.write_text(f"{nxt}\n", encoding="utf-8")
-                return nxt
-            finally:
-                os.close(fd)
-                try:
-                    self._lock_path.unlink()
-                except FileNotFoundError:
-                    pass  # The lock file is already gone, so the lock is released.
+        with self._forge_lock(self._lock_path, "forge counter lock"):
+            raw = (
+                self._counter_path.read_text(encoding="utf-8").strip()
+                if self._counter_path.exists()
+                else "0"
+            )
+            nxt = int(raw or "0") + 1
+            self._counter_path.write_text(f"{nxt}\n", encoding="utf-8")
+            return nxt
 
     @contextlib.contextmanager
     def _comments_lock(self, number: int) -> Iterator[None]:
-        """Hold the per-Issue comment lock (same protocol as the counter lock)."""
+        """Hold the per-Issue comment lock."""
         lock_path = self._issues_dir / f"{number}.comments.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
-        deadline = time.monotonic() + 30.0
-        while True:
-            try:
-                fd = os.open(
-                    str(lock_path),
-                    os.O_CREAT | os.O_EXCL | os.O_WRONLY,
-                )
-                break
-            except FileExistsError:
-                if time.monotonic() > deadline:
-                    raise ForgeLockTimeoutError(
-                        f"timed out waiting for comment lock at {lock_path}",
-                        hint=(
-                            "another process may hold the lock; if none does, "
-                            f"remove the stale lock file {lock_path}"
-                        ),
-                    )
-                time.sleep(0.01)
-        try:
+        with self._forge_lock(lock_path, "comment lock"):
             yield
-        finally:
-            os.close(fd)
-            try:
-                lock_path.unlink()
-            except FileNotFoundError:
-                pass  # The lock file is already gone, so the lock is released.
 
     def _rewrite_comment(
         self,

@@ -606,6 +606,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `TaskResultTimeoutError` | `GhdagError`, `TimeoutError` | `TASK_RESULT_TIMEOUT` | 1 | `ghdag.core.exceptions` | `wait_result` timed out before the task's done marker appeared |
 | `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (public: `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
 | `InputFileNotFoundError` | `GhdagError`, `FileNotFoundError` | `INPUT_FILE_NOT_FOUND` | 3 | `ghdag.core.exceptions` | `md_read` / `md_append` target or `TemplateOrderBuilder` template (`<step_id>.md`) does not exist, a bundled `ghdag ui` static file is missing, or a workflow, tool or `exec.jsonl` path passed to a loader does not exist |
+| `FileLockTimeoutError` | `GhdagError`, `TimeoutError` | `FILE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | `file_lock(..., timeout=...)` did not take the lock within the timeout |
 | `ForgeLockTimeoutError` | `GhdagError`, `TimeoutError` | `FORGE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | A `LocalForge` counter or comment lock was not acquired within 30 seconds |
 | `ForgeCapabilityError` | `GhdagError`, `NotImplementedError` | `FORGE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` | The forge backend does not support the operation (`LocalForge.graphql`) |
 | `GitHubCliError` | `GhdagError`, `RuntimeError` | `GITHUB_CLI_ERROR` | 1 | `ghdag.core.exceptions` | A `python -m ghdag.github_cli` command failed outside argument parsing (also wraps uncoded `ValueError` / `KeyError` / `RuntimeError`) |
@@ -1005,7 +1006,7 @@ Every Python module under `src/ghdag/`.
 | `forge/local.py` | `LocalForge`: file-backed forge |
 | `io/__init__.py` | Filesystem I/O facade |
 | `io/_rotate.py` | Size-based `audit.jsonl` rotation |
-| `io/atomic.py` | Atomic write, `file_lock`, JSONL append / read |
+| `io/atomic.py` | Atomic write, `file_lock` (optional `timeout`), JSONL append / read |
 | `io/audit.py` | `audit.jsonl` writers |
 | `io/audit_query.py` | Read-only `audit.jsonl` queries |
 | `io/done.py` | Done-marker I/O, `interpret_done` / `TaskOutcome` and `done_failure_class` |

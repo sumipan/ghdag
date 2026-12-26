@@ -163,6 +163,13 @@ class ForgeLockTimeoutError(GhdagError, TimeoutError):
     exit_code = 1
 
 
+class FileLockTimeoutError(GhdagError, TimeoutError):
+    """``file_lock`` could not take the lock before its timeout."""
+
+    code = "FILE_LOCK_TIMEOUT"
+    exit_code = 1
+
+
 class ForgeCapabilityError(GhdagError, NotImplementedError):
     """The forge backend does not support the requested operation."""
 

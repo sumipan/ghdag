@@ -350,3 +350,16 @@ def test_issue_get_derived_fields(tmp_path):
         "updatedAt": None,
     }
     assert forge.issue_get(n, ["labels"]) == {"labels": []}
+
+
+def test_leftover_lock_files_do_not_block(tmp_path):
+    forge = LocalForge(tmp_path)
+    counter_lock = tmp_path / ".forge" / "counter.lock"
+    comments_lock = tmp_path / ".forge" / "issues" / "1.comments.lock"
+    counter_lock.touch()
+    comments_lock.touch()
+    n = _new(forge)
+    assert n == 1
+    forge.issue_comment(n, "hello")
+    assert counter_lock.exists()
+    assert comments_lock.exists()
