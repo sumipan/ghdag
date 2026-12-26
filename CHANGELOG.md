@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `ghdag metrics` summarizes `metrics.jsonl` under a state directory (the same as `python -m ghdag.cli.commands.metrics`, which stays) and is listed in `ghdag --help`.
 - `GitHubClient` accepts optional `api_base` (REST base URL; GraphQL is `<api_base>/graphql`) and `sleep` (wait function for retry backoff and rate-limit waits) arguments. Defaults are unchanged: `https://api.github.com` and `time.sleep`.
 - `Operation.no_cli_reason` states why an operation without a CLI command (`enqueue`, `read`) has none; the operations table test requires it.
 
@@ -20,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Incompatible: the models file now rejects engine names under `engines` that are not registered, with `LLM_MODELS_UNKNOWN_ENGINE` and a hint (registered names, close match). Fix the misspelled name, or register the custom engine with `register_engine` in a module listed in `engine_modules` of `.ghdag/config.yml`.
 - The vcs file now checks every sink for missing required keys and wrongly typed values when it loads, and reports `VCS_CONFIG_INVALID` with a hint naming `sinks.<sink>.<key>`, instead of only when that sink is requested. `push: null` now reports this error instead of an `AttributeError`.
 - The four models-file structure errors (missing `engines`, `engines` not a mapping, an engine value not a list, a model id not a string) now carry a hint.
 - `ENABLE_GIT` is not read; setting it is not an error. The git sink is on when the `vcs` file exists.

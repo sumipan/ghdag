@@ -101,6 +101,11 @@ OPERATIONS: tuple[Operation, ...] = (
         ),
     ),
     Operation(
+        name="metrics",
+        cli_path=("metrics",),
+        not_exposed_reason="Operator diagnostics over `metrics.jsonl`.",
+    ),
+    Operation(
         name="tools-list",
         cli_path=("tools", "list"),
         not_exposed_reason="Reads a tool definition directory on the host; operator and author tool.",

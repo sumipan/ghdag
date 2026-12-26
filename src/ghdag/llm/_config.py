@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 from pathlib import Path
 
 import yaml
@@ -152,5 +153,27 @@ def _load_and_validate(path: Path) -> dict[str, list[str]]:
                         f'e.g. {engine_name}: ["model-id"]'
                     ),
                 )
+
+    from ghdag.llm.registry import load_engine_modules
+
+    load_engine_modules()
+    unknown_engines = sorted(str(k) for k in engines if k not in ENGINE_SPECS)
+    if unknown_engines:
+        registered = sorted(ENGINE_SPECS)
+        parts = ["registered engines: " + ", ".join(registered)]
+        for name in unknown_engines:
+            close = difflib.get_close_matches(name, registered, n=1)
+            if close:
+                parts.append(f"did you mean '{close[0]}' for '{name}'?")
+        parts.append(
+            "a custom engine must be registered with register_engine in a "
+            "module listed in engine_modules of .ghdag/config.yml"
+        )
+        raise ConfigLoadError(
+            f"{path}: unknown engine name(s) under engines: "
+            f"{', '.join(unknown_engines)}",
+            code="LLM_MODELS_UNKNOWN_ENGINE",
+            hint="; ".join(parts),
+        )
 
     return engines

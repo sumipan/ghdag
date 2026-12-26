@@ -38,6 +38,7 @@ Commands are described in [Commands](README.md#commands).
 - `ghdag trigger`
 - `ghdag status`
 - `ghdag audit-query`
+- `ghdag metrics`
 - `ghdag validate`
 - `ghdag dag recover`
 - `ghdag dag cancel`

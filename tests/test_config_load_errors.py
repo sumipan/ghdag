@@ -69,8 +69,49 @@ def test_models_unknown_top_level_key(tmp_path):
     (p := tmp_path / "m.yml").write_text("engines:\n  claude: [opus]\nextra: 1\n")
     with pytest.raises(ConfigLoadError) as ei: load_engine_models(p)
     assert ei.value.code == "LLM_MODELS_UNKNOWN_KEY" and "extra" in str(ei.value) and "engines" in ei.value.hint
-def test_models_custom_engine_name_allowed(tmp_path):
+@pytest.fixture
+def engine_tables(tmp_path, monkeypatch):
+    import sys
+    from ghdag.core.engine_spec import ENGINE_SPECS
+    from ghdag.llm import registry
+    specs, defaults = dict(ENGINE_SPECS), dict(ghdag.llm.engines.ENGINE_DEFAULTS)
+    loaded, modules = set(registry._LOADED_MODULES), set(sys.modules)
+    monkeypatch.setattr(ghdag.llm.engines, "_ENGINE_MODELS", ghdag.llm.engines._ENGINE_MODELS)
+    monkeypatch.setattr(registry, "_LOAD_COMPLETE", registry._LOAD_COMPLETE)
+    yield
+    ENGINE_SPECS.clear(); ENGINE_SPECS.update(specs)
+    ghdag.llm.engines.ENGINE_DEFAULTS.clear(); ghdag.llm.engines.ENGINE_DEFAULTS.update(defaults)
+    registry._LOADED_MODULES.clear(); registry._LOADED_MODULES.update(loaded)
+    for n in set(sys.modules) - modules:
+        if str(tmp_path) in str(getattr(sys.modules[n], "__file__", None) or ""): del sys.modules[n]
+def test_models_unknown_engine_name_via_config_path(tmp_path, engine_tables):
+    (p := tmp_path / "m.yml").write_text("engines:\n  cluade: [x]\n")
+    with pytest.raises(ConfigLoadError) as ei: load_engine_models(p)
+    e = ei.value
+    assert e.code == "LLM_MODELS_UNKNOWN_ENGINE" and e.exit_code == 3 and "cluade" in str(e)
+    assert "claude" in e.hint and "cursor" in e.hint and "did you mean 'claude' for 'cluade'?" in e.hint
+def test_models_unknown_engine_name_via_root(tmp_path, engine_tables):
+    (tmp_path / ".ghdag").mkdir(); (tmp_path / ".ghdag" / "models.yml").write_text("engines:\n  mine: [a]\n")
+    with pytest.raises(ConfigLoadError) as ei: load_engine_models(root=tmp_path)
+    assert ei.value.code == "LLM_MODELS_UNKNOWN_ENGINE" and "mine" in str(ei.value)
+def test_models_registered_engine_name_allowed(tmp_path, engine_tables):
+    import dataclasses
+    from ghdag.core.engine_spec import ENGINE_SPECS
+    from ghdag.llm.registry import register_engine
+    register_engine(dataclasses.replace(next(iter(ENGINE_SPECS.values())), name="mine"))
+    (p := tmp_path / "m.yml").write_text("engines:\n  mine: [a]\n  claude: [b]\n")
+    assert load_engine_models(p) == {"mine": ["a"], "claude": ["b"]}
+def test_models_engine_from_engine_modules_allowed(tmp_path, monkeypatch, engine_tables):
+    from ghdag.llm import registry
+    mod = "mod_" + tmp_path.name.replace("-", "_")
+    (tmp_path / f"{mod}.py").write_text(
+        "import dataclasses\n"
+        "from ghdag.core.engine_spec import ENGINE_SPECS\n"
+        "from ghdag.llm.registry import register_engine\n"
+        "register_engine(dataclasses.replace(next(iter(ENGINE_SPECS.values())), name='mine'))\n")
+    (tmp_path / ".ghdag").mkdir(); (tmp_path / ".ghdag" / "config.yml").write_text(f"engine_modules:\n  - {mod}\n")
     (p := tmp_path / "m.yml").write_text("engines:\n  mine: [a]\n")
+    monkeypatch.chdir(tmp_path); monkeypatch.setattr(registry, "_LOAD_COMPLETE", False)
     assert load_engine_models(p) == {"mine": ["a"]}
 def test_vcs_unknown_top_level_key(tmp_path, monkeypatch):
     _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + "audit_paht: x\n")

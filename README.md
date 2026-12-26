@@ -316,6 +316,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `ghdag ui` | Serve the Web UI dashboard (HTTP + SSE); `.ghdag/` comes from the working directory and an invalid `language.yml` fails start-up |
 | `ghdag cleanup` | Archive completed and orphaned queue tasks |
 | `ghdag audit-query` | Query `audit.jsonl` by correlation ID, or detect correlation-ID bursts |
+| `ghdag metrics` | Summarize metrics.jsonl under a state directory |
 | `ghdag version` | Print the installed version |
 | `ghdag dag recover` | Reset the failed and pending steps of a handler run so they run again; results move to `<result>.prev-<timestamp>` unless `--keep-results` |
 | `ghdag dag cancel` | Request cancellation of a running task (only running ones; the runner stops the process group) |
@@ -347,6 +348,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `ui` | `--repo-root PATH` (`.`); `--host HOST` (`127.0.0.1`); `--port PORT` (`8080`); `--interval-sec SEC` (SSE poll, `3.0`); `--max-visible N` (`30`) |
 | `cleanup` | `repo_root`; `--dry-run`; `--cutoff-days N` (`1`); `--orphan-days N` (`7`); `--auto-repair` (fix orphan and dead entries; detect-only by default) |
 | `audit-query` | `--correlation-id ID`; `--burst-detect`; `--since ISO8601` (correlation-ID mode only); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`); `--threshold N` (`10`) |
+| `metrics` | `STATE_DIR`; `--since DATE`; `--until DATE`; `--group-by {correlation,engine,model,day}` (`correlation`); `--json` |
 | `version`, `schema list` | none |
 | `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (`.pipeline-state`) |
 | `dag cancel` | `uuid`; `--state-dir DIR` (`jobs`) |
@@ -368,7 +370,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `python -m ghdag.github_cli <command> ...` | `gh`-style client over `get_forge()`: `issue {view,edit,comment,close,create}`, `pr {list,view,edit,diff,create,merge,checks,ready}`, `run {view,rerun}`, `repo view`, `api`. Command names are checked before the forge is built. `issue create`, `issue edit` and `pr create` accept `--body-file` |
 | `python -m ghdag.workflow.state_machine transition --workflow YAML ISSUE TARGET_LABEL` | Check a label transition against the workflow's `transitions` / `reset_label` and apply it | 
 | `python -m ghdag.workflow.render TEMPLATE [key=value ...]` | Expand a `render: live` template at run time and run it with `bash -o pipefail`. |
-| `python -m ghdag.cli.commands.metrics STATE_DIR [--since DATE] [--until DATE] [--group-by {correlation,engine,model,day}]` | Summarize `metrics.jsonl` under `STATE_DIR`; dates are `YYYY-MM-DD`, `--json` prints JSON |
+| `python -m ghdag.cli.commands.metrics STATE_DIR [--since DATE] [--until DATE] [--group-by {correlation,engine,model,day}] [--json]` | Same as `ghdag metrics`: summarize `metrics.jsonl` under `STATE_DIR`; dates are `YYYY-MM-DD`, `--json` prints JSON |
 
 
 ## Public API
@@ -676,6 +678,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `DAG_QUOTA_STATE_PATH_MISSING` | `ConfigError` | 3 | `DagConfig.quota_state_path` is not set when the DAG engine starts |
 | `QUOTA_INVALID_INPUT` | `GhdagError` (`ghdag quota *`), `ConfigError` (`QuotaGate`, quota report ops) | 1, 3 | A datetime, engine name or other argument is invalid |
 | `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
+| `LLM_MODELS_UNKNOWN_ENGINE` | `ConfigLoadError` | 3 | A name under `engines` in the models file is not a registered engine (built-in, or registered with `register_engine` in a module listed in `engine_modules`); the hint lists the registered names and a close match |
 | `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured; move it to `.ghdag/models.yml` |
 | `PROJECT_CONFIG_INVALID`, `PROJECT_CONFIG_TYPE`, `PROJECT_CONFIG_UNKNOWN_KEY` | `ConfigError` | 3 | `.ghdag/config.yml` is not a valid mapping (or a `call_observers` entry is not `module:callable`); a value has the wrong type; a key is unknown |
 | `PROJECT_FILE_RENAMED` | `ConfigError` | 3 | `.ghdag/redact.yml` exists without a `redact` key; rename it to `redact.txt` |
@@ -690,8 +693,8 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when `--path` exists but is not a directory |
 | `HOOKS_IMPORT_FAILED`, `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` cannot import the module, or finds no hook class in it |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
-| `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag.cli.commands.metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
-| `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag.cli.commands.metrics` when `metrics.jsonl` is not under the state directory |
+| `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` (or `python -m ghdag.cli.commands.metrics`) with a `--since` / `--until` that is not `YYYY-MM-DD` |
+| `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag metrics` (or `python -m ghdag.cli.commands.metrics`) when `metrics.jsonl` is not under the state directory |
 | `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without, or with both of, `--correlation-id` and `--burst-detect` |
 | `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` with an unparseable `--since` |
 
@@ -926,7 +929,7 @@ Every Python module under `src/ghdag/`.
 | `cli/commands/cleanup.py` | `ghdag cleanup` |
 | `cli/commands/llm.py` | `ghdag llm` |
 | `cli/commands/mcp.py` | `ghdag mcp` |
-| `cli/commands/metrics.py` | `python -m ghdag.cli.commands.metrics`: summarizes `metrics.jsonl` (module entry, not a `ghdag` subcommand) |
+| `cli/commands/metrics.py` | `ghdag metrics` and `python -m ghdag.cli.commands.metrics`: summarizes `metrics.jsonl` |
 | `cli/commands/node.py` | `ghdag node` subcommands |
 | `cli/commands/quota.py` | `ghdag quota` subcommands |
 | `cli/commands/recover.py` | `ghdag dag recover` |

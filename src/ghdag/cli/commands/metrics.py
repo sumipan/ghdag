@@ -1,7 +1,11 @@
-"""Summarize task metrics from state_dir/metrics.jsonl (module entry, not ghdag subcommand)."""
+"""Summarize task metrics from state_dir/metrics.jsonl.
+
+Entries: ``ghdag metrics`` and ``python -m ghdag.cli.commands.metrics``.
+"""
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from collections import defaultdict
@@ -159,14 +163,7 @@ def _print_table(result: dict[str, Any]) -> None:
         )
 
 
-def main(argv: list[str] | None = None) -> None:
-    effective_argv = sys.argv[1:] if argv is None else argv
-    output_json = "--json" in effective_argv
-
-    parser = _GhdagArgumentParser(
-        prog="python -m ghdag.cli.commands.metrics",
-        description="Summarize metrics.jsonl under a ghdag state directory",
-    )
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "state_dir",
         help="Directory containing metrics.jsonl (same as ghdag run state_dir)",
@@ -195,39 +192,59 @@ def main(argv: list[str] | None = None) -> None:
         help="Emit JSON summary",
     )
 
-    try:
-        args = parser.parse_args(argv)
-    except GhdagError as exc:
-        _print_error(exc, output_json=output_json)
-        raise SystemExit(exc.exit_code) from None
 
+def cmd_metrics(args: argparse.Namespace) -> int:
     metrics_path = Path(args.state_dir) / "metrics.jsonl"
     if not metrics_path.is_file():
-        err = GhdagError(
+        raise GhdagError(
             f"metrics file not found: {metrics_path}",
             code="METRICS_NOT_FOUND",
             hint="run ghdag run (or ensure state_dir contains metrics.jsonl)",
         )
-        _print_error(err, output_json=bool(args.output_json))
-        raise SystemExit(err.exit_code) from None
 
-    try:
-        since = _parse_optional_date(args.since, "--since")
-        until = _parse_optional_date(args.until, "--until")
-        result = summarize(
-            metrics_path,
-            since=since,
-            until=until,
-            group_by=args.group_by,
-        )
-    except GhdagError as exc:
-        _print_error(exc, output_json=bool(args.output_json))
-        raise SystemExit(exc.exit_code) from None
+    since = _parse_optional_date(args.since, "--since")
+    until = _parse_optional_date(args.until, "--until")
+    result = summarize(
+        metrics_path,
+        since=since,
+        until=until,
+        group_by=args.group_by,
+    )
 
     if args.output_json:
         print(json.dumps(result, ensure_ascii=False))
     else:
         _print_table(result)
+    return 0
+
+
+def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
+    parser = subparsers.add_parser(
+        "metrics",
+        allow_abbrev=False,
+        help="Summarize metrics.jsonl under a state directory",
+    )
+    _add_arguments(parser)
+    parser.set_defaults(func=cmd_metrics)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    effective_argv = sys.argv[1:] if argv is None else argv
+    output_json = "--json" in effective_argv
+
+    parser = _GhdagArgumentParser(
+        prog="python -m ghdag.cli.commands.metrics",
+        description="Summarize metrics.jsonl under a ghdag state directory",
+    )
+    _add_arguments(parser)
+
+    try:
+        args = parser.parse_args(argv)
+        cmd_metrics(args)
+    except GhdagError as exc:
+        _print_error(exc, output_json=output_json)
+        raise SystemExit(exc.exit_code) from None
     raise SystemExit(0)
 
 
