@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.169.0 - 2026-12-26
+
 ### Changed
 
 - **Breaking:** `ghdag status` and `ghdag dag recover` now derive the default pipeline state directory from `--exec-jsonl` the same way as `watch`, `trigger` and `mcp` (`<exec.jsonl parent's parent>/.pipeline-state` when it is in a `jobs` directory), instead of `.pipeline-state` under the current directory. Pass `--pipeline-state-dir .pipeline-state` to keep the old lookup. Both commands now print a `hint:` line to stderr when the resolved directory does not exist.
