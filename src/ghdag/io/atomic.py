@@ -40,7 +40,7 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
         try:
             os.unlink(tmp)
         except OSError:
-            pass
+            pass  # the original exception is re-raised below; a cleanup failure must not hide it
         raise
 
 

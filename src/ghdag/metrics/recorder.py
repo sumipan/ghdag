@@ -30,25 +30,41 @@ def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
         return []
 
     results: list[TaskMetrics] = []
+    skipped = 0
+    first_reason: str | None = None
     with open(metrics_path, encoding="utf-8") as f:
-        for line in f:
+        for lineno, line in enumerate(f, start=1):
             stripped = line.strip()
             if not stripped:
                 continue
             try:
                 data = json.loads(stripped)
             except json.JSONDecodeError:
+                skipped += 1
+                if first_reason is None:
+                    first_reason = f"line {lineno}: not JSON"
                 continue
             if not isinstance(data, dict):
+                skipped += 1
+                if first_reason is None:
+                    first_reason = f"line {lineno}: not an object"
                 continue
             uuid = data.get("uuid")
             status = data.get("status")
             if not isinstance(uuid, str) or not isinstance(status, str):
+                skipped += 1
+                if first_reason is None:
+                    first_reason = f"line {lineno}: uuid or status is not a string"
                 continue
             wall_time_sec = data.get("wall_time_sec")
             started_at = data.get("started_at")
             finished_at = data.get("finished_at")
             if not all(_is_number(v) for v in (wall_time_sec, started_at, finished_at)):
+                skipped += 1
+                if first_reason is None:
+                    first_reason = (
+                        f"line {lineno}: wall_time_sec, started_at or finished_at is not a number"
+                    )
                 continue
 
             field_values: dict[str, object] = {}
@@ -104,8 +120,15 @@ def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
                         token_count_version=field_values.get("token_count_version"),  # type: ignore[arg-type]
                     ),
                 )
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as exc:
+                skipped += 1
+                if first_reason is None:
+                    first_reason = f"line {lineno}: TaskMetrics rejected the row: {exc}"
                 continue
+    if skipped:
+        logger.warning(
+            "skipped %d unreadable row(s) in %s; first: %s", skipped, metrics_path, first_reason
+        )
     return results
 
 

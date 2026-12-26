@@ -15,12 +15,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The README error-code table lists `RENDER_TEMPLATE_NOT_A_FILE` and `WORKFLOW_NOT_A_FILE`.
 - `ghdag watch` without a configured repository now reports `FORGE_REPO_MISSING` with a hint instead of a traceback. The error is a `GhdagError` and still an `OSError`.
 - `python -m ghdag.workflow.render` and `python -m ghdag.workflow.state_machine transition` report a directory path as `RENDER_TEMPLATE_NOT_A_FILE` and `WORKFLOW_NOT_A_FILE` instead of an `IsADirectoryError` traceback.
 - `ghdag.workflow.transition` raises `TransitionRefusedError` (code `TRANSITION_REFUSED`, with a hint) instead of a bare `ValueError`. It is still a `ValueError`.
 
 ### Changed
 
+- `read_metrics_records` logs one warning (path, count, first reason) when it skips unreadable rows. The returned rows are unchanged.
 - Incompatible: the models file now rejects engine names under `engines` that are not registered, with `LLM_MODELS_UNKNOWN_ENGINE` and a hint (registered names, close match). Fix the misspelled name, or register the custom engine with `register_engine` in a module listed in `engine_modules` of `.ghdag/config.yml`.
 - The vcs file now checks every sink for missing required keys and wrongly typed values when it loads, and reports `VCS_CONFIG_INVALID` with a hint naming `sinks.<sink>.<key>`, instead of only when that sink is requested. `push: null` now reports this error instead of an `AttributeError`.
 - The four models-file structure errors (missing `engines`, `engines` not a mapping, an engine value not a list, a model id not a string) now carry a hint.

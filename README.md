@@ -655,8 +655,9 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `STEP_CWD_INVALID` | `ConfigError` | 3 | A step `cwd` is relative, or `queue_dir` is relative while a step sets `cwd` |
 | `WORKFLOW_TEMPLATE_DIR_MISSING`, `ORDER_BUILDER_MISSING`, `TEMPLATE_SYNTAX_INVALID` | `ConfigError` | 3 | A workflow has no `template_dir` (load it with `load_workflows`); no order builder is configured; a template cannot be rendered |
 | `WORKFLOW_TRANSITIONS_MISSING` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` with a workflow that has no `transitions` |
+| `WORKFLOW_NOT_A_FILE` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` when `--workflow` is not a regular file |
 | `TRANSITION_REFUSED` | `GhdagError` | 1 | `python -m ghdag.workflow.state_machine` when the transition is refused or the label is not applied |
-| `RENDER_TEMPLATE_NOT_FOUND`, `RENDER_TEMPLATE_UNDEFINED_VARIABLE` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a missing template file, or a variable not passed as `key=value` |
+| `RENDER_TEMPLATE_NOT_FOUND`, `RENDER_TEMPLATE_NOT_A_FILE`, `RENDER_TEMPLATE_UNDEFINED_VARIABLE` | `CliUsageError` | 2 | `python -m ghdag.workflow.render` with a missing template file, or when the template path is not a regular file, or a variable not passed as `key=value` |
 | `WORKFLOWS_DIR_NOT_FOUND`, `WORKFLOWS_DIR_NOT_A_DIRECTORY` | `CliUsageError` | 2 | `ghdag validate`, `watch` or `trigger` when the workflows directory does not exist; `validate` when the path is not a directory |
 | `WORKFLOW_NONE_FOUND` | `ConfigError` | 3 | `ghdag trigger` when the workflows directory has no workflow YAML files |
 | `WORKFLOW_NOT_FOUND`, `WORKFLOW_AMBIGUOUS`, `HANDLER_NOT_FOUND` | `CliUsageError` | 2 | `ghdag trigger` names a workflow or handler that is not defined, or more than one workflow matches and `--workflow` was omitted |
