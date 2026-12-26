@@ -219,7 +219,7 @@ def cmd_metrics(args: argparse.Namespace) -> int:
 
 
 def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
-    parser = subparsers.add_parser(
+    parser: argparse.ArgumentParser = subparsers.add_parser(
         "metrics",
         allow_abbrev=False,
         help="Summarize metrics.jsonl under a state directory",
