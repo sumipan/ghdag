@@ -160,11 +160,11 @@ def _register_tools_parser(subparsers: argparse._SubParsersAction) -> None:
 
 def _build_parser() -> argparse.ArgumentParser:
     from ghdag.cli.commands.audit_query import add_parser as add_audit_query_parser
-    from ghdag.cli.commands.metrics import add_parser as add_metrics_parser
     from ghdag.cli.commands.cancel import add_parser as add_cancel_parser
     from ghdag.cli.commands.cleanup import add_parser as add_cleanup_parser
     from ghdag.cli.commands.llm import add_parser as add_llm_parser
     from ghdag.cli.commands.mcp import add_parser as add_mcp_parser
+    from ghdag.cli.commands.metrics import add_parser as add_metrics_parser
     from ghdag.cli.commands.node import add_parser as add_node_parser
     from ghdag.cli.commands.quota import add_parser as add_quota_parser
     from ghdag.cli.commands.recover import add_parser as add_recover_parser
