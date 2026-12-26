@@ -1,0 +1,6 @@
+capture-date=2026-12-26T08:41:39Z cli=codex version=0.147.0 exit=0
+--- stdout ---
+{"type":"thread.started","thread_id":"<redacted>"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_m
+--- stderr ---

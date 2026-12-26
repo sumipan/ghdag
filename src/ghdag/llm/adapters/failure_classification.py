@@ -102,11 +102,12 @@ _AUTH_PATTERN = re.compile(
 # claude: "There's an issue with the selected model (x). It may not exist or ..."
 # cursor: "Cannot use this model: x. Available models: a, b" — an empty list after
 #   "Available models:" is a transient failure and must not match.
-# codex: JSON error line with "code":"model_not_found"
+# codex: JSON error line with "code":"model_not_found"; codex may emit it inside an
+#   escaped JSON string (\"code\":\"model_not_found\"), so each quote may follow a backslash.
 _MODEL_NOT_AVAILABLE_PATTERN = re.compile(
     r"There's an issue with the selected model \(.+?\)\. It may not exist"
     r"|Cannot use this model: .+?\. Available models:[^\S\n]*\S"
-    r'|"code"\s*:\s*"model_not_found"'
+    r'|\\?"code\\?"\s*:\s*\\?"model_not_found\\?"'
 )
 
 

@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Codex output whose `model_not_found` code is inside an escaped JSON string (as codex 0.147.0 prints it) is now classified as `REJECTED` instead of unclassified.
+
+### Added
+
+- Codex CLI output fixtures under `tests/fixtures/cli_output/codex/` and a test that parses them through the codex output adapter.
+
 ### Changed
 
 - `file_lock` (negative `timeout`), `load_engine_models` (both `config_path` and `root`), `parse_context`, and `render_template` (missing file, undefined variable) raise coded `GhdagError` subclasses with hints instead of bare built-in exceptions. Codes: `FILE_LOCK_TIMEOUT_NEGATIVE`, `LLM_MODELS_ARGUMENT_CONFLICT` (new `EngineModelsArgumentError`), `RENDER_CONTEXT_ARG_INVALID`, `INPUT_FILE_NOT_FOUND`, `TEMPLATE_UNDEFINED_VARIABLE`. Each is still an instance of the built-in type it raised before, and messages are unchanged.

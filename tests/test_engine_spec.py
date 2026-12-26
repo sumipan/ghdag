@@ -25,6 +25,7 @@ def test_models_file_restricts(tmp_path, monkeypatch) -> None:
     (get_output_adapter("cursor"), b"", b"Cannot use this model: nope. Available models:\n", FailureClass.ENGINE_ERROR),
     (CodexJsonlAdapter(), b"", b'{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"model_not_found","message":"The model `nope` does not exist or you do not have access to it."}}\n', FailureClass.REJECTED),
     (CodexAdapter(), b"", b'{"error": {"code": "model_not_found"}}\n', FailureClass.REJECTED),
+    (CodexJsonlAdapter(), b"", b'{"type":"error","message":"{\\"error\\":{\\"code\\":\\"model_not_found\\"}}"}\n', FailureClass.REJECTED),
     (get_output_adapter("codex"), b"", b"stream disconnected\n", FailureClass.ENGINE_ERROR),
 ])
 def test_unknown_model_output_is_rejected(adapter, stdout: bytes, stderr: bytes, expected: FailureClass) -> None:
