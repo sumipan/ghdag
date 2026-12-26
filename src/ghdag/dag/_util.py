@@ -37,11 +37,6 @@ class WaitQuotaSignal:
 
 
 @dataclass(frozen=True)
-class WaitQuotaParseError:
-    reason: str
-
-
-@dataclass(frozen=True)
 class WaitReplySignal:
     kind: Literal["quota", "slot"]
     engines: tuple[str, ...]

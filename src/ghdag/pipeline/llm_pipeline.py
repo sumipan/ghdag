@@ -6,7 +6,6 @@ Task enqueue is implemented by ``TaskQueue`` in ``task_queue.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ghdag.core.exceptions import ConfigError
@@ -245,13 +244,3 @@ def _validate_redo_ranges(steps: "list[StepConfig]") -> None:
                     f"{_step_label(steps, b)!r} overlap without one containing the other",
                     code="STEP_REDO_INVALID",
                 )
-
-
-@dataclass
-class SubmittedStep:
-    """Information about an enqueued step, included in enqueue return values."""
-    step_id: str
-    uuid: str
-    order_filename: str
-    result_filename: str
-    exec_line: str

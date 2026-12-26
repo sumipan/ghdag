@@ -1139,9 +1139,6 @@ class TaskLauncher:
     def _running_path(self, uuid: str) -> Path:
         return self._state_dir() / "running" / f"{uuid}.json"
 
-    def _quota_waiting_path(self, uuid: str) -> Path:
-        return self._quota_waiting._waiting_path(uuid)
-
     def restore_waiting(
         self, tasks: dict[str, Task], known_done: set[str]
     ) -> list[str]:

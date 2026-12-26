@@ -21,9 +21,8 @@ def test_input_file_not_found(tmp_path):
     for fn in (lambda: md_read("missing.md", repo_root=tmp_path), lambda: md_append("missing.md", "S", "b", repo_root=tmp_path)):
         assert str(_raises("INPUT_FILE_NOT_FOUND", fn, InputFileNotFoundError, FileNotFoundError)) == f"File not found: {missing}"
     builder = TemplateOrderBuilder(tmp_path)
-    for fn in (lambda: builder.build_order("missing", {}), lambda: builder.get_template_hash("missing")):
-        exc = _raises("INPUT_FILE_NOT_FOUND", fn, InputFileNotFoundError, FileNotFoundError)
-        assert str(exc) == f"template file not found: {missing}" and "missing.md" in exc.hint
+    exc = _raises("INPUT_FILE_NOT_FOUND", lambda: builder.build_order("missing", {}), InputFileNotFoundError, FileNotFoundError)
+    assert str(exc) == f"template file not found: {missing}" and "missing.md" in exc.hint
 def test_local_forge(tmp_path):
     forge = LocalForge(tmp_path)
     assert str(_raises("LOCAL_FORGE_NUMBER_INVALID", lambda: forge._force_next_number(0), ConfigError, ValueError)) == "number must be >= 1"

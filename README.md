@@ -741,7 +741,6 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `EngineError` | `ghdag.core.ports.output` (public: `ghdag.llm`) | Dataclass returned by `EngineOutputAdapter.extract_error` (`kind`, `message`, `retryable`, `resume_at`) |
 | `EngineErrorKind` | `ghdag.core.ports.output` (public: `ghdag.llm`) | Enum: `CAPACITY`, `RATE_LIMIT`, `AUTH`, `QUOTA_EXHAUSTED`, `UNKNOWN` |
 | `QuotaWindow` | `ghdag.core.models.metrics` (public: `ghdag.metrics`) | One utilization window an engine reported (`window_minutes`, `used_percent`, `resets_at`) |
-| `WaitQuotaParseError` | `ghdag.dag._util` | Dataclass describing a `status: wait_quota` reply block that could not be parsed (or a missing one); the task is then treated as failed |
 | `CommitResult` | `ghdag.vcs.sink` (public: `ghdag.vcs`) | Outcome of a sink call (`committed`, `pushed`, `skipped`, `reason`, `sha`, `paths`, `recovered_rebase`, `autostash_ref`) |
 
 ## Optional components
@@ -1020,7 +1019,7 @@ Every Python module under `src/ghdag/`.
 | `io/audit_query.py` | Read-only `audit.jsonl` queries |
 | `io/done.py` | Done-marker I/O, `interpret_done` / `TaskOutcome` and `done_failure_class` |
 | `io/exec_jsonl.py` | `exec.jsonl` read / append / validate / repair (`DuplicateTaskError`) |
-| `io/queue.py` | `QueueTask`, `QueueTaskStore`: queue directory scan |
+| `io/queue.py` | `QueueTaskStore`: queue directory scan and result lookup |
 | `io/redact.py` | Secret redaction for audit records and task events |
 | `io/redo_state.py` | Redo state files, attempt numbers and protected uuids |
 | `io/task_counts.py` | `TaskCounts`: per-task repair and interrupted-rerun counters (`task-counts/<uuid>.json`) |

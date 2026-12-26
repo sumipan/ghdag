@@ -16,6 +16,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `ghdag-mcp` skill, bundled at `ghdag/mcp/skills/ghdag-mcp/SKILL.md`, explains how to use the MCP tools and what to do after a timeout. `ghdag mcp` now returns `initialize` instructions that name the skill and its installed path.
 - Codex CLI output fixtures under `tests/fixtures/cli_output/codex/` and a test that parses them through the codex output adapter.
 
+### Removed
+
+- Unused code with no callers: `SubmittedStep`, `parse_frontmatter`, `TemplateOrderBuilder.get_template_hash`, `TaskLauncher._quota_waiting_path`, `WaitQuotaParseError`, `QueueTask`, `QueueTaskStore.list_tasks` and `QueueTaskStore._done_uuids`. The `QueueTaskStore` constructor is unchanged.
+
 ### Changed
 
 - `file_lock` (negative `timeout`), `load_engine_models` (both `config_path` and `root`), `parse_context`, and `render_template` (missing file, undefined variable) raise coded `GhdagError` subclasses with hints instead of bare built-in exceptions. Codes: `FILE_LOCK_TIMEOUT_NEGATIVE`, `LLM_MODELS_ARGUMENT_CONFLICT` (new `EngineModelsArgumentError`), `RENDER_CONTEXT_ARG_INVALID`, `INPUT_FILE_NOT_FOUND`, `TEMPLATE_UNDEFINED_VARIABLE`. Each is still an instance of the built-in type it raised before, and messages are unchanged.

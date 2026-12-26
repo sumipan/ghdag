@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import string
 from pathlib import Path
 
@@ -115,18 +114,3 @@ class TemplateOrderBuilder:
                 code="TEMPLATE_SYNTAX_INVALID",
                 hint="fix invalid $ placeholder syntax in the order template",
             ) from e
-
-    def get_template_hash(self, step_id: str) -> str:
-        """Return SHA-256 hex digest of the template file content.
-
-        Args:
-            step_id: template file name (without .md extension)
-        Returns:
-            64-character lowercase hex string
-        Raises:
-            InputFileNotFoundError (a FileNotFoundError): template_dir/{step_id}.md does not exist
-        """
-        template_path = self._template_dir / f"{step_id}.md"
-        if not template_path.exists():
-            raise self._template_missing(step_id, template_path)
-        return hashlib.sha256(template_path.read_bytes()).hexdigest()
