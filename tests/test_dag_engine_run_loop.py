@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
+import subprocess
 import threading
 import time
 import uuid as uuid_mod
@@ -156,17 +158,64 @@ def run_engine(tmp_path: Path, hooks: Hooks, timeout: float = 15.0, **cfg) -> Da
     return engine
 
 
+def _proc_state(pid: int) -> str | None:
+    """State letter from ``/proc/<pid>/stat``, or None when it cannot be read."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        return None
+
+
+def _ps_state(pid: int) -> str:
+    """State from ``ps``; an empty string when the process does not exist."""
+    result = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result.stdout.strip()
+
+
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    # A killed child that nobody reaped is a zombie: gone for our purposes.
+    state = _proc_state(pid)
+    if state is None:
+        state = _ps_state(pid)
+    return bool(state) and not state.startswith("Z")
+
+
+@pytest.mark.skipif(shutil.which("ps") is None, reason="ps not available")
+def test_alive_fallback_reports_unreaped_killed_child_as_gone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(f"{__name__}._proc_state", lambda pid: None)
+    proc = subprocess.Popen(["sleep", "30"])
     try:
-        # A killed child that nobody reaped is a zombie: gone for our purposes.
-        stat = Path(f"/proc/{pid}/stat").read_text()
-        return stat.rsplit(")", 1)[1].split()[0] != "Z"
-    except (OSError, IndexError):
-        return True
+        proc.send_signal(signal.SIGKILL)
+        os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+        assert alive(proc.pid) is False
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+@pytest.mark.skipif(shutil.which("ps") is None, reason="ps not available")
+def test_alive_fallback_reports_running_child_as_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(f"{__name__}._proc_state", lambda pid: None)
+    proc = subprocess.Popen(["sleep", "30"])
+    try:
+        assert alive(proc.pid) is True
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 def pid_of(path: Path) -> int | None:
