@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `file_lock` (negative `timeout`), `load_engine_models` (both `config_path` and `root`), `parse_context`, and `render_template` (missing file, undefined variable) raise coded `GhdagError` subclasses with hints instead of bare built-in exceptions. Codes: `FILE_LOCK_TIMEOUT_NEGATIVE`, `LLM_MODELS_ARGUMENT_CONFLICT` (new `EngineModelsArgumentError`), `RENDER_CONTEXT_ARG_INVALID`, `INPUT_FILE_NOT_FOUND`, `TEMPLATE_UNDEFINED_VARIABLE`. Each is still an instance of the built-in type it raised before, and messages are unchanged.
+- A new convention test checks that every `ghdag` command named in `README.md`, `llms.txt` and error hints exists in the CLI tree.
+
 ## 0.169.0 - 2026-12-26
 
 ### Changed

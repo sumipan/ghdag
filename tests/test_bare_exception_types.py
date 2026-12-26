@@ -103,3 +103,27 @@ def test_builtin_catch_compat(tmp_path):
     with pytest.raises(GhdagError) as ei:
         cmd_tools_list(argparse.Namespace(path=str(missing), output_json=False))
     assert ei.value.code == "TOOLS_DIR_NOT_FOUND"
+def test_file_lock_negative_timeout(tmp_path):
+    from ghdag.io.atomic import file_lock
+    def fn():
+        with file_lock(tmp_path / "l.lock", timeout=-1): pass
+    assert str(_raises("FILE_LOCK_TIMEOUT_NEGATIVE", fn, ConfigError, ValueError)) == "timeout must not be negative, got -1"
+def test_load_engine_models_argument_conflict(tmp_path):
+    from ghdag.llm._config import EngineModelsArgumentError, load_engine_models
+    exc = _raises("LLM_MODELS_ARGUMENT_CONFLICT", lambda: load_engine_models(tmp_path / "m.yml", root=tmp_path), EngineModelsArgumentError, TypeError)
+    assert str(exc) == "load_engine_models: pass config_path or root, not both"
+def test_parse_context_invalid_arg():
+    from ghdag.workflow.render import parse_context
+    assert str(_raises("RENDER_CONTEXT_ARG_INVALID", lambda: parse_context(["novalue"]), ConfigError, ValueError)) == "not in key=value form: 'novalue'"
+def test_render_template_missing_file(tmp_path):
+    from ghdag.workflow.render import render_template
+    missing = tmp_path / "none.sh"
+    exc = _raises("INPUT_FILE_NOT_FOUND", lambda: render_template(missing, {}), InputFileNotFoundError, FileNotFoundError)
+    assert str(exc) == f"template file not found: {missing}" and str(missing) in exc.hint
+def test_render_template_undefined_variable(tmp_path):
+    from ghdag.pipeline.order import TemplateVariableError
+    from ghdag.workflow.render import render_template
+    t = tmp_path / "t.sh"
+    t.write_text("echo $missing\n")
+    exc = _raises("TEMPLATE_UNDEFINED_VARIABLE", lambda: render_template(t, {}), TemplateVariableError, KeyError)
+    assert str(exc).startswith("template render error (") and "undefined variables: ['missing']" in str(exc)

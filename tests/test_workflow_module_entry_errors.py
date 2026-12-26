@@ -106,7 +106,8 @@ def test_render_undefined_variable(tmp_path, capsys):
     t = tmp_path / "t.sh"
     t.write_text("echo $missing\n")
     assert render.main([str(t)]) == 2
-    assert _first(capsys)[0].startswith("error[RENDER_TEMPLATE_UNDEFINED_VARIABLE]:")
+    line = _first(capsys)[0]
+    assert line.startswith("error[RENDER_TEMPLATE_UNDEFINED_VARIABLE]: template render error")
 
 
 def test_render_bash_exit_code(tmp_path):

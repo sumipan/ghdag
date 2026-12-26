@@ -21,7 +21,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from ghdag.core.exceptions import CliUsageError
+from ghdag.core.exceptions import CliUsageError, ConfigError, InputFileNotFoundError
+from ghdag.pipeline.order import TemplateVariableError
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,11 @@ def parse_context(args: list[str]) -> dict[str, str]:
     context: dict[str, str] = {}
     for arg in args:
         if "=" not in arg:
-            raise ValueError(f"not in key=value form: {arg!r}")
+            raise ConfigError(
+                f"not in key=value form: {arg!r}",
+                code="RENDER_CONTEXT_ARG_INVALID",
+                hint="pass each template variable as key=value",
+            )
         key, value = arg.split("=", 1)
         context[key] = value
     return context
@@ -39,12 +44,15 @@ def parse_context(args: list[str]) -> dict[str, str]:
 def render_template(template_path: Path, context: dict[str, str]) -> tuple[str, str]:
     """Expand template with string.Template.substitute; return (body, sha12)."""
     if not template_path.exists():
-        raise FileNotFoundError(f"template file not found: {template_path}")
+        raise InputFileNotFoundError(
+            f"template file not found: {template_path}",
+            hint=f"check the template path: {template_path}",
+        )
     text = template_path.read_text(encoding="utf-8")
     tmpl = string.Template(text)
     missing = sorted(set(tmpl.get_identifiers()) - set(context))
     if missing:
-        raise KeyError(
+        raise TemplateVariableError(
             f"template render error ({template_path}): undefined variables: {missing}, "
             f"available keys: {sorted(context)}"
         )
@@ -77,6 +85,12 @@ def _prepare(args: list[str]) -> tuple[Path, dict[str, str], str, str]:
     try:
         context = parse_context(args[1:])
         body, digest = render_template(template_path, context)
+    except KeyError as exc:
+        raise CliUsageError(
+            str(exc.args[0]),
+            code="RENDER_TEMPLATE_UNDEFINED_VARIABLE",
+            hint="pass every template variable as key=value",
+        ) from exc
     except ValueError as exc:
         raise CliUsageError(str(exc), hint=f"usage: {_USAGE}") from exc
     except FileNotFoundError as exc:
@@ -84,12 +98,6 @@ def _prepare(args: list[str]) -> tuple[Path, dict[str, str], str, str]:
             str(exc),
             code="RENDER_TEMPLATE_NOT_FOUND",
             hint=f"check the template path: {template_path}",
-        ) from exc
-    except KeyError as exc:
-        raise CliUsageError(
-            str(exc.args[0]),
-            code="RENDER_TEMPLATE_UNDEFINED_VARIABLE",
-            hint="pass every template variable as key=value",
         ) from exc
     return template_path, context, body, digest
 

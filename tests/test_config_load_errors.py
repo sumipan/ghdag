@@ -146,5 +146,6 @@ def test_load_engine_models_root_without_models_is_unrestricted(tmp_path):
     from ghdag.core.engine_spec import ENGINE_SPECS
     assert load_engine_models(root=tmp_path) == {name: [] for name in ENGINE_SPECS}
 def test_load_engine_models_root_and_config_path_raise(tmp_path):
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError) as ei:
         load_engine_models(tmp_path / "m.yml", root=tmp_path)
+    assert ei.value.code == "LLM_MODELS_ARGUMENT_CONFLICT"

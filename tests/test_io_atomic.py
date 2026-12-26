@@ -383,7 +383,8 @@ def test_file_lock_timeout_leaks_no_fd(tmp_path: Path, fake_clock: _FakeClock) -
 
 def test_file_lock_negative_timeout(tmp_path: Path) -> None:
     lock = tmp_path / "l.lock"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as ei:
         with file_lock(lock, timeout=-1):
             pass
+    assert ei.value.code == "FILE_LOCK_TIMEOUT_NEGATIVE"
     assert not lock.exists()

@@ -589,7 +589,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `NodeInputError` | `ConfigError` | `NODE_INPUT_INVALID` | 3 | `ghdag.dag._process_host` | A DAG node input file is outside the base directory, missing, empty or contains NUL; has `path`, `reason` |
 | `EngineModelError` | `ConfigError` | `ENGINE_MODEL_INVALID` | 3 | `ghdag.llm.engines` (public: `ghdag.llm`) | Unknown engine, or model not in the allow-list |
 | `FanoutError` | `ConfigError` | `FANOUT_INVALID` | 3 | `ghdag.dag.fanout` | Invalid fan-out specification |
-| `TemplateVariableError` | `ConfigError`, `KeyError` | `TEMPLATE_UNDEFINED_VARIABLE` | 3 | `ghdag.pipeline.order` (public: `ghdag.pipeline`) | A template variable is undefined |
+| `TemplateVariableError` | `ConfigError`, `KeyError` | `TEMPLATE_UNDEFINED_VARIABLE` | 3 | `ghdag.pipeline.order` (public: `ghdag.pipeline`) | A template variable is undefined (`ghdag.workflow.render.render_template` too) |
 | `DependencyError` | `ConfigError` | `STEP_DEPENDENCY_INVALID` | 3 | `ghdag.pipeline.llm_pipeline` | Invalid step dependencies, `resume_from` or `redo` at enqueue |
 | `ValidationError` | `ConfigError` | `WORKFLOW_INVALID` | 3 | `ghdag.workflow.loader` | Invalid workflow YAML |
 | `ContextHookError` | `ConfigError` | `CONTEXT_HOOK_FAILED` | 3 | `ghdag.workflow.dispatcher` | A `context_hook` exited non-zero or printed invalid JSON |
@@ -604,7 +604,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `RunnerLockedError` | `GhdagError`, `BlockingIOError` | `RUNNER_LOCKED` | 1 | `ghdag.core.exceptions` | Another runner holds the queue lock (`<queue dir>/.ghdag.lock`) |
 | `TaskResultTimeoutError` | `GhdagError`, `TimeoutError` | `TASK_RESULT_TIMEOUT` | 1 | `ghdag.core.exceptions` | `wait_result` timed out before the task's done marker appeared |
 | `EngineCapabilityError` | `GhdagError`, `NotImplementedError` | `ENGINE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` (public: `ghdag.llm`) | The engine cannot honour a `Permission` field or `resume_session_id` |
-| `InputFileNotFoundError` | `GhdagError`, `FileNotFoundError` | `INPUT_FILE_NOT_FOUND` | 3 | `ghdag.core.exceptions` | `md_read` / `md_append` target or `TemplateOrderBuilder` template (`<step_id>.md`) does not exist, a bundled `ghdag ui` static file is missing, or a workflow, tool or `exec.jsonl` path passed to a loader does not exist |
+| `InputFileNotFoundError` | `GhdagError`, `FileNotFoundError` | `INPUT_FILE_NOT_FOUND` | 3 | `ghdag.core.exceptions` | `md_read` / `md_append` target or `TemplateOrderBuilder` template (`<step_id>.md`) does not exist, a bundled `ghdag ui` static file is missing, a workflow, tool or `exec.jsonl` path passed to a loader does not exist, or `ghdag.workflow.render.render_template` gets a missing template path |
 | `FileLockTimeoutError` | `GhdagError`, `TimeoutError` | `FILE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | `file_lock(..., timeout=...)` did not take the lock within the timeout |
 | `ForgeLockTimeoutError` | `GhdagError`, `TimeoutError` | `FORGE_LOCK_TIMEOUT` | 1 | `ghdag.core.exceptions` | A `LocalForge` counter or comment lock was not acquired within 30 seconds |
 | `ForgeCapabilityError` | `GhdagError`, `NotImplementedError` | `FORGE_CAPABILITY_UNSUPPORTED` | 3 | `ghdag.core.exceptions` | The forge backend does not support the operation (`LocalForge.graphql`) |
@@ -614,6 +614,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `PathTraversalError` | `GhdagError`, `ValueError` | `PATH_TRAVERSAL` | 3 | `ghdag.core.models.files` | A Markdown path escapes the repository root |
 | `DuplicateTaskError` | `GhdagError`, `ValueError` | `EXEC_DUPLICATE_TASK` | 3 | `ghdag.io.exec_jsonl` (public: `ghdag.io`) | An append would duplicate an active task UUID or idempotency key |
 | `ConfigLoadError` | `GhdagError`, `ValueError` | `LLM_MODELS_CONFIG_INVALID` | 3 | `ghdag.llm._config` | Models file missing (given path), unreadable, not valid YAML or invalid, or the `models` path in `.ghdag/config.yml` does not exist |
+| `EngineModelsArgumentError` | `GhdagError`, `TypeError` | `LLM_MODELS_ARGUMENT_CONFLICT` | 3 | `ghdag.llm._config` | `load_engine_models` got both `config_path` and `root` |
 | `QuotaProbeUnsupportedError` | `GhdagError` | `QUOTA_PROBE_UNSUPPORTED_ENGINE` | 2 | `ghdag.llm.quota_probe` | A quota probe is requested for an engine that has none |
 | `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
 | `AppendRecoverError` | `GhdagError`, `ValueError` | `APPEND_RECOVER_FAILED` | 1 | `ghdag.files.append` | `md_append` cannot recover a partial append |
@@ -678,6 +679,9 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
 | `DAG_QUOTA_STATE_PATH_MISSING` | `ConfigError` | 3 | `DagConfig.quota_state_path` is not set when the DAG engine starts |
 | `QUOTA_INVALID_INPUT` | `GhdagError` (`ghdag quota *`), `ConfigError` (`QuotaGate`, quota report ops) | 1, 3 | A datetime, engine name or other argument is invalid |
+| `LLM_MODELS_ARGUMENT_CONFLICT` | `EngineModelsArgumentError` | 3 | `load_engine_models` called with both `config_path` and `root` |
+| `FILE_LOCK_TIMEOUT_NEGATIVE` | `ConfigError` | 3 | `file_lock` called with a negative `timeout` |
+| `RENDER_CONTEXT_ARG_INVALID` | `ConfigError` | 3 | `ghdag.workflow.render.parse_context` got an argument that is not `key=value` (the CLI reports it as `CLI_USAGE`) |
 | `LLM_MODELS_UNKNOWN_KEY` | `ConfigLoadError` | 3 | The models file has a top-level key other than `engines`; the hint lists the allowed keys |
 | `LLM_MODELS_UNKNOWN_ENGINE` | `ConfigLoadError` | 3 | A name under `engines` in the models file is not a registered engine (built-in, or registered with `register_engine` in a module listed in `engine_modules`); the hint lists the registered names and a close match |
 | `LLM_MODELS_FILE_MOVED` | `ConfigError` | 3 | `./llm-models.yml` exists and no models file is configured; move it to `.ghdag/models.yml` |

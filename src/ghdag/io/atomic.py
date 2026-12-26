@@ -12,7 +12,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from ghdag.core.exceptions import FileLockTimeoutError
+from ghdag.core.exceptions import ConfigError, FileLockTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +73,11 @@ def file_lock(
     raised. The lock file is never removed.
     """
     if timeout is not None and timeout < 0:
-        raise ValueError(f"timeout must not be negative, got {timeout}")
+        raise ConfigError(
+            f"timeout must not be negative, got {timeout}",
+            code="FILE_LOCK_TIMEOUT_NEGATIVE",
+            hint="pass timeout=None to wait without limit, 0 to try once, or a positive number of seconds",
+        )
     lock_path = os.fspath(path)
     mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o644)

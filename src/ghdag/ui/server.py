@@ -67,7 +67,7 @@ def _read_static(filename: str) -> bytes:
     if not path.exists():
         raise InputFileNotFoundError(
             f"Static asset missing: {path}",
-            hint="Reinstall ghdag from PyPI/git URL (not editable) to get bundled assets.",
+            hint="Reinstall from PyPI or a git URL (not an editable install) to get the bundled UI assets.",
         )
     return path.read_bytes()
 

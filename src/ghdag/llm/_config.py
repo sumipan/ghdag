@@ -23,6 +23,13 @@ class ConfigLoadError(GhdagError, ValueError):
     exit_code = 3
 
 
+class EngineModelsArgumentError(GhdagError, TypeError):
+    """``load_engine_models`` was given both ``config_path`` and ``root``."""
+
+    code = "LLM_MODELS_ARGUMENT_CONFLICT"
+    exit_code = 3
+
+
 def load_engine_models(
     config_path: str | Path | None = None,
     *,
@@ -44,7 +51,8 @@ def load_engine_models(
         an empty list means the engine's models are not restricted.
 
     Raises:
-        TypeError: both config_path and root were given
+        EngineModelsArgumentError: (a TypeError, code LLM_MODELS_ARGUMENT_CONFLICT)
+            both config_path and root were given
         ConfigLoadError: config_path specified but does not exist, the file
             cannot be read, is not valid YAML, or has an invalid structure
             (missing engines key, unknown top-level key, wrong types, etc.); or the models key of
@@ -54,7 +62,10 @@ def load_engine_models(
             file is configured under .ghdag/
     """
     if config_path is not None and root is not None:
-        raise TypeError("load_engine_models: pass config_path or root, not both")
+        raise EngineModelsArgumentError(
+            "load_engine_models: pass config_path or root, not both",
+            hint="pass config_path for an explicit models file, or root to search <root>/.ghdag/, not both",
+        )
     if config_path is not None:
         path = Path(config_path)
         if not path.exists():
