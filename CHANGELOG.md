@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `read_latest_rate_limit` reads from the end of the log and stops at the first valid row, so its cost no longer grows with the log size. A line that is not valid UTF-8 is now skipped instead of raising `UnicodeDecodeError`.
 - `LocalForge` counter and comment locks use `fcntl.flock` through `file_lock`, so a lock file left by a dead process no longer blocks. Lock files stay on disk after release; `ForgeLockTimeoutError` is unchanged.
 - `read_metrics_records` logs one warning (path, count, first reason) when it skips unreadable rows. The returned rows are unchanged.
 - Incompatible: the models file now rejects engine names under `engines` that are not registered, with `LLM_MODELS_UNKNOWN_ENGINE` and a hint (registered names, close match). Fix the misspelled name, or register the custom engine with `register_engine` in a module listed in `engine_modules` of `.ghdag/config.yml`.

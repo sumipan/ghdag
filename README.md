@@ -440,7 +440,7 @@ Execution and inspection:
 | `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
 | `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, appends one JSON line |
 | `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological across rotated files |
-| `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None` |
+| `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None`. Newest valid `github_rate_limit` row, read from the end of the current file and then the rotated files; broken lines are skipped; `None` when there is none. |
 | `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
 | `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` has `list_tools()` and `call_tool(name, arguments)` |
 

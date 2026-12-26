@@ -22,6 +22,14 @@ __all__ = [
 
 @dataclass(frozen=True)
 class RateLimitSnapshot:
+    """One ``github_rate_limit`` audit record.
+
+    ``used`` and ``correlation_id`` are ``None`` when the record does not have
+    them. A record without integer ``remaining``, ``limit`` or ``reset``, or
+    without a readable ISO 8601 ``timestamp``, is skipped and never becomes a
+    snapshot.
+    """
+
     remaining: int
     limit: int
     reset: int
@@ -108,13 +116,63 @@ def _parse_rate_limit_row(rec: dict) -> RateLimitSnapshot | None:
     )
 
 
+_TAIL_BLOCK_SIZE = 64 * 1024
+
+
+def _iter_lines_reversed(path: Path):
+    """Yield complete lines (bytes, no newline) from the end of ``path`` to its start."""
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        pos = f.tell()
+        buf = b""
+        while pos > 0:
+            size = min(_TAIL_BLOCK_SIZE, pos)
+            pos -= size
+            f.seek(pos)
+            chunk = f.read(size)
+            parts = chunk.split(b"\n")
+            if len(parts) == 1:
+                buf = chunk + buf
+                continue
+            parts[-1] += buf
+            yield from reversed(parts[1:])
+            buf = parts[0]
+        yield buf
+
+
 def read_latest_rate_limit(audit_path: Path) -> RateLimitSnapshot | None:
-    """Return the newest valid ``github_rate_limit`` row, or ``None``."""
-    rows = read_audit_records(audit_path, event_type="github_rate_limit")
-    for rec in reversed(rows):
-        parsed = _parse_rate_limit_row(rec)
-        if parsed is not None:
-            return parsed
+    """Return the newest valid ``github_rate_limit`` row, or ``None``.
+
+    Reads the current file first, then the rotated files newest first, each
+    from its end, and stops at the first valid row. A row is valid when its
+    event type (``event_type``, else ``event``) is ``github_rate_limit`` and
+    ``_parse_rate_limit_row`` accepts it. Blank lines and lines that are not
+    UTF-8, not JSON or not JSON objects are skipped, so a broken last line
+    gives the previous readable record. A last line without a newline is read.
+    A missing file, an empty file or a log without a valid row gives ``None``.
+    """
+    for path in reversed(_list_audit_files(Path(audit_path))):
+        for raw in _iter_lines_reversed(path):
+            if not raw.strip():
+                continue
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                continue
+            try:
+                rec = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(rec, dict):
+                continue
+            row_type = rec.get("event_type")
+            if row_type is None:
+                row_type = rec.get("event")
+            if row_type != "github_rate_limit":
+                continue
+            parsed = _parse_rate_limit_row(rec)
+            if parsed is not None:
+                return parsed
     return None
 
 
