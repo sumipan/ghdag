@@ -68,7 +68,7 @@ def test_engine_exit_code_becomes_command_exit_code(bin_dir, tmp_path):
     _install_success(bin_dir)
     assert _run(tmp_path) == 0
     _install_failure(bin_dir)
-    assert _run(tmp_path) not in (0, None)
+    assert _run(tmp_path) == 3
 
 
 def test_audit_written_on_success_and_not_on_failure(bin_dir, tmp_path):
