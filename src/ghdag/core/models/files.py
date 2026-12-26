@@ -24,7 +24,6 @@ class MdFile:
 class AppendStatus(Enum):
     APPENDED = "appended"
     NOOP = "noop"
-    RECOVERED = "recovered"
 
 
 @dataclass(frozen=True)

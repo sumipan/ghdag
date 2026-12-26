@@ -617,7 +617,6 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `EngineModelsArgumentError` | `GhdagError`, `TypeError` | `LLM_MODELS_ARGUMENT_CONFLICT` | 3 | `ghdag.llm._config` | `load_engine_models` got both `config_path` and `root` |
 | `QuotaProbeUnsupportedError` | `GhdagError` | `QUOTA_PROBE_UNSUPPORTED_ENGINE` | 2 | `ghdag.llm.quota_probe` | A quota probe is requested for an engine that has none |
 | `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
-| `AppendRecoverError` | `GhdagError`, `ValueError` | `APPEND_RECOVER_FAILED` | 1 | `ghdag.files.append` | `md_append` cannot recover a partial append |
 | `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation, duplicate name, a file that fails to import, or a missing or invalid module-level tool variable |
 | `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
 | `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, or a leftover rebase state has unmerged paths |
@@ -1004,7 +1003,7 @@ Every Python module under `src/ghdag/`.
 | `dag/repair_turn.py` | Repair-turn preparation for reply-block and fan-out contract violations (`prepare_repair_turn`) |
 | `dag/task_launcher.py` | `TaskLauncher`: process launch, streaming, completion, orphan adoption |
 | `files/__init__.py` | Markdown file operations API |
-| `files/append.py` | `md_append`: idempotent section append (`AppendRecoverError`) |
+| `files/append.py` | `md_append`: idempotent section append, written atomically under a lock on the target |
 | `files/promote.py` | `md_promote` |
 | `files/reader.py` | `md_read` |
 | `files/writer.py` | `md_write` |

@@ -9,6 +9,7 @@ _EXCEPTIONS: dict[str, str] = {
     "src/ghdag/dag/engine.py": "non-blocking lifetime runner lock",
     "src/ghdag/dag/redo_manager.py": "rename of an existing result file to its archive name",
     "src/ghdag/dag/recover.py": "rename of an existing result file to its archive name",
+    "src/ghdag/files/append.py": "flock on the target inode with a re-check that the path still names it, because the write replaces the inode",
 }
 
 

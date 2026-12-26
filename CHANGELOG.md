@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Codex output whose `model_not_found` code is inside an escaped JSON string (as codex 0.147.0 prints it) is now classified as `REJECTED` instead of unclassified.
 
+### Removed
+
+- **Breaking:** `md_append` no longer takes `allow_recover`, and `AppendRecoverError` (`APPEND_RECOVER_FAILED`) and `AppendStatus.RECOVERED` are removed. `md_append` now writes atomically (temp file, `fsync`, `os.replace`) and keeps the file's permission bits, so a failed write leaves the old file intact and there is nothing to recover. Migration: drop `allow_recover=` from calls, and drop `except AppendRecoverError` and comparisons with `AppendStatus.RECOVERED`.
+
 ### Added
 
 - The `ghdag-mcp` skill, bundled at `ghdag/mcp/skills/ghdag-mcp/SKILL.md`, explains how to use the MCP tools and what to do after a timeout. `ghdag mcp` now returns `initialize` instructions that name the skill and its installed path.
