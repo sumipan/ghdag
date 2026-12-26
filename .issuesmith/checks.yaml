@@ -4,6 +4,12 @@ setup:
   path: [.venv/bin]
 lint:
   command: [sh, -c, "ruff check src/ && mypy && lint-imports"]
+# The stage launches the pytest console script of the same environment, as CI
+# does, and first collects the whole suite (--collect-only, no paths).
+# Remaining differences from CI: the stage runs only the affected tests, in one
+# environment, to stay fast. CI also runs the whole suite on each Python
+# version in its matrix, with coverage (--cov=ghdag), and once more in the
+# min-deps job against the lowest supported PyYAML.
 test:
   command:
     [python3, .issuesmith/affected_tests.py, -q, -o, junit_family=xunit1, --junitxml=.issuesmith/junit.xml]

@@ -124,6 +124,26 @@ def _junit_path_from_argv(argv: list[str]) -> Path | None:
     return None
 
 
+def _pytest_launcher() -> list[str]:
+    """The pytest console script next to sys.executable (symlinks kept)."""
+    bindir = Path(sys.executable).parent
+    exe = bindir / "pytest.exe"
+    if sys.platform == "win32" and exe.is_file():
+        return [str(exe)]
+    return [str(bindir / "pytest")]
+
+
+def _run_pytest(repo: Path, extra: list[str]) -> int:
+    try:
+        proc = subprocess.run(
+            [*_pytest_launcher(), *extra], cwd=repo, timeout=TIMEOUT_SEC
+        )
+    except subprocess.TimeoutExpired:
+        print("affected tests exceeded 300s", file=sys.stderr)
+        return 124
+    return proc.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     repo = Path.cwd()
@@ -136,19 +156,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     selected = select_tests(repo, changed)
+
+    collect_code = _run_pytest(repo, [*args, "--collect-only"])
+    if collect_code != 0:
+        return collect_code
+
     if not selected:
         junit = _junit_path_from_argv(args)
         if junit is not None:
             write_empty_junit(junit)
         return 0
 
-    cmd = [sys.executable, "-m", "pytest", *args, *selected]
-    try:
-        proc = subprocess.run(cmd, cwd=repo, timeout=TIMEOUT_SEC)
-        return proc.returncode
-    except subprocess.TimeoutExpired:
-        print("affected tests exceeded 300s", file=sys.stderr)
-        return 124
+    return _run_pytest(repo, [*args, *selected])
 
 
 if __name__ == "__main__":
