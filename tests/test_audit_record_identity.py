@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -229,7 +229,12 @@ def test_audit_query_modes_on_mixed_old_new_log(audit, capsys):
     )
     append_audit_record(
         audit,
-        {"event_type": "task_started", "uuid": "u-new", "correlation_id": "X"},
+        {
+            "event_type": "task_started",
+            "uuid": "u-new",
+            "correlation_id": "X",
+            "timestamp": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+        },
     )
     main(["audit-query", "--correlation-id", "X", "--audit-path", str(audit)])
     out = capsys.readouterr().out.strip().splitlines()

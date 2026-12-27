@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -284,19 +285,33 @@ def test_mark_interrupted_all_records_running_tasks(tmp_path: Path) -> None:
     assert launcher.running_count == 0
 
 
-def test_failing_start_hook_does_not_stop_launch(tmp_path: Path) -> None:
+def test_failing_start_hook_stops_launch(tmp_path: Path) -> None:
     class Boom(DefaultHooks):
         def on_task_start(self, uuid, task):
             raise RuntimeError("hook exploded")
 
     launcher, config = _make(tmp_path, hooks=Boom())
     uuid, task = _task("true")
-    assert launcher.launch(uuid, task) is True
-    _drain(launcher)
+    with pytest.raises(RuntimeError, match="hook exploded"):
+        launcher.launch(uuid, task)
     assert launcher.running_count == 0
-    assert _done(config, uuid) == DONE_SUCCESS
-    audit = Path(config.audit_path).read_text(encoding="utf-8")
-    assert "hook exploded" in audit
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+
+
+def test_spawn_failure_writes_task_spawn_failed(tmp_path: Path, monkeypatch) -> None:
+    launcher, config = _make(tmp_path)
+    uuid, task = _task("true")
+
+    def boom(*_a, **_k):
+        raise OSError("no exec")
+
+    monkeypatch.setattr(launcher, "_spawn_recorded", boom)
+    with pytest.raises(OSError):
+        launcher.launch(uuid, task)
+    lines = Path(config.audit_path).read_text(encoding="utf-8").splitlines()
+    recs = [json.loads(line) for line in lines]
+    assert [r["event_type"] for r in recs] == ["task_spawn_failed"]
+    assert recs[0]["uuid"] == uuid
 
 
 def test_stream_events_reach_progress_hook(tmp_path: Path) -> None:

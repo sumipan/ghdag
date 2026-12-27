@@ -297,3 +297,15 @@ def test_task_node_assigned_rows_do_not_change_result(q):
     _write(q[1], with_rows)
     assert _gaps(q) == without
     assert [(x["uuid"], x["kind"]) for x in without] == [(A, "started_without_terminal")]
+
+
+def test_spawn_failed_closes_run(q):
+    _write(q[1], [_rec("task_started", A, 1), _rec("task_spawn_failed", A, 2)])
+    assert _gaps(q) == []
+
+
+def test_fresh_start_is_settled(q):
+    _write(q[1], [_rec("task_started", A, 10_000 - 30)])
+    assert _gaps(q) == []
+    _write(q[1], [_rec("task_started", A, 10_000 - 61)])
+    assert [g["uuid"] for g in _gaps(q)] == [A]

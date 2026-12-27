@@ -7,7 +7,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from ghdag.core.models.metrics import FailureClass
 from ghdag.core.vocabulary import (
@@ -45,6 +45,7 @@ __all__ = [
     "load_skipped_by_upstream_from_dir",
     "load_succeeded_from_dir",
     "mark_done",
+    "mark_done_after",
     "read_done_content",
 ]
 
@@ -106,6 +107,21 @@ def mark_done(exec_done_dir: str | Path, uuid: str, status: str | int) -> None:
     with file_lock(marker_path):
         with open(marker_path, "w", encoding="utf-8") as f:
             f.write(body)
+
+
+def mark_done_after(
+    exec_done_dir: str | Path,
+    uuid: str,
+    status: str | int,
+    record: Callable[[], None],
+) -> None:
+    """Run ``record`` (the terminal audit record), then write the done marker.
+
+    If ``record`` raises, no marker is written, so the task stays open and the
+    close is retried instead of leaving a closed task without a record.
+    """
+    record()
+    mark_done(exec_done_dir, uuid, status)
 
 
 def load_done_from_dir(exec_done_dir: str | Path) -> set[str]:

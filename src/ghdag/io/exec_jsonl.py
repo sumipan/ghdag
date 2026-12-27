@@ -332,6 +332,15 @@ def append(
     exec_done_dir = (
         done_dir if done_dir is not None else resolve_runtime_paths(path).done_dir
     )
+    uuids = [r["uuid"] for r in records if "uuid" in r]
+    dp_uuids = default_permission_uuids
+    if dp_uuids is None:
+        dp_uuids = [
+            r["uuid"]
+            for r in records
+            if r.get("annotations", {}).get("safe_default_applied")
+        ]
+
     with file_lock(path):
         with open(path, "a+", encoding="utf-8") as f:
             f.seek(0)
@@ -346,6 +355,15 @@ def append(
                         f"task uuid already queued and not done: {uuid}"
                     )
                 queued.add(uuid)
+            # the record comes first: a failed audit write leaves nothing queued
+            write_audit_log(
+                Path(audit_path),
+                task_uuids=uuids,
+                exec_lines_count=len(records),
+                context=audit_context,
+                idempotency_key=idempotency_key,
+                default_permission_uuids=dp_uuids or None,
+            )
             f.seek(0, os.SEEK_END)
             f.write("\n".join(lines) + "\n")
 
@@ -360,23 +378,6 @@ def append(
                 engine=str(engine),
                 phase="enqueue",
             )
-
-    uuids = [r["uuid"] for r in records if "uuid" in r]
-    dp_uuids = default_permission_uuids
-    if dp_uuids is None:
-        dp_uuids = [
-            r["uuid"]
-            for r in records
-            if r.get("annotations", {}).get("safe_default_applied")
-        ]
-    write_audit_log(
-        Path(audit_path),
-        task_uuids=uuids,
-        exec_lines_count=len(records),
-        context=audit_context,
-        idempotency_key=idempotency_key,
-        default_permission_uuids=dp_uuids or None,
-    )
 
 
 def remove_by_predicate(

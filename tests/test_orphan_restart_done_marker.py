@@ -210,7 +210,7 @@ def _run_to_exit(launcher, uuid: str) -> None:
     launcher.check_completions()
 
 
-def test_crash_after_marker_is_closed_on_next_start(tmp_path: Path) -> None:
+def test_crash_before_marker_leaves_task_open_and_reruns(tmp_path: Path) -> None:
     uuid = str(uuid_mod.uuid4())
     task = Task(uuid=uuid, command="true")
     launcher, config = _launcher(tmp_path, _DyingHooks())
@@ -219,20 +219,16 @@ def test_crash_after_marker_is_closed_on_next_start(tmp_path: Path) -> None:
     assert running.is_file()
     with pytest.raises(_Died):
         _run_to_exit(launcher, uuid)
-    assert (Path(config.exec_done_dir) / uuid).read_text().strip() == "0"
+    # The terminal hook runs before the marker, so a crash there leaves no marker.
+    assert not (Path(config.exec_done_dir) / uuid).exists()
     assert running.is_file()
 
     hooks = _RecordingHooks()
     launcher2, _ = _launcher(tmp_path, hooks)
-    assert launcher2.adopt_orphans({uuid: task}) == []
-    assert [u for u, _ in hooks.successes] == [uuid]
-    assert hooks.successes[0][1].status == "success"
-    assert not running.exists()
-    assert (Path(config.exec_done_dir) / uuid).read_text().strip() == "0"
-
-    launcher3, _ = _launcher(tmp_path, hooks)
-    launcher3.adopt_orphans({uuid: task})
-    assert len(hooks.successes) == 1
+    launcher2.adopt_orphans({uuid: task})
+    assert hooks.successes == []
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is True
 
 
 def test_normal_completion_removes_running_file_and_records_once(tmp_path: Path) -> None:

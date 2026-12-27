@@ -14,7 +14,7 @@ from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_FANOUT_CHILD_FAILED, FANOUT_SEPARATOR
 from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import file_ts
-from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.exec_jsonl import DuplicateTaskError
 from ghdag.llm.engines import EngineModelError, validate_engine_model
 
@@ -389,7 +389,6 @@ class FanOutManager:
             failed_children = child_uuids - known_succeeded
 
             if failed_children:
-                state_mark_done(self._config.exec_done_dir, parent_uuid, DONE_FANOUT_CHILD_FAILED)
                 failure_metrics = TaskMetrics(
                     uuid=parent_uuid,
                     engine=parent_metrics.engine,
@@ -404,13 +403,24 @@ class FanOutManager:
                     request_id=parent_metrics.request_id,
                     token_count_version=parent_metrics.token_count_version,
                 )
-                self._hooks.on_task_failure(
-                    parent_uuid, parent_task, 0, DONE_FANOUT_CHILD_FAILED, failure_metrics
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    parent_uuid,
+                    DONE_FANOUT_CHILD_FAILED,
+                    lambda: self._hooks.on_task_failure(
+                        parent_uuid, parent_task, 0, DONE_FANOUT_CHILD_FAILED, failure_metrics
+                    ),
                 )
                 known_done.add(parent_uuid)
             else:
-                state_mark_done(self._config.exec_done_dir, parent_uuid, 0)
-                self._hooks.on_task_success(parent_uuid, parent_task, parent_metrics)
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    parent_uuid,
+                    0,
+                    lambda: self._hooks.on_task_success(
+                        parent_uuid, parent_task, parent_metrics
+                    ),
+                )
                 known_done.add(parent_uuid)
                 known_succeeded.add(parent_uuid)
                 from ._util import _extract_tee_target

@@ -329,7 +329,11 @@ def test_second_signal_forces_shutdown(tmp_path: Path) -> None:
         stop()
         stop()
 
-    hooks.callbacks[("start", t["uuid"])] = twice
+    def on_start() -> None:
+        # The start hook runs before the process spawns, so signal from a thread.
+        threading.Thread(target=twice, daemon=True).start()
+
+    hooks.callbacks[("start", t["uuid"])] = on_start
     run_engine(tmp_path, hooks, task_timeout=60)
     assert hooks.shutdowns == [signal.SIGTERM]
     # Forced shutdown leaves the child for the next runner to adopt; clean it up.

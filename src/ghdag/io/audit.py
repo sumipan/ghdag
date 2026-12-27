@@ -26,6 +26,7 @@ _MAX_FRAMES = 5
 
 __all__ = [
     "AuditContext",
+    "AuditWriteError",
     "append_audit_record",
     "compute_prompt_hash",
     "now_ts",
@@ -47,6 +48,18 @@ __all__ = [
     "file_ts",
     "write_task_redo_audit",
 ]
+
+
+class AuditWriteError(Exception):
+    """An audit record that must exist could not be written to audit.jsonl."""
+
+
+def _append_required(audit_path: Path, record: dict) -> None:
+    """Append a record the caller depends on; raise AuditWriteError on failure."""
+    try:
+        append_audit_record(audit_path, record)
+    except OSError as e:
+        raise AuditWriteError(f"failed to write audit record to {audit_path}: {e}") from e
 
 
 def resolve_tz(tz_name: str | None) -> tzinfo:
@@ -216,10 +229,7 @@ def write_audit_log(
     if default_permission_uuids:
         record["default_permission_uuids"] = default_permission_uuids
 
-    try:
-        append_audit_record(audit_path, record)
-    except OSError as e:
-        logger.warning("[audit] warning: failed to write audit log: %s", e)
+    _append_required(audit_path, record)
 
 
 def compute_prompt_hash(prompt: str) -> str:
@@ -351,10 +361,7 @@ def write_task_exit_audit(
     if result_sha256 is not None:
         record["result_sha256"] = result_sha256
 
-    try:
-        append_audit_record(audit_path, record)
-    except OSError as e:
-        logger.warning("[audit] warning: failed to write audit log: %s", e)
+    _append_required(audit_path, record)
 
 
 def write_rate_limit_audit(
@@ -540,10 +547,7 @@ def write_task_skipped_by_upstream_audit(
         record["order_sha256"] = order_sha256
     if result_sha256 is not None:
         record["result_sha256"] = result_sha256
-    try:
-        append_audit_record(audit_path, record)
-    except OSError as e:
-        logger.warning("[audit] warning: failed to write task skipped by upstream audit: %s", e)
+    _append_required(audit_path, record)
 
 
 def write_workflow_load_failed_audit(

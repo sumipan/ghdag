@@ -66,7 +66,7 @@ CHILD = textwrap.dedent(
     elif point in ("before_marker", "after_marker"):
         import ghdag.dag.completion_apply as ca
 
-        original = ca.state_mark_done
+        original = ca.state_mark_done_after
 
         def mark(*args, **kwargs):
             if point == "before_marker":
@@ -74,7 +74,7 @@ CHILD = textwrap.dedent(
             original(*args, **kwargs)
             die()
 
-        ca.state_mark_done = mark
+        ca.state_mark_done_after = mark
 
     main(["run", exec_jsonl, "--interval-sec", "0.05"])
     """
@@ -290,7 +290,7 @@ def test_restart_after_kill_before_done_marker_relaunches_task_once(make_harness
     h.assert_final(runs=(1, 2))
 
 
-def test_restart_after_kill_after_done_marker_writes_missing_audit_record_without_rerun(
+def test_restart_after_kill_after_done_marker_does_not_rerun(
     make_harness,
 ) -> None:
     h = make_harness()

@@ -27,6 +27,7 @@ from ghdag.io.done import (
 )
 from ghdag.io.done import (
     mark_done as state_mark_done,
+    mark_done_after as state_mark_done_after,
 )
 from ghdag.quota import QuotaGate
 from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
@@ -181,8 +182,14 @@ class DagEngine:
             )
             for inv_uuid, reason in invalid_tasks.items():
                 if inv_uuid not in known_done and not self._launcher.is_running(inv_uuid):
-                    state_mark_done(self._config.exec_done_dir, inv_uuid, DONE_DEP_FAILED)
-                    self._hooks.on_task_dep_failed(inv_uuid, self._tasks[inv_uuid], reason)
+                    state_mark_done_after(
+                        self._config.exec_done_dir,
+                        inv_uuid,
+                        DONE_DEP_FAILED,
+                        lambda: self._hooks.on_task_dep_failed(
+                            inv_uuid, self._tasks[inv_uuid], reason
+                        ),
+                    )
                     known_done.add(inv_uuid)
 
             self._propagate_dep_failed(known_done, known_succeeded, known_skipped)
@@ -213,8 +220,12 @@ class DagEngine:
                         break
 
                 if dep_failed is not None:
-                    state_mark_done(self._config.exec_done_dir, uuid, DONE_DEP_FAILED)
-                    self._hooks.on_task_dep_failed(uuid, task, dep_failed)
+                    state_mark_done_after(
+                        self._config.exec_done_dir,
+                        uuid,
+                        DONE_DEP_FAILED,
+                        lambda: self._hooks.on_task_dep_failed(uuid, task, dep_failed),
+                    )
                     known_done.add(uuid)
                     continue
 
@@ -320,10 +331,12 @@ class DagEngine:
             if gate_state == "waiting" and (cancel_dir / gate_uuid).exists():
                 task = self._tasks.get(gate_uuid)
                 if task is not None and not self._launcher.is_running(gate_uuid):
-                    state_mark_done(
-                        self._config.exec_done_dir, gate_uuid, DONE_CANCELLED
+                    state_mark_done_after(
+                        self._config.exec_done_dir,
+                        gate_uuid,
+                        DONE_CANCELLED,
+                        lambda: self._hooks.on_task_cancelled(gate_uuid, task),
                     )
-                    self._hooks.on_task_cancelled(gate_uuid, task)
                     (cancel_dir / gate_uuid).unlink(missing_ok=True)
 
     def _acquire_lock(self) -> None:
@@ -452,8 +465,12 @@ class DagEngine:
                     continue
                 for dep in task.depends:
                     if dep in known_done and dep not in known_succeeded and dep not in skipped:
-                        state_mark_done(self._config.exec_done_dir, uuid, DONE_DEP_FAILED)
-                        self._hooks.on_task_dep_failed(uuid, task, dep)
+                        state_mark_done_after(
+                            self._config.exec_done_dir,
+                            uuid,
+                            DONE_DEP_FAILED,
+                            lambda: self._hooks.on_task_dep_failed(uuid, task, dep),
+                        )
                         known_done.add(uuid)
                         changed = True
                         break
@@ -527,12 +544,13 @@ class DagEngine:
                 if origin is None:
                     continue
                 source_uuid, reason = origin
-                state_mark_done(
-                    self._config.exec_done_dir, uuid, DONE_SKIPPED_BY_UPSTREAM
+                hook = getattr(self._hooks, "on_task_skipped_by_upstream", None)
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    uuid,
+                    DONE_SKIPPED_BY_UPSTREAM,
+                    lambda: hook(uuid, task, source_uuid, reason) if callable(hook) else None,
                 )
                 known_done.add(uuid)
                 known_skipped.add(uuid)
-                hook = getattr(self._hooks, "on_task_skipped_by_upstream", None)
-                if callable(hook):
-                    hook(uuid, task, source_uuid, reason)
                 changed = True

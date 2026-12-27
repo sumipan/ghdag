@@ -17,6 +17,7 @@ __all__ = [
     "detect_correlation_bursts",
     "find_audit_gaps",
     "get_correlation_top_n",
+    "has_terminal_record",
     "read_audit_records",
     "read_latest_rate_limit",
     "read_task_exit_events",
@@ -301,8 +302,19 @@ _TERMINAL_EVENTS = frozenset(
         "task_skipped_by_upstream",
     }
 )
+def has_terminal_record(audit_path: Path, uuid: str) -> bool:
+    """Whether audit.jsonl (rotated files included) has a terminal record for ``uuid``."""
+    events = read_task_exit_events(audit_path, uuid=uuid)
+    return any(e.get("event_type") in _TERMINAL_EVENTS for e in events)
+
+
 # Events that end one run without necessarily ending the task.
-_RUN_END_EVENTS = _TERMINAL_EVENTS | {"task_waiting", "task_retry", "task_redo"}
+_RUN_END_EVENTS = _TERMINAL_EVENTS | {
+    "task_waiting",
+    "task_retry",
+    "task_redo",
+    "task_spawn_failed",
+}
 _MARKER_SETTLE_SEC = 60
 _EXCLUDED_MARKER_BODIES = frozenset({"ORPHAN_ARCHIVED", "SKIPPED_MISSING_INPUT"})
 
@@ -373,8 +385,9 @@ def find_audit_gaps(
     Each entry has ``uuid`` (lower-cased), ``kind`` and ``observed_at``:
 
     * ``started_without_terminal``: no marker, and after the task's last
-      ``task_started`` there is no terminal, ``task_waiting``, ``task_retry``
-      or ``task_redo`` record, and the task is not in ``running/``,
+      ``task_started`` there is no terminal, ``task_waiting``, ``task_retry``,
+      ``task_redo`` or ``task_spawn_failed`` record, the start is older than
+      60 seconds, and the task is not in ``running/``,
       ``fanout-pending/`` or ``quota-waiting/``. ``observed_at`` is the
       ``timestamp`` of that last start.
     * ``done_without_terminal``: a marker in ``done/`` and no terminal record
@@ -452,13 +465,16 @@ def find_audit_gaps(
         ts = second.open_runs[uuid]
         if ts is None:
             ts = first.open_runs.get(uuid)
-        if since is not None:
-            try:
-                epoch = datetime.fromisoformat(ts).timestamp() if ts else None
-            except ValueError:
-                epoch = None
-            if epoch is None or epoch < since:
-                continue
+        try:
+            epoch = datetime.fromisoformat(ts).timestamp() if ts else None
+        except ValueError:
+            epoch = None
+        # task_started is written before the process spawns and the running file
+        # appears, so a fresh start is not yet a gap.
+        if epoch is not None and now - epoch <= _MARKER_SETTLE_SEC:
+            continue
+        if since is not None and (epoch is None or epoch < since):
+            continue
         gaps.append(
             {
                 "uuid": uuid,

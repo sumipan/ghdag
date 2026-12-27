@@ -68,10 +68,10 @@ How to read the result:
 
 - With the uuids: do not enqueue again. Poll `ghdag_status` with them.
 - Without the uuids (the reply was lost): do not enqueue again before checking.
-  - Enqueue appends the task lines to `exec.jsonl`, then appends a record with `source: "mcp"`, the `correlation_id` and `task_uuids` to `audit.jsonl` in the same directory.
+  - Enqueue first appends a record with `source: "mcp"`, the `correlation_id` and `task_uuids` to `audit.jsonl` in the same directory, then appends the task lines to `exec.jsonl`.
   - On the host, run `ghdag audit-query --correlation-id <id>` (or ask the user to run it). It prints every record with that id, including rotated files. If the server was started with a non-default `--exec-jsonl`, add `--audit-path <exec.jsonl dir>/audit.jsonl`.
   - A record means the tasks were queued: poll its `task_uuids`.
-  - No record means they were most likely not queued. An audit write failure is only logged as a warning, so ask the user before enqueueing again.
+  - No record means they were not queued: the record is written before the lines, and a failed audit write makes the enqueue fail with an error and queues nothing.
   - This is why every call must set `correlation_id`.
 - `ghdag_read` on `audit.jsonl` is not a reliable check: it returns only the first 64 KiB, and new records are at the end.
 

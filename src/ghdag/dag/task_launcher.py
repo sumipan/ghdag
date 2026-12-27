@@ -31,7 +31,7 @@ from ghdag.core.vocabulary import (
 )
 from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import append_audit_record, now_ts
-from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.redact import init_redact_patterns, redact_text
 from ghdag.io.task_counts import read_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
@@ -640,8 +640,18 @@ class TaskLauncher:
             if verdict.reason is not None and verdict.log_level is not None:
                 logger.log(verdict.log_level, "%s", verdict.reason)
             if verdict.done_code is not None:
-                state_mark_done(self._config.exec_done_dir, uuid, verdict.done_code)
-            if verdict.failure_message is not None:
+                failure_message = verdict.failure_message
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    uuid,
+                    verdict.done_code,
+                    lambda: (
+                        self._report_gate_failure(uuid, task, failure_message)
+                        if failure_message is not None
+                        else None
+                    ),
+                )
+            elif verdict.failure_message is not None:
                 self._report_gate_failure(uuid, task, verdict.failure_message)
             return False
 
@@ -668,8 +678,12 @@ class TaskLauncher:
             self._quota_gate.finish_run(task_uuid=uuid)
             reason = resume_resolution.reason or "missing_session"
             done_code = f"{DONE_RESUME_UNAVAILABLE_PREFIX}{reason}"
-            state_mark_done(self._config.exec_done_dir, uuid, done_code)
-            self._report_gate_failure(uuid, task, done_code)
+            state_mark_done_after(
+                self._config.exec_done_dir,
+                uuid,
+                done_code,
+                lambda: self._report_gate_failure(uuid, task, done_code),
+            )
             self._restore_task_after_resume(task, command_before_resume)
             return False
 
@@ -681,10 +695,22 @@ class TaskLauncher:
         if prep.outcome != "proceed":
             self._quota_gate.finish_run(task_uuid=uuid)
             if prep.outcome == "fail":
-                state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
-                self._report_gate_failure(uuid, task, prep.message or "")
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    uuid,
+                    DONE_UNKNOWN_FAILURE,
+                    lambda: self._report_gate_failure(uuid, task, prep.message or ""),
+                )
             self._restore_task_after_resume(task, command_before_resume)
             return False
+
+        try:
+            self._hooks.on_task_start(uuid, task)
+        except Exception:
+            self._quota_gate.finish_run(task_uuid=uuid)
+            self.node_launch.abort(uuid, prep)
+            self._restore_task_after_resume(task, command_before_resume)
+            raise
 
         try:
             rt = self._spawn_recorded(
@@ -703,46 +729,38 @@ class TaskLauncher:
                     else (redo_info.env() if redo_info is not None else {})
                 ),
             )
-        except Exception:
+        except Exception as exc:
             self._quota_gate.finish_run(task_uuid=uuid)
             self.node_launch.abort(uuid, prep)
             self._restore_task_after_resume(task, command_before_resume)
+            self._audit_spawn_failed(uuid, task, exc)
             raise
 
         if counts.rerun_pending:
             write_counts(queue_dir, uuid, replace(counts, rerun_pending=False))
         self.node_launch.started(uuid, task, prep, command_before_resume)
-        try:
-            self._hooks.on_task_start(uuid, task)
-        except Exception as exc:
-            logger.exception(
-                "on_task_start hook failed for task [%s]: %s",
-                uuid,
-                exc,
-            )
-            try:
-                append_audit_record(
-                    self._queue_audit_path(),
-                    {
-                        "schema_version": 3,
-                        "event_type": "task_start_hook_failed",
-                        "timestamp": now_ts(self._config.timezone),
-                        "uuid": uuid,
-                        "status": "running",
-                        "component": "hooks.on_task_start",
-                        "exception_type": type(exc).__name__,
-                        "error_message": str(exc),
-                        "correlation_id": task.idempotency_key,
-                        "request_id": _task_request_id(task),
-                    },
-                )
-            except Exception:
-                logger.exception(
-                    "Failed to write on_task_start hook failure audit for task [%s]",
-                    uuid,
-                )
         self._audit_node_assigned(uuid, task, rt)
         return True
+
+    def _audit_spawn_failed(self, uuid: str, task: Task, exc: BaseException) -> None:
+        """Close the started record of a task whose process never started."""
+        try:
+            append_audit_record(
+                self._queue_audit_path(),
+                {
+                    "schema_version": 1,
+                    "event_type": "task_spawn_failed",
+                    "timestamp": now_ts(self._config.timezone),
+                    "uuid": uuid,
+                    "status": "failure",
+                    "exception_type": type(exc).__name__,
+                    "error_message": str(exc),
+                    "correlation_id": task.idempotency_key,
+                    "request_id": _task_request_id(task),
+                },
+            )
+        except Exception:
+            logger.exception("Failed to write task_spawn_failed audit for task [%s]", uuid)
 
     def _audit_node_assigned(self, uuid: str, task: Task, rt: _RunningProcess) -> None:
         """Record where the spawned process runs; never fails the launch."""
@@ -1143,7 +1161,6 @@ class TaskLauncher:
                 logger.exception(
                     "Unexpected error handling completion for task [%s]: %s", uuid, exc
                 )
-                state_mark_done(self._config.exec_done_dir, uuid, DONE_UNKNOWN_FAILURE)
                 usage = extract_completion_usage(exit_ctx)
                 metrics = TaskMetrics(
                     uuid=uuid,
@@ -1167,13 +1184,18 @@ class TaskLauncher:
                     num_turns=usage.num_turns if usage else None,
                     token_count_version=usage.token_count_version if usage else None,
                 )
-                call_task_failure(
-                    self._completion_services(),
+                state_mark_done_after(
+                    self._config.exec_done_dir,
                     uuid,
-                    task,
-                    -1,
-                    str(exc),
-                    metrics,
+                    DONE_UNKNOWN_FAILURE,
+                    lambda: call_task_failure(
+                        self._completion_services(),
+                        uuid,
+                        task,
+                        -1,
+                        str(exc),
+                        metrics,
+                    ),
                 )
                 self._cleanup_control_files(uuid)
 

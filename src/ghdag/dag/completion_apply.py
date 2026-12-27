@@ -33,8 +33,14 @@ from ghdag.dag.recover import prev_result_path, prev_timestamp
 from ghdag.dag.redo_manager import RedoManager
 from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
 from ghdag.io.atomic import atomic_write_bytes
-from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
-from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.audit import (
+    AuditWriteError,
+    append_audit_record,
+    now_ts,
+    write_quarantine_audit,
+    write_task_retry_audit,
+)
+from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.redact import redact_text
 from ghdag.io.task_counts import read_counts, remove_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
@@ -272,6 +278,8 @@ def _run_success_postprocess(
 ) -> None:
     try:
         callback()
+    except AuditWriteError:
+        raise
     except Exception as exc:
         logger.exception(
             "Success postprocess %s failed for task [%s]: %s",
@@ -421,12 +429,6 @@ def _apply_completion_state(
             cooldown_sec=300,
         )
 
-    if decision.done is not None:
-        state_mark_done(services.config.exec_done_dir, uuid, decision.done)
-        remove_counts(_state_dir(services.config), uuid)
-        if decision.result_action == ResultActionKind.UNLINK:
-            _unlink_task_result(exit_ctx.task)
-
     if decision.redo:
         remove_counts(_state_dir(services.config), uuid)
 
@@ -465,6 +467,28 @@ def _apply_completion_state(
             failure_class=FailureClass.ENGINE_ERROR,
             stderr_excerpt=(stderr_text[:200] if stderr_text else None),
         )
+
+
+def _close_after_record(
+    services: CompletionApplyServices,
+    uuid: str,
+    exit_ctx: ExitContext,
+    decision: CompletionDecision,
+    metrics: TaskMetrics | None,
+) -> None:
+    """Dispatch the terminal hook, then write the done marker (when closing)."""
+    if decision.done is None:
+        _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics)
+        return
+    state_mark_done_after(
+        services.config.exec_done_dir,
+        uuid,
+        decision.done,
+        lambda: _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics),
+    )
+    remove_counts(_state_dir(services.config), uuid)
+    if decision.result_action == ResultActionKind.UNLINK:
+        _unlink_task_result(exit_ctx.task)
 
 
 def _dispatch_completion_hook(
@@ -626,7 +650,7 @@ def apply_completion(
         decision,
         usage=usage,
     )
-    _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics)
+    _close_after_record(services, uuid, exit_ctx, decision, metrics)
     if decision.redo:
         services.redo.rewind(uuid, exit_ctx.task, effective_result_path)
     _apply_completion_circuit(services, uuid, exit_ctx, decision)
