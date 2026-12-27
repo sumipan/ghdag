@@ -8,8 +8,10 @@ the paths it is given. All sinks sharing a repository serialize through an
 from __future__ import annotations
 
 import os
+import shutil
 import socket
 import subprocess
+import tempfile
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -369,11 +371,13 @@ class GitSink:
 
     # --- git plumbing ---
 
-    def _git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    def _git(
+        self, *args: str, check: bool = True, cwd: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP}
         proc = subprocess.run(
             ["git", *args],
-            cwd=self.repo_root,
+            cwd=cwd if cwd is not None else self.repo_root,
             env=env,
             capture_output=True,
             text=True,
@@ -416,7 +420,7 @@ class GitSink:
         (self._common_dir() / _LAST_PUSH_NAME).write_text(f"{time.time():.3f}\n", encoding="utf-8")
 
     def _sync(self) -> tuple[bool, str | None]:
-        """fetch -> rebase -> push, retrying non-fast-forward rejections.
+        """fetch -> (rebase in a linked work tree) -> push, retrying non-fast-forward rejections.
 
         Returns ``(pushed, reason)``. Raises ``ConflictError`` on rebase conflicts.
         """
@@ -426,9 +430,9 @@ class GitSink:
             fetch = self._git("fetch", self.remote, self.branch, check=False)
             if fetch.returncode != 0:
                 return False, f"push failed: {_first_line(fetch.stderr)}"
-            rebase = self._git("rebase", "--autostash", upstream, check=False)
-            if rebase.returncode != 0:
-                self._handle_rebase_failure(upstream, rebase)
+            ancestor = self._git("merge-base", "--is-ancestor", upstream, "HEAD", check=False)
+            if ancestor.returncode != 0:
+                self._rebase_in_linked_worktree(upstream)
             push = self._git("push", self.remote, f"HEAD:{self.branch}", check=False)
             if push.returncode == 0:
                 self._record_push()
@@ -438,6 +442,37 @@ class GitSink:
             if not ("non-fast-forward" in stderr or "fetch first" in stderr or "[rejected]" in stderr):
                 return False, reason
         return False, reason
+
+    def _rebase_in_linked_worktree(self, upstream: str) -> None:
+        """Rebase HEAD onto ``upstream`` in a temporary linked work tree, then move the branch.
+
+        The main work tree is only touched by ``git reset --keep``, which leaves files
+        outside the incoming diff (and their unstaged changes) alone. No stash is made.
+        """
+        tmp = Path(tempfile.mkdtemp(prefix="ghdag-vcs-rebase-"))
+        wt = tmp / "wt"
+        try:
+            self._git("worktree", "prune")
+            self._git("worktree", "add", "--detach", str(wt), "HEAD")
+            rebase = self._git("rebase", upstream, check=False, cwd=wt)
+            if rebase.returncode != 0:
+                self._handle_rebase_failure(upstream, rebase, cwd=wt)
+            new_head = self._git("rev-parse", "HEAD", cwd=wt).stdout.strip()
+        finally:
+            self._git("worktree", "remove", "--force", str(wt), check=False)
+            self._git("worktree", "prune", check=False)
+            shutil.rmtree(tmp, ignore_errors=True)
+        reset = self._git("reset", "--keep", new_head, check=False)
+        if reset.returncode != 0:
+            raise GitCommandError(
+                "rebase result could not be applied because of local changes: "
+                f"{(reset.stderr or reset.stdout).strip()}; the changes are still in the work tree "
+                f"and the rebased commit is {new_head}",
+                hint=(
+                    "commit or move those changes away, then run "
+                    f"'git reset --keep {new_head}' in {self.repo_root} (or call the sink again)"
+                ),
+            )
 
     def _leftover_rebase_dir(self) -> Path | None:
         for name in ("rebase-merge", "rebase-apply"):
@@ -475,8 +510,14 @@ class GitSink:
         self._git("rebase", "--quit")
         return _Recovery(True, autostash or None)
 
-    def _handle_rebase_failure(self, upstream: str, rebase: subprocess.CompletedProcess[str]) -> None:
-        if self._git("rebase", "--abort", check=False).returncode != 0:
+    def _handle_rebase_failure(
+        self,
+        upstream: str,
+        rebase: subprocess.CompletedProcess[str],
+        *,
+        cwd: Path | None = None,
+    ) -> None:
+        if self._git("rebase", "--abort", check=False, cwd=cwd).returncode != 0:
             leftover = self._leftover_rebase_dir()
             if leftover is not None:
                 raise GitCommandError(
