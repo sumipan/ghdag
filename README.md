@@ -154,7 +154,7 @@ These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), excep
 | Reply block: `wait_quota`, `children`, `skip_downstream` | `wait_quota` keeps the task pending without a done marker, pauses the named engines in the quota gate and relaunches the task when one is available again. `ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `ok` with `skip_downstream: true` and a one-sentence `reason` (no `code` or `children`) closes the task with `0`. ghdag moves no labels when a run ends, so such a step must make any finishing label transition itself |
 | Redo | A step with `redo: {from: <step id>, max: <n>}` that replies `status: rejected` while attempts remain gets no done marker. The steps from `from` through the check step run again, previous results are kept as `<result>.prev-<timestamp>`, state is in `redo/<uuid>.json`, and the rerun steps receive `GHDAG_REDO_*` variables. Without `redo`, or once `max` is used up, the step closes with `REJECTED_FINAL` and its dependents get `DEP_FAILED` |
 | Repair turn | When the reply block or fan-out is invalid and a session is stored, the runner resumes it once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`), through quota admission; if refused, the original failure stands |
-| Retry and circuit breaker | ghdag does not relaunch a task after an engine error; the done marker is `ENGINE_ERROR` while the error is retryable and `retry` is lower than `DagConfig.max_retry`, and `ENGINE_ERROR_FINAL` otherwise; an engine with a broken environment (missing binary) is temporarily blocked. After `max_consecutive_failures` (5) failures in a row the runner stops (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` (60 s) apart |
+| Retry and circuit breaker | while the retry count is below `DagConfig.max_retry` (default `1`), ghdag starts the same task again after a retryable engine error (same uuid, same `exec.jsonl` line); the count is the `retry` field of the record plus `engine_retries` in `task-counts/<uuid>.json`. A relaunched attempt writes no done marker and calls no `on_task_failure` hook; its result is kept as `<result>.prev-<timestamp>`, one `task_retry` record goes to `audit.jsonl`, and dependents keep waiting. The failure still counts toward `max_consecutive_failures`. At the limit, or when the error is not retryable, the task ends with `ENGINE_ERROR_FINAL` and the hook is called once. `ENGINE_ERROR` is no longer written, but it is still read, so old markers keep their meaning. `QUOTA_EXHAUSTED` is separate: it pauses the engine and does not use `max_retry`. An engine with a broken environment (missing binary) is temporarily blocked. After `max_consecutive_failures` (5) failures in a row the runner stops (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` (60 s) apart |
 | Stall guard | A cursor task's `cat` child or recursive `grep` child (under the shell state-snapshot shell) at zero CPU for 180 seconds gets SIGTERM (audit event `stall_guard`); the limit is fixed |
 | Timeout, cancel, SIGTERM / SIGINT | A timeout or cancel sends SIGTERM to the process group and SIGKILL after `DagConfig.kill_grace` (10 s); done marker `TIMEOUT` / `CANCELLED`. The first SIGTERM / SIGINT to the runner stops launching, records `interrupted_at`, waits for running tasks up to `task_timeout` and terminates the rest; the second exits immediately. [Runner restart](#runner-restart) |
 
@@ -170,7 +170,7 @@ Some work, such as replacing the runner's own code, must not overlap with any ot
 - For claude, cursor and codex tasks with a result path, stdout is read line by line into `events/<uuid>.jsonl`, with secrets redacted.
 - A failed run whose last non-empty output line ends with `?` (or a language pack suffix) is `INTERACTIVE_PROMPT`: permanent, never retried.
 - `command not found`, `No such file or directory` or `permission denied` for the engine's CLI, or exit `127`, is `ENGINE_ENVIRONMENT_ERROR`. Auth wording (`unauthorized`, `not logged in`, `invalid api key`, ...) is `AUTH`.
-- `QUOTA_EXHAUSTED` pauses the engine in the quota gate until the reported reset time, or for a fixed 18000 seconds (5 hours) when none is given. For cursor `RetriableError:`, `[resource_exhausted]` is a rate limit and other codes are capacity errors; both are classified as retryable engine errors (which selects `ENGINE_ERROR` instead of `ENGINE_ERROR_FINAL`) and are not relaunched.
+- `QUOTA_EXHAUSTED` pauses the engine in the quota gate until the reported reset time, or for a fixed 18000 seconds (5 hours) when none is given. For cursor `RetriableError:`, `[resource_exhausted]` is a rate limit and other codes are capacity errors; both are retryable engine errors, so they are relaunched while the retry count is below `max_retry` (see "Retry and circuit breaker"); they do not pause the engine.
 
 ### Reviewing task runs
 
@@ -560,7 +560,7 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 | `exec_done_dir` | `str \| Path` | `<queue dir>/done` | Done-marker directory; its parent also holds the other runtime directories |
 | `poll_interval` | `float` | `1.0` | Poll interval (seconds) |
 | `launch_stagger` | `float` | `0.5` | Delay between launches (seconds) |
-| `max_retry` | `int` | `1` | `retry` value below which a retryable engine error is marked `ENGINE_ERROR` instead of `ENGINE_ERROR_FINAL`; no relaunch |
+| `max_retry` | `int` | `1` | Number of relaunches after a retryable engine error; counted as `retry` plus `engine_retries`; at the limit the marker is `ENGINE_ERROR_FINAL` |
 | `max_repair_turns` | `int` | `1` | Repair turns per task; `0` disables them |
 | `max_concurrency` | `int \| None` | `None` | Concurrent task cap |
 | `engine_limits` | `dict[str, int]` | `{}` | Concurrent task cap per engine |
@@ -712,7 +712,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `0` | Success | none |
 | `REJECTED_FINAL` | The reply block says `status: rejected`; the result file is kept and the runner does not retry | `REJECTED` |
 | `REJECTED` | Read as a rejection; never written | `REJECTED` |
-| `ENGINE_ERROR` / `ENGINE_ERROR_FINAL` | Retryable engine error (retryable and `retry` < `max_retry` / otherwise); the task is not relaunched | `ENGINE_ERROR` |
+| `ENGINE_ERROR` / `ENGINE_ERROR_FINAL` | `ENGINE_ERROR_FINAL` is written when the retry limit is reached or the error is not retryable; `ENGINE_ERROR` is only read (written by older versions) | `ENGINE_ERROR` |
 | `ENGINE_ENVIRONMENT_ERROR` | Engine environment problem, such as a missing binary | same name |
 | `INTERACTIVE_PROMPT` | The engine stopped to ask a question | same name |
 | `TIMEOUT` | Task timeout | same name |
@@ -1022,7 +1022,7 @@ Every Python module under `src/ghdag/`.
 | `io/queue.py` | `QueueTaskStore`: queue directory scan and result lookup |
 | `io/redact.py` | Secret redaction for audit records and task events |
 | `io/redo_state.py` | Redo state files, attempt numbers and protected uuids |
-| `io/task_counts.py` | `TaskCounts`: per-task repair and interrupted-rerun counters (`task-counts/<uuid>.json`) |
+| `io/task_counts.py` | `TaskCounts`: per-task repair, interrupted-rerun and engine-retry (`engine_retries`) counters (`task-counts/<uuid>.json`) |
 | `llm/__init__.py` | One-shot engine call API |
 | `llm/_config.py` | Models file loading (`ConfigLoadError`); `MODELS_FILE_KEYS` |
 | `llm/engines.py` | `call`, `LLMResult`, the model allow-list, `supports_capability` (`EngineModelError`) |
