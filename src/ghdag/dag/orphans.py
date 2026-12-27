@@ -16,7 +16,6 @@ from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
 from ghdag.dag.models import DagConfig, Task
-from ghdag.io.audit_query import has_terminal_record
 from ghdag.io.done import (
     TaskOutcome,
     done_failure_class,
@@ -282,13 +281,6 @@ class OrphanAdopter:
         if self._process_host.group_exists(pgid):
             self._process_host.kill_group(pgid)
 
-    def _has_terminal_record(self, uuid: str) -> bool:
-        audit_path = Path(self._config.audit_path or self._state_dir() / "audit.jsonl")
-        try:
-            return has_terminal_record(audit_path, uuid)
-        except OSError:
-            return False
-
     def _close_already_done(
         self, uuid: str, task: Task, started_at: float, raw_marker: str,
     ) -> None:
@@ -306,16 +298,6 @@ class OrphanAdopter:
             if success or cancelled
             else done_failure_class(raw_marker) or FailureClass.UNKNOWN_FAILURE
         )
-        if self._has_terminal_record(uuid):
-            # The marker is written after the record, so a crash between the
-            # marker and the cleanup leaves a record already.
-            self._cleanup_control_files(uuid)
-            remove_counts(self._state_dir(), uuid)
-            try:
-                self._quota_gate.finish_run(task_uuid=uuid)
-            except ValueError:
-                logger.exception("Failed to update running registry for [%s]", uuid)
-            return
         metrics = TaskMetrics(
             uuid=uuid,
             engine=task.engine,

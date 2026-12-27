@@ -259,7 +259,9 @@ def test_skip_record_failure_writes_no_marker(queue: Queue) -> None:
 
     class Failing(RecordingHooks):
         def on_task_skipped_by_upstream(self, uuid, task, source_uuid, reason):
-            raise AuditWriteError("audit unwritable")
+            queue.audit.unlink()
+            queue.audit.mkdir()
+            super().on_task_skipped_by_upstream(uuid, task, source_uuid, reason)
 
     queue.write()
     config = DagConfig(

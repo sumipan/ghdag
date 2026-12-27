@@ -303,6 +303,23 @@ def test_failing_start_hook_does_not_stop_launch(tmp_path: Path) -> None:
     assert "task_start_hook_failed" in audit
 
 
+def test_custom_start_hook_audit_write_error_stops_launch(tmp_path: Path) -> None:
+    audit = tmp_path / "audit.jsonl"
+    audit.mkdir()
+
+    class Writes(DefaultHooks):
+        def on_task_start(self, uuid, task):
+            AuditHooks(audit).on_task_start(uuid, task)
+
+    launcher, config = _make(tmp_path, hooks=Writes())
+    uuid, task = _task("true")
+    with pytest.raises(AuditWriteError):
+        launcher.launch(uuid, task)
+    assert launcher.running_count == 0
+    assert not (tmp_path / "running" / f"{uuid}.json").exists()
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+
+
 def test_unwritable_audit_path_stops_launch_cleanly(tmp_path: Path) -> None:
     launcher, config = _make(tmp_path, hooks=AuditHooks(audit_path=tmp_path / "audit.jsonl"))
     Path(config.audit_path).mkdir()

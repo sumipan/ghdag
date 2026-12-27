@@ -429,6 +429,9 @@ def _apply_completion_state(
             cooldown_sec=300,
         )
 
+    if decision.done is not None and decision.result_action == ResultActionKind.UNLINK:
+        _unlink_task_result(exit_ctx.task)
+
     if decision.redo:
         remove_counts(_state_dir(services.config), uuid)
 
@@ -487,8 +490,6 @@ def _close_after_record(
         lambda: _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics),
     )
     remove_counts(_state_dir(services.config), uuid)
-    if decision.result_action == ResultActionKind.UNLINK:
-        _unlink_task_result(exit_ctx.task)
 
 
 def _dispatch_completion_hook(

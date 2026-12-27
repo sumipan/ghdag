@@ -17,7 +17,6 @@ __all__ = [
     "detect_correlation_bursts",
     "find_audit_gaps",
     "get_correlation_top_n",
-    "has_terminal_record",
     "read_audit_records",
     "read_latest_rate_limit",
     "read_task_exit_events",
@@ -302,10 +301,6 @@ _TERMINAL_EVENTS = frozenset(
         "task_skipped_by_upstream",
     }
 )
-def has_terminal_record(audit_path: Path, uuid: str) -> bool:
-    """Whether audit.jsonl (rotated files included) has a terminal record for ``uuid``."""
-    events = read_task_exit_events(audit_path, uuid=uuid)
-    return any(e.get("event_type") in _TERMINAL_EVENTS for e in events)
 
 
 # Events that end one run without necessarily ending the task.

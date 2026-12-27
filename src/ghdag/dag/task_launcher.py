@@ -678,13 +678,15 @@ class TaskLauncher:
             self._quota_gate.finish_run(task_uuid=uuid)
             reason = resume_resolution.reason or "missing_session"
             done_code = f"{DONE_RESUME_UNAVAILABLE_PREFIX}{reason}"
-            state_mark_done_after(
-                self._config.exec_done_dir,
-                uuid,
-                done_code,
-                lambda: self._report_gate_failure(uuid, task, done_code),
-            )
-            self._restore_task_after_resume(task, command_before_resume)
+            try:
+                state_mark_done_after(
+                    self._config.exec_done_dir,
+                    uuid,
+                    done_code,
+                    lambda: self._report_gate_failure(uuid, task, done_code),
+                )
+            finally:
+                self._restore_task_after_resume(task, command_before_resume)
             return False
 
         queue_dir = self._state_dir()
@@ -694,14 +696,16 @@ class TaskLauncher:
         prep = self.node_launch.prepare(uuid, task, plan, deps, cwd, redo=redo_info)
         if prep.outcome != "proceed":
             self._quota_gate.finish_run(task_uuid=uuid)
-            if prep.outcome == "fail":
-                state_mark_done_after(
-                    self._config.exec_done_dir,
-                    uuid,
-                    DONE_UNKNOWN_FAILURE,
-                    lambda: self._report_gate_failure(uuid, task, prep.message or ""),
-                )
-            self._restore_task_after_resume(task, command_before_resume)
+            try:
+                if prep.outcome == "fail":
+                    state_mark_done_after(
+                        self._config.exec_done_dir,
+                        uuid,
+                        DONE_UNKNOWN_FAILURE,
+                        lambda: self._report_gate_failure(uuid, task, prep.message or ""),
+                    )
+            finally:
+                self._restore_task_after_resume(task, command_before_resume)
             return False
 
         try:

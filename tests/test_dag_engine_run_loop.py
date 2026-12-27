@@ -22,6 +22,7 @@ import pytest
 
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
 from ghdag.dag import DagConfig, DagEngine, request_cancel
+from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.io.audit import AuditWriteError
 
@@ -553,10 +554,18 @@ def test_dep_failed_record_failure_writes_no_marker(tmp_path: Path) -> None:
     f = record(tmp_path, "f", "exit 1")
     g = quick(tmp_path, "g", [f["uuid"]])
     write_exec(tmp_path, f, g)
-    hooks = Hooks()
+    audit = tmp_path / "audit.jsonl"
+
+    class Audited(Hooks):
+        def on_task_dep_failed(self, uuid, task, failed_dep):
+            super().on_task_dep_failed(uuid, task, failed_dep)
+            AuditHooks(audit).on_task_dep_failed(uuid, task, failed_dep)
+
+    hooks = Audited()
 
     def unwritable() -> None:
-        raise AuditWriteError("audit unwritable")
+        audit.unlink(missing_ok=True)
+        audit.mkdir()
 
     hooks.callbacks[("dep_failed", g["uuid"])] = unwritable
     with pytest.raises(AuditWriteError):

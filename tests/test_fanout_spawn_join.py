@@ -11,6 +11,7 @@ from ghdag.core.models.dag import DagConfig, Task
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_FANOUT_CHILD_FAILED, FANOUT_SEPARATOR
 from ghdag.dag.fanout import FanoutError, FanOutItem, FanOutSpec, parse_fanout_spec
+from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.fanout_manager import FanOutManager
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.io import exec_jsonl
@@ -349,7 +350,10 @@ def test_restore_skips_invalid_payload(env, payload):
 def test_join_keeps_parent_open_when_terminal_record_fails(env):
     class Failing(RecordingHooks):
         def on_task_success(self, uuid, task, metrics):
-            raise AuditWriteError("audit unwritable")
+            audit = env.tmp_path / "audit.jsonl"
+            audit.unlink(missing_ok=True)
+            audit.mkdir()
+            AuditHooks(audit).on_task_success(uuid, task, metrics)
 
     env.hooks = Failing()
     mgr = _spawn_two(env)
