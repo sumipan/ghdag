@@ -6,6 +6,7 @@ import hashlib
 import logging
 import shlex
 from pathlib import Path
+from typing import TypedDict
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.dag._process_host import _STDIN_REDIR_RE
@@ -94,9 +95,14 @@ def _result_path(task: Task, default_cwd: str | Path | None) -> Path | None:
     return _resolve(target, _task_base_dir(task, default_cwd))
 
 
+class _Digests(TypedDict):
+    order_sha256: str
+    result_sha256: str
+
+
 def _file_digests(
     task: Task, default_cwd: str | Path | None, *, ran: bool
-) -> dict[str, str]:
+) -> _Digests:
     try:
         order = _file_sha256(_original_order_path(task, default_cwd))
         result = (
