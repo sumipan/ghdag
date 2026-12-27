@@ -89,6 +89,7 @@
       "request_id": null,
       "parent_correlation_id": null,
       "orchestration_id": null,
+      "caller_stack": ["/srv/app/run.py:10:main"],
       "exec_lines_count": 1,
       "idempotency_key": null
     },
@@ -98,9 +99,16 @@
       "timestamp": "2026-01-01T00:00:01+00:00",
       "uuid": "11111111-1111-1111-1111-111111111111",
       "status": "running",
-      "correlation_id": "c-1",
+      "failure_class": null,
+      "elapsed_sec": null,
+      "token_count": null,
+      "model": "sonnet",
       "engine": "claude",
-      "model": "sonnet"
+      "correlation_id": "c-1",
+      "request_id": null,
+      "parent_correlation_id": null,
+      "orchestration_id": null,
+      "stderr_path": null
     },
     {
       "schema_version": 3,
@@ -113,15 +121,28 @@
       "correlation_id": "c-1",
       "engine": "claude",
       "model": "sonnet",
-      "failure_class": null
+      "failure_class": null,
+      "request_id": null,
+      "parent_correlation_id": null,
+      "orchestration_id": null,
+      "stderr_path": null
     },
     {
       "schema_version": 1,
       "event_type": "vcs_commit",
       "timestamp": "2026-01-01T00:01:00+00:00",
       "sink": "local",
-      "message": "docs(notes): add a",
-      "files": ["notes/a.md"]
+      "owner": "docs",
+      "layer": null,
+      "host": "host-1",
+      "paths": ["notes/a.md"],
+      "sha": "0123456789abcdef0123456789abcdef01234567",
+      "pushed": true,
+      "reason": null,
+      "execution_id": null,
+      "correlation_id": null,
+      "recovered_rebase": false,
+      "autostash_ref": null
     }
   ]
 }
