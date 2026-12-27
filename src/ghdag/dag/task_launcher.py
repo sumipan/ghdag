@@ -73,6 +73,7 @@ from .completion_apply import (
     call_task_failure,
     extract_completion_usage,
 )
+from .completion_apply import _run_success_postprocess as run_success_postprocess
 from .completion_facts import ExitContext, observe_exit, read_completion_facts
 from .engine_quarantine import EngineQuarantine
 from .fanout_manager import FanOutManager
@@ -401,6 +402,8 @@ class TaskLauncher:
             quota_gate_holder=self._quota_gate_holder,
             report_failure=self._report_orphan_failure,
             cleanup_control_files=self._cleanup_control_files,
+            report_success=self._report_orphan_success,
+            report_cancelled=self._report_orphan_cancelled,
         )
 
     def _completion_services(self) -> CompletionApplyServices:
@@ -433,6 +436,22 @@ class TaskLauncher:
             diagnostic,
             metrics,
         )
+
+    def _report_orphan_success(
+        self, uuid: str, task: Task, metrics: TaskMetrics
+    ) -> None:
+        run_success_postprocess(
+            self._completion_services(),
+            uuid,
+            task,
+            "on_task_success",
+            lambda: self._hooks.on_task_success(uuid, task, metrics),
+        )
+
+    def _report_orphan_cancelled(self, uuid: str, task: Task) -> None:
+        on_cancel = getattr(self._hooks, "on_task_cancelled", None)
+        if on_cancel is not None:
+            on_cancel(uuid, task)
 
     @property
     def quota_gate(self) -> QuotaGate:
@@ -915,10 +934,9 @@ class TaskLauncher:
                     resume_fallback_relaunched = True
         finally:
             if not resume_fallback_relaunched:
-                if was_interrupted:
-                    self._cancel_path(uuid).unlink(missing_ok=True)
-                else:
-                    self._cleanup_control_files(uuid)
+                # running/<uuid>.json stays until the terminal record is
+                # written (see check_completions).
+                self._remove_cancel_file(uuid)
                 try:
                     self._quota_gate.finish_run(task_uuid=uuid)
                 except ValueError:
@@ -1096,6 +1114,7 @@ class TaskLauncher:
             try:
                 if self._handle_completed_process(uuid, exit_ctx, cwd):
                     continue
+                self._cleanup_control_files(uuid)
             except Exception as exc:
                 logger.exception(
                     "Unexpected error handling completion for task [%s]: %s", uuid, exc
@@ -1132,6 +1151,7 @@ class TaskLauncher:
                     str(exc),
                     metrics,
                 )
+                self._cleanup_control_files(uuid)
 
     def _state_dir(self) -> Path:
         return Path(self._config.exec_done_dir).parent
@@ -1214,6 +1234,13 @@ class TaskLauncher:
         if node is not None:
             payload["node"] = node
         atomic_write_text(path, json.dumps(payload))
+
+    def _remove_cancel_file(self, uuid: str) -> None:
+        path = self._cancel_path(uuid)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to remove control file %s", path, exc_info=True)
 
     def _cleanup_control_files(self, uuid: str) -> None:
         for path in (self._running_path(uuid), self._cancel_path(uuid)):

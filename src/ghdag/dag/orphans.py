@@ -12,10 +12,16 @@ from datetime import datetime
 from pathlib import Path
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
-from ghdag.core.vocabulary import DONE_ORPHANED_ON_RESTART
+from ghdag.core.vocabulary import DONE_CANCELLED, DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
 from ghdag.dag.models import DagConfig, Task
-from ghdag.io.done import load_done_from_dir
+from ghdag.io.done import (
+    TaskOutcome,
+    done_failure_class,
+    interpret_done,
+    load_done_from_dir,
+    read_done_content,
+)
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.task_counts import read_counts, remove_counts, remove_stale_counts, write_counts
 from ghdag.quota import QuotaGate
@@ -49,6 +55,8 @@ class OrphanAdopter:
         quota_gate_holder: list[QuotaGate],
         report_failure: Callable[[str, Task, int, str, TaskMetrics], None],
         cleanup_control_files: Callable[[str], None],
+        report_success: Callable[[str, Task, TaskMetrics], None] | None = None,
+        report_cancelled: Callable[[str, Task], None] | None = None,
     ) -> None:
         self._config = config
         self._process_host = process_host
@@ -57,6 +65,8 @@ class OrphanAdopter:
         self._quota_gate_holder = quota_gate_holder
         self._report_failure = report_failure
         self._cleanup_control_files = cleanup_control_files
+        self._report_success = report_success or (lambda *_a: None)
+        self._report_cancelled = report_cancelled or (lambda *_a: None)
 
     def _state_dir(self) -> Path:
         return Path(self._config.exec_done_dir).parent
@@ -73,7 +83,10 @@ class OrphanAdopter:
             at = self._adopted[uuid]
             if not self._process_host.group_exists(at.pgid):
                 del self._adopted[uuid]
-                if at.task.annotations.get("_exclusive") == "true":
+                raw_marker = read_done_content(self._config.exec_done_dir, uuid)
+                if raw_marker is not None:
+                    self._close_already_done(uuid, at.task, at.started_at, raw_marker)
+                elif at.task.annotations.get("_exclusive") == "true":
                     self._finish_orphan(uuid, at.task, at.started_at)
                 else:
                     self._rerun_or_orphan(
@@ -101,6 +114,7 @@ class OrphanAdopter:
                 )
                 continue
             task = tasks[uuid]
+            raw_marker = read_done_content(self._config.exec_done_dir, uuid)
             pgid: int | None = None
             started_at: float = time.time()
             try:
@@ -123,7 +137,21 @@ class OrphanAdopter:
                 logger.warning(
                     "adopt_orphans: corrupt running file for %s — treating as dead", uuid
                 )
-                self._finish_orphan(uuid, task, started_at)
+                if raw_marker is not None:
+                    self._close_already_done(uuid, task, started_at, raw_marker)
+                else:
+                    self._finish_orphan(uuid, task, started_at)
+                continue
+            if raw_marker is not None:
+                if self._process_host.group_exists(pgid):
+                    logger.info(
+                        "adopt_orphans: task %s has a done marker but is still alive "
+                        "(pgid=%s) — terminating",
+                        uuid,
+                        pgid,
+                    )
+                    self._terminate(uuid, pgid, data.get("node"))
+                self._close_already_done(uuid, task, started_at, raw_marker)
                 continue
             interrupted_at = data.get("interrupted_at") if isinstance(data, dict) else None
             raw_node = data.get("node") if isinstance(data, dict) else None
@@ -158,26 +186,7 @@ class OrphanAdopter:
                         uuid,
                         pgid,
                     )
-                    if node_name is not None:
-                        remote_host = self._node_hosts.get(node_name)
-                        if remote_host is not None:
-                            remote_host.signal_remote(uuid, signal.SIGTERM)
-                        else:
-                            logger.warning(
-                                "adopt_orphans: task %s ran on unknown node %s — "
-                                "stopping local ssh only",
-                                uuid,
-                                node_name,
-                            )
-                    self._process_host.terminate_group(pgid)
-                    deadline = time.monotonic() + self._config.kill_grace
-                    while (
-                        time.monotonic() < deadline
-                        and self._process_host.group_exists(pgid)
-                    ):
-                        time.sleep(0.05)
-                    if self._process_host.group_exists(pgid):
-                        self._process_host.kill_group(pgid)
+                    self._terminate(uuid, pgid, node_name)
 
                 self._rerun_or_orphan(uuid, task, started_at, path)
             elif self._process_host.group_exists(pgid):
@@ -200,6 +209,84 @@ class OrphanAdopter:
             else:
                 self._rerun_or_orphan(uuid, task, started_at, path)
         return adopted_uuids
+
+    def _terminate(self, uuid: str, pgid: int, node_name: object) -> None:
+        if isinstance(node_name, str):
+            remote_host = self._node_hosts.get(node_name)
+            if remote_host is not None:
+                remote_host.signal_remote(uuid, signal.SIGTERM)
+            else:
+                logger.warning(
+                    "adopt_orphans: task %s ran on unknown node %s — "
+                    "stopping local ssh only",
+                    uuid,
+                    node_name,
+                )
+        self._process_host.terminate_group(pgid)
+        deadline = time.monotonic() + self._config.kill_grace
+        while time.monotonic() < deadline and self._process_host.group_exists(pgid):
+            time.sleep(0.05)
+        if self._process_host.group_exists(pgid):
+            self._process_host.kill_group(pgid)
+
+    def _close_already_done(
+        self, uuid: str, task: Task, started_at: float, raw_marker: str,
+    ) -> None:
+        """Write the terminal record for a task whose done marker already exists."""
+        try:
+            finished_at = (Path(self._config.exec_done_dir) / uuid).stat().st_mtime
+        except OSError:
+            finished_at = time.time()
+        outcome = interpret_done(raw_marker)
+        first = (raw_marker.strip().splitlines() or [""])[0].strip()
+        success = outcome == TaskOutcome.SUCCESS
+        cancelled = first == DONE_CANCELLED
+        failure_class = (
+            None
+            if success or cancelled
+            else done_failure_class(raw_marker) or FailureClass.UNKNOWN_FAILURE
+        )
+        metrics = TaskMetrics(
+            uuid=uuid,
+            engine=task.engine,
+            model=task.model,
+            wall_time_sec=round(max(0.0, finished_at - started_at), 3),
+            token_count=None,
+            status="success" if success else "failure",
+            started_at=started_at,
+            finished_at=finished_at,
+            correlation_id=task.idempotency_key,
+            failure_class=failure_class,
+            request_id=_task_request_id(task),
+            cost_usd=None,
+            cache_read_tokens=None,
+            cache_creation_tokens=None,
+            session_id=None,
+        )
+        logger.info(
+            "adopt_orphans: task %s has done marker %r but no terminal record — "
+            "writing it now",
+            uuid,
+            first,
+        )
+        if success:
+            self._report_success(uuid, task, metrics)
+        elif cancelled:
+            self._report_cancelled(uuid, task)
+        else:
+            self._report_failure(
+                uuid,
+                task,
+                -1,
+                f"terminal record derived on restart from done marker {first}",
+                metrics,
+            )
+        self._cleanup_control_files(uuid)
+        remove_counts(self._state_dir(), uuid)
+        try:
+            self._quota_gate.finish_run(task_uuid=uuid)
+        except ValueError:
+            logger.exception("Failed to update running registry for [%s]", uuid)
 
     def _rerun_or_orphan(
         self,
