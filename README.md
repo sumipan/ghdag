@@ -33,7 +33,7 @@ Intake and execution are separate processes that share nothing but files on disk
 Prerequisites:
 
 - Python `>=3.14` on a POSIX system.
-- For LLM steps, the engine CLI on `PATH` (see [Engines](#engines)). Shell steps need only `bash`.
+- For LLM steps, the engine CLI on `PATH` (see [Engines](#engines-and-permissions)). Shell steps need only `bash`.
 - `git` for `ghdag.vcs` sinks and for `LocalForge`. `docker` only when a permission uses `sandbox="container"`.
 
 Install a release tag from GitHub. Replace `<tag>` with a tag from [GitHub releases](https://github.com/sumipan/ghdag/releases), or install from a checkout with the development tools:
