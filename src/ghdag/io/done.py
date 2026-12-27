@@ -117,10 +117,19 @@ def mark_done_after(
 ) -> None:
     """Run ``record`` (the terminal audit record), then write the done marker.
 
-    If ``record`` raises, no marker is written, so the task stays open and the
-    close is retried instead of leaving a closed task without a record.
+    If ``record`` raises ``AuditWriteError``, no marker is written, so the task
+    stays open and the close is retried instead of leaving a closed task without
+    a record. Any other exception still writes the marker, then propagates.
     """
-    record()
+    from ghdag.io.audit import AuditWriteError
+
+    try:
+        record()
+    except AuditWriteError:
+        raise
+    except Exception:
+        mark_done(exec_done_dir, uuid, status)
+        raise
     mark_done(exec_done_dir, uuid, status)
 
 

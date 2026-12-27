@@ -1,4 +1,5 @@
 import inspect
+import json
 import logging
 from types import SimpleNamespace
 
@@ -94,3 +95,42 @@ def test_mark_done_after_skips_marker_when_record_fails(tmp_path):
     order: list[str] = []
     mark_done_after(tmp_path / "done", "u1", 0, lambda: order.append(str(is_done(tmp_path / "done", "u1"))))
     assert order == ["False"] and is_done(tmp_path / "done", "u1")
+
+
+def test_exec_append_writes_lines_and_one_enqueue_record(tmp_path):
+    from ghdag.io import exec_jsonl
+
+    path = tmp_path / "exec.jsonl"
+    aud = tmp_path / "audit.jsonl"
+    exec_jsonl.append(
+        path, [{"uuid": "u1", "command": "true"}], audit.AuditContext(), audit_path=aud
+    )
+    assert len(path.read_text().splitlines()) == 1
+    recs = [json.loads(x) for x in aud.read_text().splitlines()]
+    assert [r["event_type"] for r in recs] == ["task_enqueued"]
+
+
+def test_exec_append_failure_leaves_existing_content_unchanged(tmp_path):
+    from ghdag.io import exec_jsonl
+
+    path = tmp_path / "exec.jsonl"
+    path.write_bytes(b'{"uuid": "old", "command": "true"}\n')
+    before = path.read_bytes()
+    bad = tmp_path / "audit.jsonl"
+    bad.mkdir()
+    with pytest.raises(audit.AuditWriteError):
+        exec_jsonl.append(
+            path, [{"uuid": "u1", "command": "true"}], audit.AuditContext(), audit_path=bad
+        )
+    assert path.read_bytes() == before
+
+
+def test_mark_done_after_writes_marker_then_reraises_other_errors(tmp_path):
+    from ghdag.io.done import is_done, mark_done_after
+
+    def fail():
+        raise RuntimeError("hook")
+
+    with pytest.raises(RuntimeError):
+        mark_done_after(tmp_path / "done", "u1", 0, fail)
+    assert is_done(tmp_path / "done", "u1")

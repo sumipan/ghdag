@@ -16,6 +16,7 @@ from ghdag.cli.commands.run import _HookChain
 from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.engine import DagConfig, DagEngine
 from ghdag.dag.hooks import DefaultHooks
+from ghdag.io.audit import AuditWriteError
 from ghdag.io.done import done_failure_class
 from ghdag.status import issue_status
 from ghdag.ui.dashboard import aggregate_task_status
@@ -250,6 +251,27 @@ def test_failed_dependency_wins_over_skip(queue: Queue) -> None:
         with_signal,
         with_skipped,
     }
+
+
+def test_skip_record_failure_writes_no_marker(queue: Queue) -> None:
+    check = queue.add("check", body="nothing to do\n" + SKIP_FENCE)
+    direct = queue.add("direct", depends=[check])
+
+    class Failing(RecordingHooks):
+        def on_task_skipped_by_upstream(self, uuid, task, source_uuid, reason):
+            raise AuditWriteError("audit unwritable")
+
+    queue.write()
+    config = DagConfig(
+        exec_jsonl_path=queue.exec_jsonl,
+        poll_interval=0.05,
+        launch_stagger=0.0,
+        audit_path=queue.audit,
+    )
+    with pytest.raises(AuditWriteError):
+        DagEngine(config, Failing(queue.audit)).run()
+    assert queue.marker(check) == "0"
+    assert queue.marker(direct) is None
 
 
 def test_without_signal_success_chain_is_unchanged(queue: Queue) -> None:

@@ -23,6 +23,7 @@ import pytest
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_DEP_FAILED
 from ghdag.dag import DagConfig, DagEngine, request_cancel
 from ghdag.dag.hooks import DefaultHooks
+from ghdag.io.audit import AuditWriteError
 
 
 @pytest.fixture(autouse=True)
@@ -546,3 +547,18 @@ def test_retry_count_left_by_earlier_runner_is_honoured(tmp_path: Path) -> None:
     run_engine(tmp_path, hooks)
     assert _starts(hooks, a["uuid"]) == 1
     assert marker(tmp_path, a["uuid"]) == "ENGINE_ERROR_FINAL"
+
+
+def test_dep_failed_record_failure_writes_no_marker(tmp_path: Path) -> None:
+    f = record(tmp_path, "f", "exit 1")
+    g = quick(tmp_path, "g", [f["uuid"]])
+    write_exec(tmp_path, f, g)
+    hooks = Hooks()
+
+    def unwritable() -> None:
+        raise AuditWriteError("audit unwritable")
+
+    hooks.callbacks[("dep_failed", g["uuid"])] = unwritable
+    with pytest.raises(AuditWriteError):
+        run_engine(tmp_path, hooks)
+    assert marker(tmp_path, g["uuid"]) is None

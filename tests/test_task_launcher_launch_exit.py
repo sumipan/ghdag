@@ -24,6 +24,8 @@ from ghdag.core.vocabulary import (
 from ghdag.dag import DagConfig, DagEngine
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.task_launcher import TaskLauncher
+from ghdag.dag.audit_hooks import AuditHooks
+from ghdag.io.audit import AuditWriteError
 from ghdag.io.redact import init_redact_patterns
 from ghdag.io.task_counts import TaskCounts, read_counts, write_counts
 
@@ -285,21 +287,54 @@ def test_mark_interrupted_all_records_running_tasks(tmp_path: Path) -> None:
     assert launcher.running_count == 0
 
 
-def test_failing_start_hook_stops_launch(tmp_path: Path) -> None:
+def test_failing_start_hook_does_not_stop_launch(tmp_path: Path) -> None:
     class Boom(DefaultHooks):
         def on_task_start(self, uuid, task):
             raise RuntimeError("hook exploded")
 
     launcher, config = _make(tmp_path, hooks=Boom())
     uuid, task = _task("true")
-    with pytest.raises(RuntimeError, match="hook exploded"):
+    assert launcher.launch(uuid, task) is True
+    _drain(launcher)
+    assert launcher.running_count == 0
+    assert _done(config, uuid) == DONE_SUCCESS
+    audit = Path(config.audit_path).read_text(encoding="utf-8")
+    assert "hook exploded" in audit
+    assert "task_start_hook_failed" in audit
+
+
+def test_unwritable_audit_path_stops_launch_cleanly(tmp_path: Path) -> None:
+    launcher, config = _make(tmp_path, hooks=AuditHooks(audit_path=tmp_path / "audit.jsonl"))
+    Path(config.audit_path).mkdir()
+    uuid, task = _task("true")
+    with pytest.raises(AuditWriteError):
         launcher.launch(uuid, task)
     assert launcher.running_count == 0
+    assert not (tmp_path / "running" / f"{uuid}.json").exists()
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert uuid not in launcher.quota_gate.read_state().get("running_tasks", {})
+
+
+@pytest.mark.parametrize("command", ["true", "false"])
+def test_check_completions_audit_write_error_keeps_running_file(
+    tmp_path: Path, command: str
+) -> None:
+    launcher, config = _make(tmp_path, hooks=AuditHooks(audit_path=tmp_path / "audit.jsonl"))
+    uuid, task = _task(command)
+    assert launcher.launch(uuid, task) is True
+    audit_file = Path(config.audit_path)
+    audit_file.unlink()
+    audit_file.mkdir()
+    with pytest.raises(AuditWriteError):
+        for _ in range(200):
+            launcher.check_completions()
+            time.sleep(0.02)
+    assert (tmp_path / "running" / f"{uuid}.json").exists()
     assert not (Path(config.exec_done_dir) / uuid).exists()
 
 
 def test_spawn_failure_writes_task_spawn_failed(tmp_path: Path, monkeypatch) -> None:
-    launcher, config = _make(tmp_path)
+    launcher, config = _make(tmp_path, hooks=AuditHooks(audit_path=tmp_path / "audit.jsonl"))
     uuid, task = _task("true")
 
     def boom(*_a, **_k):
@@ -310,8 +345,8 @@ def test_spawn_failure_writes_task_spawn_failed(tmp_path: Path, monkeypatch) -> 
         launcher.launch(uuid, task)
     lines = Path(config.audit_path).read_text(encoding="utf-8").splitlines()
     recs = [json.loads(line) for line in lines]
-    assert [r["event_type"] for r in recs] == ["task_spawn_failed"]
-    assert recs[0]["uuid"] == uuid
+    assert [r["event_type"] for r in recs] == ["task_started", "task_spawn_failed"]
+    assert recs[1]["uuid"] == uuid
 
 
 def test_stream_events_reach_progress_hook(tmp_path: Path) -> None:

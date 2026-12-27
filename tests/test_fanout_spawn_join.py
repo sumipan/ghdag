@@ -14,6 +14,7 @@ from ghdag.dag.fanout import FanoutError, FanOutItem, FanOutSpec, parse_fanout_s
 from ghdag.dag.fanout_manager import FanOutManager
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.io import exec_jsonl
+from ghdag.io.audit import AuditWriteError
 from ghdag.io.done import load_done_from_dir, load_succeeded_from_dir
 
 PARENT = "parent"
@@ -343,3 +344,16 @@ def test_restore_skips_invalid_payload(env, payload):
     fresh = env.manager()
     assert fresh.restore({PARENT: env.parent_task()}, set()) == []
     assert not fresh.is_pending(PARENT)
+
+
+def test_join_keeps_parent_open_when_terminal_record_fails(env):
+    class Failing(RecordingHooks):
+        def on_task_success(self, uuid, task, metrics):
+            raise AuditWriteError("audit unwritable")
+
+    env.hooks = Failing()
+    mgr = _spawn_two(env)
+    done = {_uuid("a"), _uuid("b")}
+    with pytest.raises(AuditWriteError):
+        mgr.check_completions(done, set(done))
+    assert PARENT not in load_done_from_dir(env.done_dir)

@@ -25,10 +25,8 @@ from ghdag.io.done import (
     load_skipped_by_upstream_from_dir,
     load_succeeded_from_dir,
 )
-from ghdag.io.done import (
-    mark_done as state_mark_done,
-    mark_done_after as state_mark_done_after,
-)
+from ghdag.io.done import mark_done as state_mark_done
+from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.quota import QuotaGate
 from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
 

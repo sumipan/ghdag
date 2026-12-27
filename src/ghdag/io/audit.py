@@ -50,7 +50,7 @@ __all__ = [
 ]
 
 
-class AuditWriteError(Exception):
+class AuditWriteError(OSError):
     """An audit record that must exist could not be written to audit.jsonl."""
 
 
@@ -59,7 +59,10 @@ def _append_required(audit_path: Path, record: dict) -> None:
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        raise AuditWriteError(f"failed to write audit record to {audit_path}: {e}") from e
+        raise AuditWriteError(
+            f"failed to write {record.get('event_type', 'unknown')} audit record to "
+            f"{audit_path}: {e}"
+        ) from e
 
 
 def resolve_tz(tz_name: str | None) -> tzinfo:

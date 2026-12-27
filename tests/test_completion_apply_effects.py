@@ -418,3 +418,37 @@ def test_quota_error_does_not_use_up_a_retry(env):
     assert env.done_files() == []
     assert _task_retry_records(env) == []
     assert not _counts_file(env).exists()
+
+
+class _OrderHooks(RecordingHooks):
+    def __init__(self, done_dir: Path) -> None:
+        super().__init__()
+        self.done_dir = done_dir
+        self.marker_at_hook: list[bool] = []
+
+    def on_task_success(self, uuid, task, metrics):
+        self.marker_at_hook.append((self.done_dir / uuid).exists())
+
+    def on_task_failure(self, uuid, task, returncode, stderr_text, metrics):
+        self.marker_at_hook.append((self.done_dir / uuid).exists())
+
+
+def test_terminal_record_precedes_done_marker(env):
+    env.services.hooks = _OrderHooks(Path(env.config.exec_done_dir))
+    env.run(env.ctx("fine\n"))
+    assert env.services.hooks.marker_at_hook == [False]
+    assert (Path(env.config.exec_done_dir) / "u1").exists()
+
+
+@pytest.mark.parametrize("failing", [False, True])
+def test_unwritable_audit_path_leaves_task_open(tmp_path, failing):
+    from ghdag.dag.audit_hooks import AuditHooks
+    from ghdag.io.audit import AuditWriteError
+
+    env = Env(tmp_path)
+    env.audit.mkdir()
+    env.services.hooks = AuditHooks(audit_path=env.audit)
+    ctx = env.ctx(None, returncode=3, stderr="boom") if failing else env.ctx("fine\n")
+    with pytest.raises(AuditWriteError):
+        env.run(ctx)
+    assert env.done_files() == []

@@ -30,7 +30,7 @@ from ghdag.core.vocabulary import (
     DONE_UNKNOWN_FAILURE,
 )
 from ghdag.io.atomic import atomic_write_text
-from ghdag.io.audit import append_audit_record, now_ts
+from ghdag.io.audit import AuditWriteError, append_audit_record, now_ts
 from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.redact import init_redact_patterns, redact_text
 from ghdag.io.task_counts import read_counts, write_counts
@@ -706,11 +706,34 @@ class TaskLauncher:
 
         try:
             self._hooks.on_task_start(uuid, task)
-        except Exception:
+        except AuditWriteError:
             self._quota_gate.finish_run(task_uuid=uuid)
             self.node_launch.abort(uuid, prep)
             self._restore_task_after_resume(task, command_before_resume)
             raise
+        except Exception as exc:
+            logger.exception("on_task_start hook failed for task [%s]: %s", uuid, exc)
+            try:
+                append_audit_record(
+                    self._queue_audit_path(),
+                    {
+                        "schema_version": 3,
+                        "event_type": "task_start_hook_failed",
+                        "timestamp": now_ts(self._config.timezone),
+                        "uuid": uuid,
+                        "status": "running",
+                        "component": "hooks.on_task_start",
+                        "exception_type": type(exc).__name__,
+                        "error_message": str(exc),
+                        "correlation_id": task.idempotency_key,
+                        "request_id": _task_request_id(task),
+                    },
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to write on_task_start hook failure audit for task [%s]",
+                    uuid,
+                )
 
         try:
             rt = self._spawn_recorded(
@@ -1157,7 +1180,16 @@ class TaskLauncher:
                 if self._handle_completed_process(uuid, exit_ctx, cwd):
                     continue
                 self._cleanup_control_files(uuid)
+            except AuditWriteError:
+                logger.error(
+                    "Audit write failed handling completion for task [%s]; "
+                    "keeping the running file so the close is retried",
+                    uuid,
+                    exc_info=True,
+                )
+                raise
             except Exception as exc:
+                error_message = str(exc)
                 logger.exception(
                     "Unexpected error handling completion for task [%s]: %s", uuid, exc
                 )
@@ -1193,7 +1225,7 @@ class TaskLauncher:
                         uuid,
                         task,
                         -1,
-                        str(exc),
+                        error_message,
                         metrics,
                     ),
                 )

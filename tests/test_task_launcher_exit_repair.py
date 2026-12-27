@@ -298,14 +298,13 @@ def test_completion_handler_error_is_isolated_per_task(tmp_path: Path) -> None:
     assert (uuid_a, -1, "boom-hook") in hooks.failures
 
 
-def test_start_hook_error_with_audit_failure_stops_launch(tmp_path: Path) -> None:
+def test_start_hook_error_with_audit_failure_still_launches(tmp_path: Path) -> None:
     (tmp_path / "audit.jsonl").mkdir()
     launcher, config = _make(tmp_path, _StartRaises())
     uuid, task = _task("true")
-    with pytest.raises(RuntimeError):
-        launcher.launch(uuid, task)
-    assert launcher.running_count == 0
-    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert launcher.launch(uuid, task) is True
+    _drain(launcher)
+    assert _done(config, uuid) == DONE_SUCCESS
 
 
 # 7. Resume fallback after exit ---------------------------------------------
