@@ -23,7 +23,7 @@ class _GhdagArgumentParser(argparse.ArgumentParser):
 def _unrecognized_hint(tokens: list[str], prog: str) -> str:
     if any(t == "--state-dir" or t.startswith("--state-dir=") for t in tokens):
         return (
-            "--state-dir is the queue directory of dag cancel, quota and node; "
+            "--state-dir is the queue directory of dag cancel, quota, node and audit-query; "
             "use --pipeline-state-dir for the pipeline state directory"
         )
     return f"run '{prog} --help' for usage"

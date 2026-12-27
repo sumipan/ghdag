@@ -6,13 +6,16 @@ import json
 import time
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
+
+from ghdag.io.done import read_done_content
 
 __all__ = [
     "RateLimitSnapshot",
     "detect_correlation_bursts",
+    "find_audit_gaps",
     "get_correlation_top_n",
     "read_audit_records",
     "read_latest_rate_limit",
@@ -285,3 +288,205 @@ def get_correlation_top_n(
     events = read_task_exit_events(audit_path, since=since)
     aggregated = _aggregate_correlation_counts(events)
     return aggregated[:top_n]
+
+
+_TERMINAL_EVENTS = frozenset(
+    {
+        "task_complete",
+        "task_failed",
+        "task_rejected",
+        "task_dep_failed",
+        "task_empty_result",
+        "task_cancelled",
+        "task_skipped_by_upstream",
+    }
+)
+# Events that end one run without necessarily ending the task.
+_RUN_END_EVENTS = _TERMINAL_EVENTS | {"task_waiting", "task_retry", "task_redo"}
+_MARKER_SETTLE_SEC = 60
+_EXCLUDED_MARKER_BODIES = frozenset({"ORPHAN_ARCHIVED", "SKIPPED_MISSING_INPUT"})
+
+
+def _record_epoch(rec: dict) -> float | None:
+    ts = rec.get("timestamp")
+    if ts is None:
+        ts = rec.get("observed_at")
+    if not isinstance(ts, str):
+        return None
+    try:
+        return datetime.fromisoformat(ts).timestamp()
+    except ValueError:
+        return None
+
+
+@dataclass
+class _GapScan:
+    terminals: set[str]
+    open_runs: dict[str, str | None]  # uuid -> timestamp of last start (open run)
+    oldest: float | None
+
+
+def _scan_audit_for_gaps(audit_path: Path) -> _GapScan:
+    terminals: set[str] = set()
+    open_runs: dict[str, str | None] = {}
+    oldest: float | None = None
+    for rec in read_audit_records(audit_path):
+        epoch = _record_epoch(rec)
+        if epoch is not None and (oldest is None or epoch < oldest):
+            oldest = epoch
+        row_type = rec.get("event_type")
+        if row_type is None:
+            row_type = rec.get("event")
+        uuid = rec.get("uuid")
+        if not isinstance(uuid, str) or not uuid:
+            continue
+        uuid = uuid.lower()
+        if row_type == "task_started":
+            ts = rec.get("timestamp")
+            open_runs[uuid] = ts if isinstance(ts, str) else None
+        elif row_type in _RUN_END_EVENTS:
+            open_runs.pop(uuid, None)
+        if row_type in _TERMINAL_EVENTS:
+            terminals.add(uuid)
+    return _GapScan(terminals, open_runs, oldest)
+
+
+def _list_state_stems(directory: Path) -> set[str]:
+    try:
+        return {p.stem.lower() for p in directory.glob("*.json")}
+    except OSError:
+        return set()
+
+
+def find_audit_gaps(
+    audit_path: Path,
+    *,
+    state_dir: Path,
+    since: float | None = None,
+    now: float | None = None,
+) -> list[dict]:
+    """Return tasks whose audit records are incomplete. Read-only.
+
+    Each entry has ``uuid`` (lower-cased), ``kind`` and ``observed_at``:
+
+    * ``started_without_terminal``: no marker, and after the task's last
+      ``task_started`` there is no terminal, ``task_waiting``, ``task_retry``
+      or ``task_redo`` record, and the task is not in ``running/``,
+      ``fanout-pending/`` or ``quota-waiting/``. ``observed_at`` is the
+      ``timestamp`` of that last start.
+    * ``done_without_terminal``: a marker in ``done/`` and no terminal record
+      for the UUID in any audit file. ``observed_at`` is the marker mtime
+      (ISO 8601 UTC) and ``done`` is the marker body. A task with a marker and
+      an open run is reported only as this kind.
+
+    Never reported: tasks in ``running/``, ``fanout-pending/`` or
+    ``quota-waiting/``; a missing marker on its own (``ghdag cleanup``
+    unlinks markers); markers older than the oldest record read (every marker
+    when no record was read); markers within 60 seconds of ``now``; markers
+    whose body is ``ORPHAN_ARCHIVED`` or ``SKIPPED_MISSING_INPUT``, which have
+    no record by design. Markers written by ``maintenance.repair_jobs_done``
+    (``0``, ``REJECTED_FINAL``, ``EMPTY_RESULT``) have no record and cannot be
+    told from real markers, so they are reported as ``done_without_terminal``.
+
+    ``since`` (epoch seconds) keeps kind 1 only if its last start is at or
+    after it, and kind 2 only if the marker mtime is at or after it.
+
+    Read order, because the runner may be working during the check:
+    (1) list ``done/``; (2) read the log (rotated files, then current) for
+    open-run candidates; (3) list ``running/``, then ``fanout-pending/`` and
+    ``quota-waiting/``; (4) read the log again, re-listing files because of
+    rotation, and drop candidates that now have the closing record. This is
+    safe because ``running/<uuid>.json`` is written before ``task_started``
+    and removed only after the completion is applied, i.e. after the terminal
+    or waiting record (and the fan-out pending file) was written. So a
+    candidate from (2) either has a running file at (3) or its closing record
+    was written before (3) and is seen in (4). A fan-out parent's pending file
+    is listed after ``running/`` and is removed only after the join writes its
+    record. Markers written on the runner thread without a running file get
+    their record right after the marker in the same step; the 60 second settle
+    window covers that gap.
+    """
+    audit_path = Path(audit_path)
+    state_dir = Path(state_dir)
+    if now is None:
+        now = time.time()
+
+    # 1. done/ names and mtimes
+    markers: dict[str, tuple[str, float]] = {}
+    done_dir = state_dir / "done"
+    if done_dir.is_dir():
+        for p in done_dir.iterdir():
+            try:
+                if not p.is_file():
+                    continue
+                markers[p.name] = (p.name.lower(), p.stat().st_mtime)
+            except OSError:
+                continue
+
+    # 2. first log read
+    first = _scan_audit_for_gaps(audit_path)
+    candidates = set(first.open_runs)
+
+    # 3. state directories (running first)
+    active = _list_state_stems(state_dir / "running")
+    active |= _list_state_stems(state_dir / "fanout-pending")
+    active |= _list_state_stems(state_dir / "quota-waiting")
+
+    # 4. second log read
+    second = _scan_audit_for_gaps(audit_path)
+
+    gaps: list[dict] = []
+    marker_uuids = {lower for lower, _ in markers.values()}
+
+    for uuid in candidates:
+        if uuid in marker_uuids or uuid in active:
+            continue
+        if uuid not in second.open_runs:
+            continue
+        ts = second.open_runs[uuid]
+        if ts is None:
+            ts = first.open_runs.get(uuid)
+        if since is not None:
+            try:
+                epoch = datetime.fromisoformat(ts).timestamp() if ts else None
+            except ValueError:
+                epoch = None
+            if epoch is None or epoch < since:
+                continue
+        gaps.append(
+            {
+                "uuid": uuid,
+                "kind": "started_without_terminal",
+                "observed_at": ts or "",
+            }
+        )
+
+    if second.oldest is not None:
+        seen: set[str] = set()
+        for name, (lower, mtime) in sorted(markers.items()):
+            if lower in seen or lower in active or lower in second.terminals:
+                continue
+            if mtime < second.oldest or now - mtime <= _MARKER_SETTLE_SEC:
+                continue
+            if since is not None and mtime < since:
+                continue
+            body = read_done_content(done_dir, name)
+            if body is None:
+                continue
+            lines = body.strip().splitlines()
+            if (lines[0].strip() if lines else "") in _EXCLUDED_MARKER_BODIES:
+                continue
+            seen.add(lower)
+            gaps.append(
+                {
+                    "uuid": lower,
+                    "kind": "done_without_terminal",
+                    "observed_at": datetime.fromtimestamp(
+                        mtime, tz=timezone.utc
+                    ).isoformat(),
+                    "done": body,
+                }
+            )
+
+    gaps.sort(key=lambda g: (g["observed_at"], g["uuid"]))
+    return gaps

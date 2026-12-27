@@ -29,6 +29,7 @@ QUEUE_COMMANDS = [
     ("node", "drain"),
     ("node", "resume"),
     ("node", "status"),
+    ("audit-query",),
 ]
 
 

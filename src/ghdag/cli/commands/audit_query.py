@@ -18,21 +18,23 @@ def cmd_audit_query(args) -> None:
     from ghdag.config.project import resolve_settings
     from ghdag.io.audit_query import (
         detect_correlation_bursts,
+        find_audit_gaps,
         read_task_exit_events,
     )
 
     has_cid = args.correlation_id is not None
     has_burst = args.burst_detect
+    has_gaps = args.check_gaps
 
-    if has_cid and has_burst:
+    if sum((has_cid, has_burst, has_gaps)) > 1:
         raise CliUsageError(
-            "--correlation-id and --burst-detect are mutually exclusive",
+            "--correlation-id, --burst-detect and --check-gaps are mutually exclusive",
             code="AUDIT_QUERY_MODE_CONFLICT",
             hint="example: ghdag audit-query --correlation-id <id>",
         )
-    if not has_cid and not has_burst:
+    if not (has_cid or has_burst or has_gaps):
         raise CliUsageError(
-            "either --correlation-id or --burst-detect is required",
+            "one of --correlation-id, --burst-detect or --check-gaps is required",
             code="AUDIT_QUERY_MODE_REQUIRED",
             hint="example: ghdag audit-query --correlation-id <id>",
         )
@@ -66,6 +68,14 @@ def cmd_audit_query(args) -> None:
                 ),
             ) from exc
 
+    if has_gaps:
+        state_dir = Path(args.state_dir) if args.state_dir else audit_path.parent
+        gaps = find_audit_gaps(audit_path, state_dir=state_dir, since=since_epoch)
+        print(json.dumps(gaps, ensure_ascii=False))
+        if gaps:
+            sys.exit(1)
+        return
+
     events = read_task_exit_events(
         audit_path,
         correlation_id=args.correlation_id,
@@ -94,9 +104,25 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
         help="Detect correlation ID bursts (exit code 1 if found)",
     )
     audit_query_parser.add_argument(
+        "--check-gaps",
+        action="store_true",
+        dest="check_gaps",
+        help="Report tasks with missing audit records (exit code 1 if found)",
+    )
+    audit_query_parser.add_argument(
+        "--state-dir",
+        default=None,
+        dest="state_dir",
+        metavar="DIR",
+        help=(
+            "Queue directory with done/, running/, fanout-pending/ and "
+            "quota-waiting/ (check-gaps only; default: parent of the audit path)"
+        ),
+    )
+    audit_query_parser.add_argument(
         "--since",
         default=None,
-        help="ISO 8601 datetime filter (correlation-id mode only)",
+        help="ISO 8601 datetime filter (correlation-id and check-gaps modes)",
     )
     audit_query_parser.add_argument(
         "--audit-path",

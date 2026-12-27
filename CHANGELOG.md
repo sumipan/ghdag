@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `ghdag audit-query --check-gaps` lists tasks whose `audit.jsonl` records are incomplete (a start with no closing record that is no longer running, or a done marker with no terminal record). It prints a JSON array and exits with 1 if it is not empty. `--state-dir` sets the queue directory.
+
 ### Changed
 
 - Every record in `audit.jsonl` now has a `timestamp` in UTC (`+00:00`). Before, `timestamp` followed `tz_name` / the configured `timezone` (or machine local time) depending on the writer, and `node_drain_started`, `node_drain_resumed`, `nodes_reload_failed`, both `task_waiting` records, `circuit_breaker_tripped` and `node_unreachable` had no `timestamp`. `tz_name` is still accepted but no longer affects audit records. Code that compares `timestamp` as text across old and new lines has to parse it.
