@@ -82,3 +82,13 @@ def test_audit_written_on_success_and_not_on_failure(bin_dir, tmp_path):
     records = [json.loads(line) for line in audit.read_text().splitlines()]
     assert records
     assert any(SPEC.name in json.dumps(r) for r in records)
+
+
+@pytest.mark.parametrize(
+    ("argv", "key"),
+    [(["--list-engines"], "engines"), (["--list-models", "--engine", SPEC.name], "models")],
+)
+def test_list_json_output(argv, key, capsys):
+    main(["llm", *argv, "--json"])
+    data = json.loads(capsys.readouterr().out)
+    assert isinstance(data[key], list)

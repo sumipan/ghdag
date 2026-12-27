@@ -244,6 +244,15 @@ def test_cli_existing_modes(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == []
 
 
+@pytest.mark.parametrize(("cid", "count"), [("X", 1), ("nomatch", 0)])
+def test_cli_correlation_id_json(tmp_path, capsys, cid, count):
+    audit = tmp_path / "audit.jsonl"
+    _write(audit, [{**_rec("task_started", A, 1), "correlation_id": "X"}])
+    main(["audit-query", "--correlation-id", cid, "--audit-path", str(audit), "--json"])
+    events = json.loads(capsys.readouterr().out)
+    assert isinstance(events, list) and len(events) == count
+
+
 def test_relaunch_between_reads_not_reported(q, monkeypatch):
     state, audit = q
     _write(audit, [_rec("task_started", A, 1)])

@@ -30,13 +30,23 @@ def cmd_llm(args) -> None:
     """ghdag llm: one-shot LLM call (no workflow required)."""
     from ghdag.llm.engines import call, list_engines, list_models, validate_engine_model
 
+    output_json = getattr(args, "output_json", False)
+
     if args.list_engines:
-        for engine in list_engines():
+        engines = list(list_engines())
+        if output_json:
+            print(json.dumps({"engines": engines}, ensure_ascii=False))
+            return
+        for engine in engines:
             print(engine)
         return
 
     if args.list_models:
-        for model in list_models(args.engine):
+        models = list(list_models(args.engine))
+        if output_json:
+            print(json.dumps({"engine": args.engine, "models": models}, ensure_ascii=False))
+            return
+        for model in models:
             print(model)
         return
 

@@ -75,3 +75,16 @@ def test_cleanup_output(tmp_path: Path, capsys, via_cli: bool, orphan: bool):
         res = cleanup_queue(q, q / "archive", q / "done", q / "exec.jsonl", cutoff_days=1, orphan_days=7, **lib)
         assert capsys.readouterr() == ("", "")
         assert (res.detections == want and res.detected_orphan == res.detected_dead == 1) if orphan else res.actions == want
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_cleanup_json_output(tmp_path: Path, capsys, dry_run: bool):
+    q, root = _layout(tmp_path, True)
+    _seed(q, False)
+    main(["cleanup", str(root), "--json"] + (["--dry-run"] if dry_run else []))
+    data = json.loads(capsys.readouterr().out)
+    assert data["dry_run"] is dry_run
+    assert isinstance(data["actions"], list) and data["actions"]
+    for key in ("archived_done", "archived_orphan", "pruned_exec", "swept_extras",
+                "detected_orphan", "detected_dead", "detections"):
+        assert key in data

@@ -99,3 +99,11 @@ def test_runner_cancels_task(tmp_path: Path) -> None:
     finally:
         engine._shutdown = True
         thread.join(timeout=10)
+
+
+def test_cli_json_output(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from ghdag.cli.main import main
+
+    _running(tmp_path, "abc")
+    main(["dag", "cancel", "abc", "--state-dir", str(tmp_path), "--json"])
+    assert json.loads(capsys.readouterr().out) == {"uuid": "abc", "cancel_requested": True}

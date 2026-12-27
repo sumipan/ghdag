@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import cast
 
@@ -14,6 +15,9 @@ def cmd_cancel(args) -> None:
     uuid = args.uuid.strip()
     queue_dir = Path(args.state_dir or "jobs").resolve()
     request_cancel(queue_dir, uuid, require_running=True)
+    if getattr(args, "output_json", False):
+        print(json.dumps({"uuid": uuid, "cancel_requested": True}, ensure_ascii=False))
+        return
     print(f"cancel requested: {uuid}")
 
 

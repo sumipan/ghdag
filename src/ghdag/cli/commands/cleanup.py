@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import json
 import sys
 from pathlib import Path
 from typing import cast
@@ -28,6 +30,10 @@ def cmd_cleanup(args) -> None:
     )
     for line in result.detections:
         print(line, file=sys.stderr)
+    if getattr(args, "output_json", False):
+        payload = {**dataclasses.asdict(result), "dry_run": bool(args.dry_run)}
+        print(json.dumps(payload, ensure_ascii=False))
+        return
     for line in result.actions:
         print(line)
     if args.auto_repair:

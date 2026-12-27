@@ -81,6 +81,9 @@ def cmd_audit_query(args) -> None:
         correlation_id=args.correlation_id,
         since=since_epoch,
     )
+    if getattr(args, "output_json", False):
+        print(json.dumps(list(events), ensure_ascii=False))
+        return
     for event in events:
         print(json.dumps(event, ensure_ascii=False))
 
