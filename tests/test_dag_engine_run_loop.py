@@ -480,3 +480,65 @@ def test_serialize_mutating_separates_mutating_tasks_only(tmp_path: Path) -> Non
     (_, first_end), (second_start, _) = intervals(hooks, [m1, m2])
     assert first_end <= second_start
     assert hooks.stamp("start", n["uuid"]) < hooks.stamp("success", m1["uuid"])
+
+
+_OVERLOADED_JSON = json.dumps(
+    {"type": "result", "is_error": True, "result": "API overloaded, try later"}
+)
+
+
+def _engine_error_task(tmp_path: Path, *, fail_always: bool, depends=None) -> dict:
+    flag = tmp_path / "first-attempt-done"
+    fail = f"printf '%s\\n' '{_OVERLOADED_JSON}'; exit 1"
+    if fail_always:
+        command = fail
+    else:
+        command = f"if [ -e {flag} ]; then echo ok > RESULT; else touch {flag}; {fail}; fi"
+    rec = record(tmp_path, "flaky", command, depends)
+    rec["engine"] = "claude"
+    return rec
+
+
+def _starts(hooks: Hooks, uuid: str) -> int:
+    return sum(1 for n, u, _ in hooks.events if n == "start" and u == uuid)
+
+
+def test_retryable_engine_error_is_relaunched_and_dependent_waits(tmp_path: Path) -> None:
+    a = _engine_error_task(tmp_path, fail_always=False)
+    b = quick(tmp_path, "b", [a["uuid"]])
+    write_exec(tmp_path, a, b)
+    hooks = Hooks()
+    hooks.callbacks[("success", b["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert _starts(hooks, a["uuid"]) == 2
+    assert marker(tmp_path, a["uuid"]) == "0"
+    assert not hooks.has("failure", a["uuid"])
+    assert hooks.stamp("success", a["uuid"]) <= hooks.stamp("start", b["uuid"])
+    assert _starts(hooks, b["uuid"]) == 1
+
+
+def test_engine_error_twice_ends_with_final_marker(tmp_path: Path) -> None:
+    a = _engine_error_task(tmp_path, fail_always=True)
+    write_exec(tmp_path, a)
+    hooks = Hooks()
+    hooks.callbacks[("failure", a["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert _starts(hooks, a["uuid"]) == 2
+    assert marker(tmp_path, a["uuid"]) == "ENGINE_ERROR_FINAL"
+
+
+def test_retry_count_left_by_earlier_runner_is_honoured(tmp_path: Path) -> None:
+    a = _engine_error_task(tmp_path, fail_always=True)
+    write_exec(tmp_path, a)
+    counts = tmp_path / "task-counts"
+    counts.mkdir()
+    (counts / f"{a['uuid']}.json").write_text(
+        json.dumps({"version": 1, "repair_turns": 0, "interrupted_reruns": 0,
+                    "rerun_pending": False, "engine_retries": 1}),
+        encoding="utf-8",
+    )
+    hooks = Hooks()
+    hooks.callbacks[("failure", a["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert _starts(hooks, a["uuid"]) == 1
+    assert marker(tmp_path, a["uuid"]) == "ENGINE_ERROR_FINAL"

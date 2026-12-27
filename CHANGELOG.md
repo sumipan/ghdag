@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `max_retry` now takes effect: when a task ends with a retryable engine error (not a quota error) and its retry count is below `max_retry`, ghdag starts the same task again (same uuid, same `exec.jsonl` line) with the retry count raised by 1, kept in `task-counts/<uuid>.json` as `engine_retries`. The failed attempt writes no done marker, calls no `on_task_failure` hook, moves its result to `<result>.prev-<ts>` and writes one `task_retry` record; at the limit the task ends with `ENGINE_ERROR_FINAL` as before, and the hook is called once. The marker `ENGINE_ERROR` is no longer written (it is still read). Applications that enqueue such tasks again by themselves should stop doing so.
 - Every record in `audit.jsonl` now has a `timestamp` in UTC (`+00:00`). Before, `timestamp` followed `tz_name` / the configured `timezone` (or machine local time) depending on the writer, and `node_drain_started`, `node_drain_resumed`, `nodes_reload_failed`, both `task_waiting` records, `circuit_breaker_tripped` and `node_unreachable` had no `timestamp`. `tz_name` is still accepted but no longer affects audit records. Code that compares `timestamp` as text across old and new lines has to parse it.
 - The enqueue record in `audit.jsonl` now has `event_type: "task_enqueued"`, and the `github_rate_limit`, `vcs_commit`, `vcs_skipped`, `vcs_conflict`, `md_write` and `md_promote` records now have `schema_version: 1`; no key was removed or renamed.
 

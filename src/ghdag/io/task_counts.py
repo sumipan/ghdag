@@ -30,6 +30,7 @@ class TaskCounts:
     repair_turns: int = 0
     interrupted_reruns: int = 0
     rerun_pending: bool = False
+    engine_retries: int = 0
 
 
 def _counts_dir(queue_dir: Path) -> Path:
@@ -45,6 +46,7 @@ def _is_default(counts: TaskCounts) -> bool:
         counts.repair_turns == 0
         and counts.interrupted_reruns == 0
         and not counts.rerun_pending
+        and counts.engine_retries == 0
     )
 
 
@@ -57,6 +59,9 @@ def _parse_counts(data: object) -> TaskCounts | None:
     repair = data.get("repair_turns", 0)
     interrupted = data.get("interrupted_reruns", 0)
     pending = data.get("rerun_pending", False)
+    engine_retries = data.get("engine_retries", 0)
+    if not isinstance(engine_retries, int) or isinstance(engine_retries, bool):
+        return None
     if not isinstance(repair, int) or isinstance(repair, bool):
         return None
     if not isinstance(interrupted, int) or isinstance(interrupted, bool):
@@ -67,6 +72,7 @@ def _parse_counts(data: object) -> TaskCounts | None:
         repair_turns=repair,
         interrupted_reruns=interrupted,
         rerun_pending=pending,
+        engine_retries=engine_retries,
     )
 
 
@@ -99,6 +105,8 @@ def write_counts(queue_dir: Path, uuid: str, counts: TaskCounts) -> None:
         "interrupted_reruns": counts.interrupted_reruns,
         "rerun_pending": counts.rerun_pending,
     }
+    if counts.engine_retries != 0:
+        payload["engine_retries"] = counts.engine_retries
     body = json.dumps(payload, sort_keys=True, ensure_ascii=False) + "\n"
     atomic_write_text(path, body)
 

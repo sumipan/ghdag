@@ -11,7 +11,6 @@ from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_EMPTY_RESULT,
     DONE_ENGINE_ENV_ERROR,
-    DONE_ENGINE_ERROR,
     DONE_ENGINE_ERROR_FINAL,
     DONE_FANOUT_PARSE_FAILED,
     DONE_INTERACTIVE_PROMPT,
@@ -143,12 +142,28 @@ class CompletionDecision:
     result_action: ResultActionKind = ResultActionKind.KEEP
     engine_error_summary: str | None = None
     quarantine: bool = False
-    retry_audit: bool = False
+    retry_relaunch: bool = False
     fanout_spawn: bool = False
     promote: bool = False
     repair: ContractErrorFact | None = None
     fallback: CompletionDecision | None = None
     redo: bool = False
+
+
+def _retry_relaunch_decision(
+    failure_class_reason: str | None = None,
+) -> CompletionDecision:
+    """No done marker: the task is launched again with a raised retry count."""
+    return CompletionDecision(
+        done=None,
+        metrics_status="failure",
+        failure_class=FailureClass.ENGINE_ERROR,
+        failure_class_reason=failure_class_reason,
+        hook=None,
+        circuit=CircuitAction.RECORD_FAILURE,
+        result_action=ResultActionKind.KEEP,
+        retry_relaunch=True,
+    )
 
 
 def _engine_error_decision(
@@ -168,10 +183,10 @@ def _engine_error_decision(
             result_action=ResultActionKind.UNLINK,
         )
     summary = f"ENGINE_ERROR ({error.kind}): {error.message}"
-    is_final = (not error.retryable) or (retry >= max_retry)
-    done = DONE_ENGINE_ERROR_FINAL if is_final else DONE_ENGINE_ERROR
+    if error.retryable and retry < max_retry:
+        return _retry_relaunch_decision(None)
     return CompletionDecision(
-        done=done,
+        done=DONE_ENGINE_ERROR_FINAL,
         metrics_status="failure",
         failure_class=FailureClass.ENGINE_ERROR,
         hook=HookDecision(
@@ -348,9 +363,10 @@ def _nonzero_decision(
             circuit=CircuitAction.RECORD_FAILURE,
         )
     if classified == FailureClass.ENGINE_ERROR:
-        is_final = facts.retry >= max_retry
+        if facts.retry < max_retry:
+            return _retry_relaunch_decision(facts.failure_class_reason)
         return CompletionDecision(
-            done=DONE_ENGINE_ERROR_FINAL if is_final else DONE_ENGINE_ERROR,
+            done=DONE_ENGINE_ERROR_FINAL,
             metrics_status="failure",
             failure_class=FailureClass.ENGINE_ERROR,
             hook=HookDecision(
@@ -359,7 +375,6 @@ def _nonzero_decision(
                 message=facts.stderr_text,
             ),
             circuit=CircuitAction.RECORD_FAILURE,
-            retry_audit=not is_final,
         )
     if classified == FailureClass.AUTH:
         return CompletionDecision(

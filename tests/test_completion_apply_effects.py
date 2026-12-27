@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -359,3 +360,61 @@ def test_circuit_breaker_tripped_has_utc_timestamp(tmp_path, tz):
     assert len(recs) == 1
     jsonschema.Draft202012Validator(load_schema("audit-record")).validate(recs[0])
     _assert_utc_equals_observed(recs[0])
+
+
+_OVERLOADED = json.dumps(
+    {"type": "result", "is_error": True, "result": "API overloaded, try later"}
+).encode()
+
+
+def _task_retry_records(env) -> list[dict]:
+    return [r for r in env.audit_records() if r.get("event_type") == "task_retry"]
+
+
+def _counts_file(env) -> Path:
+    return env.tmp / "task-counts" / "u1.json"
+
+
+def _engine_error_run(env, retry: int):
+    ctx = env.ctx("partial\n", engine="claude", returncode=1, stdout=_OVERLOADED)
+    facts, path = read_completion_facts(ctx)
+    assert facts.engine_error is not None and facts.engine_error.retryable
+    facts = replace(facts, retry=retry)
+    return env.run(ctx, facts=facts, path=path)
+
+
+def test_retryable_engine_error_below_limit_is_relaunched(env):
+    _engine_error_run(env, retry=0)
+    assert env.done_files() == []
+    assert not (env.tmp / "result.md").exists()
+    assert len(list(env.tmp.glob("result.md.prev-*"))) == 1
+    assert len(_task_retry_records(env)) == 1
+    assert [c for c in env.hooks.calls if c[0] == "failure"] == []
+    assert json.loads(_counts_file(env).read_text())["engine_retries"] == 1
+
+
+def test_retryable_engine_error_at_limit_is_final(env):
+    _engine_error_run(env, retry=1)
+    assert [p.read_text() for p in env.done_files()] == ["ENGINE_ERROR_FINAL"]
+    assert _task_retry_records(env) == []
+    assert len([c for c in env.hooks.calls if c[0] == "failure"]) == 1
+    assert not _counts_file(env).exists()
+
+
+def test_max_retry_zero_is_final(tmp_path):
+    env = Env(tmp_path)
+    env.config.max_retry = 0
+    _engine_error_run(env, retry=0)
+    assert [p.read_text() for p in env.done_files()] == ["ENGINE_ERROR_FINAL"]
+    assert _task_retry_records(env) == []
+
+
+def test_quota_error_does_not_use_up_a_retry(env):
+    stdout = json.dumps(
+        {"type": "result", "is_error": True, "result": "quota exhausted"}
+    ).encode()
+    ctx = env.ctx("partial\n", engine="claude", stdout=stdout)
+    env.run(ctx)
+    assert env.done_files() == []
+    assert _task_retry_records(env) == []
+    assert not _counts_file(env).exists()

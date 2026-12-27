@@ -29,13 +29,14 @@ from ghdag.dag.fanout_manager import FanOutManager
 from ghdag.dag.hooks import DagHooks
 from ghdag.dag.launch_gates import QuotaWaitingGate
 from ghdag.dag.models import DagConfig, Task
+from ghdag.dag.recover import prev_result_path, prev_timestamp
 from ghdag.dag.redo_manager import RedoManager
 from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
 from ghdag.io.atomic import atomic_write_bytes
 from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit, write_task_retry_audit
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.redact import redact_text
-from ghdag.io.task_counts import remove_counts
+from ghdag.io.task_counts import read_counts, remove_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
@@ -429,12 +430,38 @@ def _apply_completion_state(
     if decision.redo:
         remove_counts(_state_dir(services.config), uuid)
 
-    if decision.retry_audit:
+    if decision.retry_relaunch:
+        state_dir = _state_dir(services.config)
+        counts = read_counts(state_dir, uuid)
+        write_counts(
+            state_dir,
+            uuid,
+            replace(
+                counts,
+                engine_retries=counts.engine_retries + 1,
+                repair_turns=0,
+                rerun_pending=False,
+            ),
+        )
+        result_src = effective_result_path or exit_ctx.task.result_path
+        if result_src:
+            src = Path(result_src)
+            if src.is_file():
+                try:
+                    src.replace(prev_result_path(src, prev_timestamp()))
+                except OSError:
+                    logger.warning(
+                        "Failed to move previous result for [%s]",
+                        uuid,
+                        exc_info=True,
+                    )
         stderr_text = exit_ctx.stderr_text
         write_task_retry_audit(
             _queue_audit_path(services.config),
             uuid=uuid,
-            attempt=services.redo.attempt_number(uuid, exit_ctx.task.retry),
+            attempt=services.redo.attempt_number(
+                uuid, exit_ctx.task.retry + counts.engine_retries + 1
+            ),
             failure_class=FailureClass.ENGINE_ERROR,
             stderr_excerpt=(stderr_text[:200] if stderr_text else None),
         )

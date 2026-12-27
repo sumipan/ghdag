@@ -1068,6 +1068,11 @@ class TaskLauncher:
             cwd=cwd,
         )
         facts, effective_result_path = read_completion_facts(exit_ctx)
+        facts = replace(
+            facts,
+            retry=exit_ctx.task.retry
+            + read_counts(self._state_dir(), uuid).engine_retries,
+        )
         # Shell failure output is written only on the plain non-zero exit path.
         adapter = get_output_adapter(exit_ctx.engine)
         exit_spec = ENGINE_SPECS.get(exit_ctx.engine or "")
