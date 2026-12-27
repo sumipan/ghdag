@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
@@ -324,12 +324,14 @@ class _GapScan:
     terminals: set[str]
     open_runs: dict[str, str | None]  # uuid -> timestamp of last start (open run)
     oldest: float | None
+    starts: dict[str, int] = field(default_factory=dict)  # uuid -> task_started count
 
 
 def _scan_audit_for_gaps(audit_path: Path) -> _GapScan:
     terminals: set[str] = set()
     open_runs: dict[str, str | None] = {}
     oldest: float | None = None
+    starts: dict[str, int] = {}
     for rec in read_audit_records(audit_path):
         epoch = _record_epoch(rec)
         if epoch is not None and (oldest is None or epoch < oldest):
@@ -344,11 +346,12 @@ def _scan_audit_for_gaps(audit_path: Path) -> _GapScan:
         if row_type == "task_started":
             ts = rec.get("timestamp")
             open_runs[uuid] = ts if isinstance(ts, str) else None
+            starts[uuid] = starts.get(uuid, 0) + 1
         elif row_type in _RUN_END_EVENTS:
             open_runs.pop(uuid, None)
         if row_type in _TERMINAL_EVENTS:
             terminals.add(uuid)
-    return _GapScan(terminals, open_runs, oldest)
+    return _GapScan(terminals, open_runs, oldest, starts)
 
 
 def _list_state_stems(directory: Path) -> set[str]:
@@ -395,7 +398,7 @@ def find_audit_gaps(
     (1) list ``done/``; (2) read the log (rotated files, then current) for
     open-run candidates; (3) list ``running/``, then ``fanout-pending/`` and
     ``quota-waiting/``; (4) read the log again, re-listing files because of
-    rotation, and drop candidates that now have the closing record. This is
+    rotation, and drop candidates that now have the closing record or a newer start (a relaunch). This is
     safe because ``running/<uuid>.json`` is written before ``task_started``
     and removed only after the completion is applied, i.e. after the terminal
     or waiting record (and the fan-out pending file) was written. So a
@@ -442,6 +445,9 @@ def find_audit_gaps(
         if uuid in marker_uuids or uuid in active:
             continue
         if uuid not in second.open_runs:
+            continue
+        # A newer start means the run seen in step 2 was closed and relaunched.
+        if second.starts.get(uuid, 0) != first.starts.get(uuid, 0):
             continue
         ts = second.open_runs[uuid]
         if ts is None:

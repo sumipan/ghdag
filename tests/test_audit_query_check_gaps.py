@@ -242,3 +242,27 @@ def test_cli_existing_modes(tmp_path, capsys):
     assert len(lines) == 1 and json.loads(lines[0])["correlation_id"] == "X"
     main(["audit-query", "--burst-detect", "--audit-path", str(audit)])
     assert json.loads(capsys.readouterr().out) == []
+
+
+def test_relaunch_between_reads_not_reported(q, monkeypatch):
+    state, audit = q
+    _write(audit, [_rec("task_started", A, 1)])
+    real = audit_query._list_state_stems
+    calls = []
+
+    def fake(directory):
+        calls.append(directory.name)
+        if len(calls) == 3:  # after the state listing, before the second read
+            _write(
+                audit,
+                [
+                    _rec("task_started", A, 1),
+                    _rec("task_failed", A, 2),
+                    _rec("task_retry", A, 3),
+                    _rec("task_started", A, 4),
+                ],
+            )
+        return real(directory)
+
+    monkeypatch.setattr(audit_query, "_list_state_stems", fake)
+    assert _gaps(q) == []
