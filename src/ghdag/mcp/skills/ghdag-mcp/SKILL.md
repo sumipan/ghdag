@@ -28,6 +28,7 @@ How to read the result:
 
 - `{"uuids": {<step id>: <uuid>}}` means queued, not finished.
 - Keep the uuids and follow them with `ghdag_status`.
+- A non-zero exit of a `shell` step is an answer for the caller: it is not counted by the circuit breaker and does not stop the runner.
 
 ## ghdag_status
 

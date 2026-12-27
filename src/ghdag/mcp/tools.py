@@ -456,6 +456,7 @@ class McpToolRegistry:
                 requested_by=requested_by,
             ),
             order_builder=InlineOrderBuilder(),
+            metadata={"_source": "mcp"},
         )
         uuids: dict[str, str] = {}
         for line in lines:

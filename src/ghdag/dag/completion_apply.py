@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
@@ -537,12 +538,31 @@ def _dispatch_completion_hook(
         )
 
 
+def _breaker_exempt(task: Task, decision: CompletionDecision) -> bool:
+    if task.annotations.get("_source") != "mcp":
+        return False
+    spec = ENGINE_SPECS.get(task.engine or "")
+    if spec is None or spec.input_mode is not InputMode.ARGV:
+        return False
+    return isinstance(decision.done, int) and decision.failure_class in (
+        None,
+        FailureClass.PROCESS_ERROR,
+    )
+
+
 def _apply_completion_circuit(
     services: CompletionApplyServices,
     uuid: str,
     exit_ctx: ExitContext,
     decision: CompletionDecision,
 ) -> None:
+    if _breaker_exempt(exit_ctx.task, decision):
+        logger.debug(
+            "Circuit breaker skipped for one-off shell task [%s] (exit %s)",
+            uuid,
+            decision.done,
+        )
+        return
     if decision.circuit == CircuitAction.RECORD_FAILURE:
         if services.circuit_breaker.record_failure():
             append_audit_record(

@@ -452,3 +452,54 @@ def test_unwritable_audit_path_leaves_task_open(tmp_path, failing):
     with pytest.raises(AuditWriteError):
         env.run(ctx)
     assert env.done_files() == []
+
+
+# one-off shell tasks queued through ghdag_enqueue stay out of the breaker
+
+
+def _marked(env, *, engine="shell", marked=True, **kw):
+    ctx = env.ctx(None, engine=engine, **kw)
+    annotations = {"_source": "mcp"} if marked else {}
+    return replace(ctx, task=replace(ctx.task, annotations=annotations))
+
+
+def _tripped_records(env) -> list[dict]:
+    return [r for r in env.audit_records() if r["event_type"] == "circuit_breaker_tripped"]
+
+
+def test_marked_shell_failures_do_not_trip_breaker(env):
+    for _ in range(5):
+        env.run(_marked(env, returncode=1))
+    breaker = env.services.circuit_breaker
+    assert breaker.tripped is False
+    assert breaker.consecutive_failures == 0
+    assert _tripped_records(env) == []
+    assert [p.read_text() for p in env.done_files()] == ["1"]
+    assert len([c for c in env.hooks.calls if c[0] == "failure"]) == 5
+
+
+def test_unmarked_shell_failures_trip_breaker(env):
+    for _ in range(5):
+        env.run(_marked(env, marked=False, returncode=1))
+    assert env.services.circuit_breaker.tripped is True
+    assert len(_tripped_records(env)) == 1
+
+
+def test_marked_shell_success_does_not_reset_breaker(env):
+    for _ in range(2):
+        env.run(_marked(env, marked=False, returncode=1))
+    env.run(_marked(env, returncode=0))
+    assert env.services.circuit_breaker.consecutive_failures == 2
+    assert [p.read_text() for p in env.done_files()] == ["0"]
+
+
+def test_marked_shell_timeout_still_counts(env):
+    ctx = _marked(env, returncode=-15)
+    ctx = replace(ctx, was_timeout=True)
+    env.run(ctx)
+    assert env.services.circuit_breaker.consecutive_failures == 1
+
+
+def test_marked_llm_failure_still_counts(env):
+    env.run(_marked(env, engine="claude", returncode=1))
+    assert env.services.circuit_breaker.consecutive_failures == 1

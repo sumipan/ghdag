@@ -68,6 +68,11 @@
           "enum": ["true"],
           "description": "Marks the task as exclusive (runner holds other launches)."
         },
+        "_source": {
+          "type": "string",
+          "enum": ["mcp"],
+          "description": "Written by ghdag_enqueue. A shell task with this mark that ends with a plain exit code is not counted by the circuit breaker."
+        },
         "redo": {
           "type": "object",
           "additionalProperties": true,

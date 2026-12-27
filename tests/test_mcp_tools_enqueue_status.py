@@ -84,6 +84,13 @@ def test_enqueue_maps_ids_to_uuids_and_resolves_depends(env: _Env) -> None:
     assert by_step["b"]["depends"] == [reply["uuids"]["a"]]
 
 
+def test_enqueue_marks_lines_with_source(env: _Env) -> None:
+    env.enqueue([_shell(id="a"), _llm(id="b")])
+    lines = env.lines()
+    assert len(lines) == 2
+    assert all(x["annotations"]["_source"] == "mcp" for x in lines)
+
+
 def test_enqueue_assigns_default_step_ids(env: _Env) -> None:
     reply = env.enqueue([_shell(), _shell()])
     assert set(reply["uuids"]) == {"step-1", "step-2"}
