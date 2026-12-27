@@ -173,6 +173,7 @@ class NullSink:
             append_audit_record(
                 self.audit_path,
                 {
+                    "schema_version": 1,
                     "event_type": "vcs_skipped",
                     "timestamp": now_ts(),
                     "sink": self.name,
@@ -521,6 +522,7 @@ class GitSink:
         append_audit_record(
             self.audit_path,
             {
+                "schema_version": 1,
                 "event_type": event,
                 "timestamp": now_ts(),
                 "sink": self.name,

@@ -116,6 +116,7 @@ def write_audit_log(
 
     record = {
         "schema_version": 3,
+        "event_type": "task_enqueued",
         "timestamp": now_ts(tz_name),
         "task_uuids": task_uuids,
         "source": context.source,
@@ -264,6 +265,7 @@ def write_rate_limit_audit(
 ) -> None:
     """Append one rate limit snapshot line to audit.jsonl."""
     record = {
+        "schema_version": 1,
         "event_type": "github_rate_limit",
         "timestamp": now_ts(tz_name),
         "remaining": remaining,

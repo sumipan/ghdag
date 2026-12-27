@@ -23,6 +23,7 @@ def _write_promote_audit(
     tz_name: str = "UTC",
 ) -> None:
     record = {
+        "schema_version": 1,
         "event_type": "md_promote",
         "timestamp": now_ts(tz_name),
         "source_path": source_path,

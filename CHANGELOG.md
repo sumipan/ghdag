@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The enqueue record in `audit.jsonl` now has `event_type: "task_enqueued"`, and the `github_rate_limit`, `vcs_commit`, `vcs_skipped`, `vcs_conflict`, `md_write` and `md_promote` records now have `schema_version: 1`; no key was removed or renamed.
+
 ### Fixed
 
 - Codex output whose `model_not_found` code is inside an escaped JSON string (as codex 0.147.0 prints it) is now classified as `REJECTED` instead of unclassified.

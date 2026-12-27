@@ -21,6 +21,7 @@ def write_md_write_audit(
     tz_name: str = "UTC",
 ) -> None:
     record = {
+        "schema_version": 1,
         "event_type": "md_write",
         "timestamp": now_ts(tz_name),
         "path": path,
