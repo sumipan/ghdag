@@ -166,12 +166,13 @@ class OrphanAdopter:
             raw_node = data.get("node") if isinstance(data, dict) else None
             node_name = raw_node if isinstance(raw_node, str) else None
             alive = pgid is not None and self._process_host.group_exists(pgid)
+            live_pgid = pgid if alive else None
             if interrupted_at is not None and task.annotations.get("_exclusive") == "true":
-                if alive:
+                if live_pgid is not None:
                     self._adopted[uuid] = AdoptedTask(
                         uuid=uuid,
                         task=task,
-                        pgid=pgid,
+                        pgid=live_pgid,
                         started_at=started_at,
                         node=node_name,
                     )
@@ -190,20 +191,20 @@ class OrphanAdopter:
                     )
                 continue
             if interrupted_at is not None:
-                if alive:
+                if live_pgid is not None:
                     logger.info(
                         "adopt_orphans: interrupted task %s still alive (pgid=%s) — killing",
                         uuid,
                         pgid,
                     )
-                    self._terminate(uuid, pgid, node_name)
+                    self._terminate(uuid, live_pgid, node_name)
 
                 self._rerun_or_orphan(uuid, task, started_at, path)
-            elif alive:
+            elif live_pgid is not None:
                 self._adopted[uuid] = AdoptedTask(
                     uuid=uuid,
                     task=task,
-                    pgid=pgid,
+                    pgid=live_pgid,
                     started_at=started_at,
                     node=node_name,
                 )
