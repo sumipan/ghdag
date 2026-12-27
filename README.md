@@ -1031,7 +1031,7 @@ Pin an exact tag in production and read [CHANGELOG.md](./CHANGELOG.md) before up
 |---|---|---|
 | 1 | Cancelled | `CANCELLED` |
 | 2 | Timed out | `TIMEOUT` |
-| 3 | The engine output reports an error, with any exit code | Quota used up: no marker, the engine is paused and the task waits. Retryable and `retry` below `max_retry`: `ENGINE_ERROR`. Otherwise `ENGINE_ERROR_FINAL`. The task is not relaunched |
+| 3 | The engine output reports an error, with any exit code | Quota used up: no marker, the engine is paused and the task waits. Retryable and `retry` below `max_retry`: no marker, and the same task is relaunched (see Retry and circuit breaker). Otherwise `ENGINE_ERROR_FINAL` |
 | 4 | Exit `0`, reply `rejected` | No marker while a redo is possible, otherwise `REJECTED_FINAL` |
 | 5 | Exit `0`, reply `wait_quota` or `wait_slot` | No marker, the task waits. An unknown engine name or a bad `after` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID` |
 | 6 | Exit `0`, invalid reply block | One repair turn when possible, otherwise `PIPELINE_FAILED:REPLY_BLOCK_FAILED` |
@@ -1040,7 +1040,7 @@ Pin an exact tag in production and read [CHANGELOG.md](./CHANGELOG.md) before up
 | 9 | Exit `0`, reply `ok` with `children` | The children are enqueued, and the parent closes when they finish. An invalid list gets a repair turn, otherwise `FANOUT_PARSE_FAILED` |
 | 10 | Exit `0`, anything else | `0` |
 | 11 | Other exit code, and resuming the session failed | `RESUME_FAILED` |
-| 12 | Other exit code | By failure class: quota used up waits as in 3; `ENGINE_ENVIRONMENT_ERROR`, and the engine is blocked for 300 s; `INTERACTIVE_PROMPT`; an engine error gives `ENGINE_ERROR` or `ENGINE_ERROR_FINAL` as in 3; `AUTH` and everything else keep the exit code |
+| 12 | Other exit code | By failure class: quota used up waits as in 3; `ENGINE_ENVIRONMENT_ERROR`, and the engine is blocked for 300 s; `INTERACTIVE_PROMPT`; an engine error is handled as in 3 (relaunch without a marker, or `ENGINE_ERROR_FINAL`); `AUTH` and everything else keep the exit code |
 
 A task without a marker is still open, so its dependents keep waiting.
 
