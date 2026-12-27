@@ -144,14 +144,17 @@ class Harness:
             )
         self.exec_jsonl.write_text("\n".join(lines) + "\n")
 
-    def start(self, point: str) -> subprocess.Popen:
+    def start(self, point: str, log: Path | None = None) -> subprocess.Popen:
+        sink = open(log, "wb") if log is not None else subprocess.DEVNULL  # noqa: SIM115
         proc = subprocess.Popen(
             [sys.executable, str(self.script), point, str(self.exec_jsonl)],
             start_new_session=True,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=sink,
+            stderr=subprocess.STDOUT if log is not None else subprocess.DEVNULL,
         )
+        if log is not None:
+            sink.close()
         self.runners.append(proc)
         return proc
 
@@ -305,15 +308,20 @@ def test_restart_after_kill_right_after_spawn_does_not_start_second_copy(
     started = tmp_path / f"started-{h.uuids[0]}"
     assert wait_until(started.exists)
     h.note_groups()
-    second = h.start("none")
+    log = tmp_path / "restart.log"
+    second = h.start("none", log=log)
     pids_file = tmp_path / f"pids-{h.uuids[0]}.txt"
-    # Give the restarted runner time to (wrongly) launch a second copy.
-    assert wait_until(lambda: bool(h.runners[-1].poll() is not None), guard=1.0) is False
+    # Count pids only once the restarted runner has handled the running task.
+    assert wait_until(
+        lambda: log.is_file() and "adopted live task" in log.read_text(errors="replace")
+    ), "restarted runner did not adopt the running task"
     assert len(pids_file.read_text().split()) == 1
     (tmp_path / "release").touch()
     assert wait_until(h.settled), "queue did not settle after restart"
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
+    # After release the adopted task exits without a done marker, so the
+    # restarted runner reruns it once (same as the adopt-while-running case).
     h.assert_final(runs=(1, 2))
 
 
