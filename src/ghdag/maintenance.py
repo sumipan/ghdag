@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from ghdag.core.reply_block import is_rejected_reply
@@ -13,7 +12,7 @@ from ghdag.io.done import mark_done as _mark_done
 
 
 def repair_exec_jsonl(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
-    """Remove lines that json.loads() cannot parse from exec.jsonl.
+    """Remove lines that are not a JSON object (invalid JSON or another JSON value) from exec.jsonl.
 
     Args:
         exec_jsonl_path: path to exec.jsonl
@@ -61,9 +60,8 @@ def repair_jobs_done(
         stripped = raw.strip()
         if not stripped:
             continue
-        try:
-            record = json.loads(stripped)
-        except json.JSONDecodeError:
+        record = exec_jsonl._record_from_line(stripped)
+        if record is None:
             continue
 
         uuid = record.get("uuid")

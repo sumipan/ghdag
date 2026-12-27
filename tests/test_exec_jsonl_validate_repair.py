@@ -13,13 +13,6 @@ from ghdag.core.vocabulary import DONE_REJECTED_FINAL, REPLY_BLOCK_INFO
 from ghdag.io import exec_jsonl
 from ghdag.io.done import mark_done, read_done_content
 
-NON_OBJECT_XFAIL = pytest.mark.xfail(
-    strict=True,
-    raises=AttributeError,
-    reason="non-object JSON line raises AttributeError; it should be skipped",
-)
-
-
 def _rec(uuid: str, command: str = "echo", **extra: object) -> str:
     return json.dumps({"uuid": uuid, "command": command, **extra})
 
@@ -160,7 +153,6 @@ def test_find_records_missing_file_returns_empty(tmp_path: Path) -> None:
     assert exec_jsonl.find_records_by_idempotency_key(tmp_path / "none.jsonl", "k") == []
 
 
-@NON_OBJECT_XFAIL
 def test_find_records_skips_non_object_line(tmp_path: Path) -> None:
     p = _write(tmp_path / "exec.jsonl", "[1]", _rec("a", idempotency_key="k"))
     found = exec_jsonl.find_records_by_idempotency_key(p, "k")
@@ -239,7 +231,6 @@ def test_repair_jobs_done_ignores_invalid_and_incomplete_lines(tmp_path: Path) -
     assert maintenance.repair_jobs_done(p, done) == {"restored": 1, "skipped": 0}
 
 
-@NON_OBJECT_XFAIL
 def test_repair_jobs_done_skips_non_object_line(tmp_path: Path) -> None:
     qdir = tmp_path / "queue"
     qdir.mkdir()
@@ -251,3 +242,53 @@ def test_repair_jobs_done_skips_non_object_line(tmp_path: Path) -> None:
     )
     done = tmp_path / "done"
     assert maintenance.repair_jobs_done(p, done) == {"restored": 1, "skipped": 0}
+
+
+# --- non-object lines -----------------------------------------------------
+
+
+def _mixed(tmp_path: Path) -> Path:
+    return _write(
+        tmp_path / "exec.jsonl",
+        _rec("a", idempotency_key="k"),
+        "[1]",
+        '"x"',
+        "not json",
+        _rec("b", idempotency_key="k2"),
+    )
+
+
+def test_readers_skip_non_object_lines(tmp_path: Path) -> None:
+    p = _mixed(tmp_path)
+    assert exec_jsonl.check_idempotency(p, "k") is False
+    assert exec_jsonl.check_idempotency(p, "missing") is True
+    assert [r["uuid"] for r in exec_jsonl.find_records_by_idempotency_key(p, "k2")] == ["b"]
+
+
+def test_remove_by_uuids_keeps_non_object_lines(tmp_path: Path) -> None:
+    p = _mixed(tmp_path)
+    assert exec_jsonl.remove_by_uuids(p, {"a"}) == 1
+    assert p.read_text(encoding="utf-8").splitlines() == ["[1]", '"x"', "not json", _rec("b", idempotency_key="k2")]
+
+
+def test_append_with_non_object_lines(tmp_path: Path) -> None:
+    from ghdag.io.exec_jsonl import DuplicateTaskError
+    from ghdag.io.audit import AuditContext
+
+    p = _mixed(tmp_path)
+    aud = tmp_path / "audit.jsonl"
+    exec_jsonl.append(p, [{"uuid": "c", "command": "true"}], AuditContext(), audit_path=aud)
+    assert "c" in exec_jsonl._uuids_in_jsonl_text(p.read_text(encoding="utf-8"))
+    with pytest.raises(DuplicateTaskError):
+        exec_jsonl.append(p, [{"uuid": "a", "command": "true"}], AuditContext(), audit_path=aud)
+
+
+def test_validate_and_repair_non_object_lines(tmp_path: Path) -> None:
+    p = _mixed(tmp_path)
+    assert exec_jsonl.validate(p) == [(2, "[1]"), (3, '"x"'), (4, "not json")]
+    assert exec_jsonl.repair(p, dry_run=True) == 3
+    assert exec_jsonl.repair(p) == 3
+    assert p.read_text(encoding="utf-8").splitlines() == [
+        _rec("a", idempotency_key="k"),
+        _rec("b", idempotency_key="k2"),
+    ]

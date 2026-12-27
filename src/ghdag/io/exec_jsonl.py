@@ -43,15 +43,32 @@ _EXEC_LINE_MISSING_UUID = "EXEC_LINE_MISSING_UUID"
 _EXEC_LINE_MISSING_COMMAND = "EXEC_LINE_MISSING_COMMAND"
 
 
+def _record_from_line(line: str) -> dict | None:
+    """Return the JSON object on ``line``, or None for a blank, unparsable or non-object line."""
+    stripped = line.strip()
+    if not stripped:
+        return None
+    try:
+        data = json.loads(stripped)
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _skip_reason(line: str) -> str:
+    """Explain why a non-blank line is not a JSON object (for log messages)."""
+    try:
+        json.loads(line.strip())
+    except json.JSONDecodeError as exc:
+        return str(exc)
+    return "not a JSON object"
+
+
 def _uuids_in_jsonl_text(text: str) -> set[str]:
     uuids: set[str] = set()
     for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        try:
-            data = json.loads(stripped)
-        except json.JSONDecodeError:
+        data = _record_from_line(line)
+        if data is None:
             continue
         uuid = data.get("uuid")
         if isinstance(uuid, str) and uuid:
@@ -270,12 +287,11 @@ def check_idempotency(exec_jsonl_path: Path, key: str) -> bool:
         return True
     with open(path, encoding="utf-8") as f:
         for line in f:
-            try:
-                rec = json.loads(line)
-                if rec.get("idempotency_key") == key:
-                    return False
-            except json.JSONDecodeError:
+            rec = _record_from_line(line)
+            if rec is None:
                 continue
+            if rec.get("idempotency_key") == key:
+                return False
     return True
 
 
@@ -291,12 +307,8 @@ def find_records_by_idempotency_key(exec_jsonl_path: Path, key: str) -> list[dic
     by_uuid: dict[str, dict] = {}
     with open(path, encoding="utf-8") as f:
         for line in f:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            try:
-                rec = json.loads(stripped)
-            except json.JSONDecodeError:
+            rec = _record_from_line(line)
+            if rec is None:
                 continue
             if rec.get("idempotency_key") != key:
                 continue
@@ -407,13 +419,15 @@ def remove_by_predicate(
                 if not stripped:
                     new_lines.append(line)
                     continue
-                try:
-                    data = json.loads(stripped)
-                    if predicate(data):
-                        removed += 1
-                        continue
-                except json.JSONDecodeError as exc:
-                    logger.warning("%s: keeping unparsable line in %s: %s", "remove_by_predicate", path, exc)
+                data = _record_from_line(line)
+                if data is None:
+                    logger.warning(
+                        "%s: keeping unparsable line in %s: %s",
+                        "remove_by_predicate", path, _skip_reason(line),
+                    )
+                elif predicate(data):
+                    removed += 1
+                    continue
                 new_lines.append(line)
             if removed > 0:
                 f.seek(0)
@@ -440,13 +454,15 @@ def remove_by_uuids(exec_jsonl_path: Path, uuids: set[str]) -> int:
                 if not stripped:
                     new_lines.append(line)
                     continue
-                try:
-                    data = json.loads(stripped)
-                    if data.get("uuid") in uuids:
-                        removed += 1
-                        continue
-                except json.JSONDecodeError as exc:
-                    logger.warning("%s: keeping unparsable line in %s: %s", "remove_by_uuids", path, exc)
+                data = _record_from_line(line)
+                if data is None:
+                    logger.warning(
+                        "%s: keeping unparsable line in %s: %s",
+                        "remove_by_uuids", path, _skip_reason(line),
+                    )
+                elif data.get("uuid") in uuids:
+                    removed += 1
+                    continue
                 new_lines.append(line)
             if removed > 0:
                 f.seek(0)
@@ -516,7 +532,8 @@ def prune(
 
 
 def validate(exec_jsonl_path: Path) -> list[tuple[int, str]]:
-    """Return [(1-based lineno, text), ...] for lines that fail json.loads."""
+    """Return [(1-based lineno, text), ...] for lines that are not a JSON object
+    (invalid JSON or another JSON value)."""
     path = Path(exec_jsonl_path)
     if not path.exists():
         raise InputFileNotFoundError(
@@ -529,15 +546,14 @@ def validate(exec_jsonl_path: Path) -> list[tuple[int, str]]:
             stripped = raw.rstrip("\n")
             if not stripped.strip():
                 continue
-            try:
-                json.loads(stripped)
-            except json.JSONDecodeError:
+            if _record_from_line(stripped) is None:
                 invalid.append((lineno, stripped))
     return invalid
 
 
 def repair(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
-    """Remove lines that fail json.loads (and blank lines). LOCK_EX when writing."""
+    """Remove lines that are not a JSON object (invalid JSON or another JSON value)
+    and blank lines. LOCK_EX when writing."""
     path = Path(exec_jsonl_path)
     with file_lock(path):
         with open(path, "a+", encoding="utf-8") as f:
@@ -550,11 +566,10 @@ def repair(exec_jsonl_path: Path, *, dry_run: bool = False) -> int:
                 if not stripped.strip():
                     removed += 1
                     continue
-                try:
-                    json.loads(stripped)
-                    keep.append(raw)
-                except json.JSONDecodeError:
+                if _record_from_line(stripped) is None:
                     removed += 1
+                else:
+                    keep.append(raw)
             if removed > 0 and not dry_run:
                 f.seek(0)
                 f.truncate()
