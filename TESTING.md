@@ -27,7 +27,7 @@ Tests protect **contracts**: given inputs, expected outputs, and side effects at
 | T7 | Do not bake host-repo vocabulary (Slack, `jobs/`, workflow label names from downstream consumers) into tests as fixed strings. |
 | T8 | Keep every test file under 1,000 lines; new files should stay under 800 lines. |
 | T9 | Do not add characterization tests that lock pre-change behavior; for existing features, rely on the P1 tests baseline gate instead of AC-level “no regression” tests. |
-| T12 | Treat `--cov-fail-under=70` as frozen at 70; do not add tests whose only purpose is to satisfy coverage. |
+| T12 | There is no coverage floor; do not add tests whose only purpose is to raise the coverage number. |
 | T13 | Do not wait on real time (`sleep`, positive timeouts on `join`/`wait`/`result` used as the pass condition, or wall-clock deltas) in tests. |
 | T17 | Do not fix flaky tests by extending waits, adding retries, or looser timeouts; delete or rewrite with fakes. |
 
