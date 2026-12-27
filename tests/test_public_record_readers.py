@@ -24,9 +24,9 @@ def test_append_audit_record_redacts_and_rotates(tmp_path, monkeypatch):
     audit_path.write_text("x" * 64)
     monkeypatch.setattr(_rotate, "_MAX_AUDIT_BYTES", 32)
 
-    ghdag.io.append_audit_record(
+    ghdag.io.audit.append_audit_record(
         audit_path,
-        {"event_type": "secret_probe", "value": _GHP_TOKEN},
+        {"event_type": "md_write", "schema_version": 1, "value": _GHP_TOKEN},
     )
 
     rotated = list(tmp_path.glob("audit.*.jsonl"))
@@ -183,7 +183,6 @@ def test_read_quota_reports_unparsable_observed_at(tmp_path):
 
 def test_public_exports() -> None:
     for name in (
-        "append_audit_record",
         "read_audit_records",
         "read_latest_rate_limit",
         "RateLimitSnapshot",

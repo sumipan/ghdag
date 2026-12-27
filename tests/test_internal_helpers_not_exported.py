@@ -52,7 +52,7 @@ def test_io_keeps_package_level_names():
     import ghdag.io
 
     names = [
-        "DuplicateTaskError", "QUEUE_FILE_RE", "append_audit_record",
+        "DuplicateTaskError", "QUEUE_FILE_RE",
         "append_exec_records", "append_jsonl", "atomic_write_bytes",
         "atomic_write_json", "atomic_write_text", "check_idempotency",
         "extract_uuid", "file_lock", "interpret_done", "is_done", "mark_done",
@@ -60,6 +60,12 @@ def test_io_keeps_package_level_names():
         "read_done_content", "read_jsonl", "read_latest_rate_limit",
         "write_rate_limit_audit",
     ]
-    assert len(names) == 21
+    assert len(names) == 20
     for name in names:
         assert name in ghdag.io.__all__, name
+    assert "append_audit_record" not in ghdag.io.__all__
+    import ghdag.io.audit
+
+    assert "append_audit_record" in ghdag.io.audit.__all__
+    with pytest.raises(ImportError):
+        from ghdag.io import append_audit_record  # noqa: F401

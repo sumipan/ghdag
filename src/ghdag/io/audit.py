@@ -26,6 +26,7 @@ _MAX_FRAMES = 5
 
 __all__ = [
     "AuditContext",
+    "AuditRecordError",
     "AuditWriteError",
     "append_audit_record",
     "compute_prompt_hash",
@@ -52,6 +53,33 @@ __all__ = [
 
 class AuditWriteError(OSError):
     """An audit record that must exist could not be written to audit.jsonl."""
+
+
+class AuditRecordError(ValueError):
+    """An audit record has an unlisted event_type or an invalid schema_version.
+
+    Not an OSError: write helpers that log OSError must not swallow it.
+    """
+
+
+@functools.cache
+def _known_event_types() -> frozenset[str]:
+    from ghdag.schemas import load_schema
+
+    return frozenset(load_schema("audit-record")["properties"]["event_type"]["enum"])
+
+
+def _check_audit_record(record: dict) -> None:
+    event_type = record.get("event_type")
+    if not isinstance(event_type, str) or event_type not in _known_event_types():
+        raise AuditRecordError(
+            f"unknown audit event_type {event_type!r}; see `ghdag schema show audit-record`"
+        )
+    version = record.get("schema_version")
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise AuditRecordError(
+            f"audit record schema_version must be an integer >= 1, got {version!r}"
+        )
 
 
 def _append_required(audit_path: Path, record: dict) -> None:
@@ -167,7 +195,11 @@ def append_audit_record(audit_path: Path, record: dict) -> None:
     ``timestamp`` is always written in UTC (see ``_utc_timestamp``); the
     caller's dict is not modified. ``host``, ``os_user`` and ``ghdag_version`` are
     added when the record lacks them. String values are redacted before persistence.
+
+    Raises ``AuditRecordError`` (before touching the disk) when ``event_type`` is
+    not listed in the schema or ``schema_version`` is not an integer >= 1.
     """
+    _check_audit_record(record)
     full = {**record, "timestamp": _utc_timestamp(record)}
     for key, value in _origin_fields().items():
         current = full.get(key)

@@ -264,7 +264,7 @@ Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestam
 
 ### Audit records
 
-`audit.jsonl` has one JSON object per line. `ghdag schema show audit-record` prints the schema. The set of event types and keys is open, so readers should ignore what they do not know.
+`audit.jsonl` has one JSON object per line. `ghdag schema show audit-record` prints the schema. ghdag writes only the event types listed in the schema, and unknown keys are accepted. Readers should still ignore keys and event types they do not know (old files and other writers).
 
 Every record has `event_type`, `schema_version` and `timestamp` (UTC). ghdag also adds `host`, `os_user` and `ghdag_version` when the record does not set them; a value that cannot be read is `unknown`. Records written by older versions may lack some of these fields.
 
@@ -497,7 +497,7 @@ Supported import paths are `ghdag` and the one-segment packages `ghdag.<package>
 | `ghdag.dag` | `AuditHooks`, `DONE_FANOUT_CHILD_FAILED`, `DONE_ORPHANED_ON_RESTART`, `DONE_REJECTED_FINAL`, `DONE_RESUME_FAILED`, `DONE_RESUME_UNAVAILABLE_PREFIX`, `DONE_SUCCESS`, `DagConfig`, `DagEngine`, `DagHooks`, `ENV_ATTEMPT`, `ENV_PREVIOUS_RESULT`, `ENV_REASON_PATH`, `ENV_TASK_UUID`, `FanOutSpec`, `NodeState`, `PIPELINE_REPLY_BLOCK_FAILED`, `PIPELINE_WAIT_QUOTA`, `PIPELINE_WAIT_SLOT`, `REPLY_BLOCK_INFO`, `ReplyBlockError`, `Task`, `WaitQuotaSignal`, `audit_node_drain_resumed`, `audit_node_drain_started`, `execute_recover`, `load_nodes`, `parse_fanout_spec`, `pick_node`, `pipeline_status_from_reply_block`, `plan_recover`, `request_cancel`, `running_uuids_from_queue_dir`, `split_reply_block` |
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
-| `ghdag.io` | `DuplicateTaskError`, `QUEUE_FILE_RE`, `RateLimitSnapshot`, `append_audit_record`, `append_exec_records`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `check_idempotency`, `extract_uuid`, `file_lock`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `read_audit_records`, `read_done_content`, `read_jsonl`, `read_latest_rate_limit`, `write_rate_limit_audit` |
+| `ghdag.io` | `DuplicateTaskError`, `QUEUE_FILE_RE`, `RateLimitSnapshot`, `append_exec_records`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `check_idempotency`, `extract_uuid`, `file_lock`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `read_audit_records`, `read_done_content`, `read_jsonl`, `read_latest_rate_limit`, `write_rate_limit_audit` |
 | `ghdag.llm` | `CallObservation`, `DANGEROUS_FULL_ACCESS`, `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineCapabilityError`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `LLMResult`, `PERMISSIONS`, `Permission`, `PromptFlag`, `SessionRecord`, `TEXT_ONLY`, `call`, `classify_common_failure`, `container_prefix`, `list_engines`, `load_engine_models`, `looks_like_question`, `reconstruct_assistant_turns`, `register_engine`, `supports_capability`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records`, `read_metrics_records` |
@@ -548,7 +548,6 @@ Execution and inspection:
 | `ghdag.status.to_recover_status` | `(core_status) -> str` |
 | `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `admit`, `begin_run`, `clear`, `drain`, `finish_run`, `increment_auth_strike`, `modify`, `observe`, `read_state`, `refresh`, `report`, `reset_auth_strike`, `resume`, `snapshot` |
 | `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
-| `ghdag.io.append_audit_record` | `(audit_path, record) -> None`; rotates when large, redacts strings, appends one JSON line |
 | `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological across rotated files |
 | `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None`. Newest valid `github_rate_limit` row, read from the end of the current file and then the rotated files; broken lines are skipped; `None` when there is none. |
 | `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |

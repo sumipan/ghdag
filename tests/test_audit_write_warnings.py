@@ -28,7 +28,7 @@ def _call(name, tmp_path):
     kw = {"exec_lines_count": 1, "context": audit.AuditContext()}
     for p in list(inspect.signature(fn).parameters.values())[1:]:
         if p.default is p.empty and p.name not in kw:
-            kw[p.name] = VALUES.get(p.annotation.split(" |")[0], next(iter(FailureClass)))
+            kw[p.name] = "task_complete" if p.name == "event_type" else VALUES.get(p.annotation.split(" |")[0], next(iter(FailureClass)))
     fn(tmp_path, **{k: v for k, v in kw.items() if k in inspect.signature(fn).parameters})
 
 

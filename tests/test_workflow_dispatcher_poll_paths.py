@@ -317,7 +317,8 @@ def test_correlation_burst_warns_once(env, caplog):
         append_audit_record(
             env.audit,
             {
-                "event_type": "task_exit",
+                "event_type": "task_complete",
+                "schema_version": 3,
                 "timestamp": now_ts(),
                 "correlation_id": "burst-cid",
             },

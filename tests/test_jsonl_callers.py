@@ -19,7 +19,7 @@ def test_metrics_recorder_append_record_line_format(tmp_path) -> None:
 
 def test_append_audit_record_line_format(tmp_path) -> None:
     audit_path = tmp_path / "audit.jsonl"
-    record = {"event_type": "probe", "value": "plain"}
+    record = {"event_type": "md_write", "schema_version": 1, "value": "plain"}
     append_audit_record(audit_path, record)
     safe, _ = redact_json_value(record)
     assert isinstance(safe, dict)

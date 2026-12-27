@@ -194,12 +194,12 @@ def test_origin_unknown_fallback(audit, monkeypatch):
     monkeypatch.setattr(audit_mod.getpass, "getuser", boom)
     audit_mod._origin_fields.cache_clear()
     try:
-        audit_mod.append_audit_record(audit, {"event_type": "x"})
+        audit_mod.append_audit_record(audit, {"event_type": "md_write", "schema_version": 1})
         (rec,) = _lines(audit)
         assert rec["host"] == "unknown" and rec["os_user"] == "unknown"
         monkeypatch.setattr(audit_mod.getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError("u")))
         audit_mod._origin_fields.cache_clear()
-        audit_mod.append_audit_record(audit, {"event_type": "x"})
+        audit_mod.append_audit_record(audit, {"event_type": "md_write", "schema_version": 1})
         assert _lines(audit)[-1]["os_user"] == "unknown"
     finally:
         audit_mod._origin_fields.cache_clear()
@@ -208,9 +208,9 @@ def test_origin_unknown_fallback(audit, monkeypatch):
 def test_caller_host_kept_and_dict_unmodified(audit):
     from ghdag.io.audit import append_audit_record
 
-    record = {"event_type": "x", "host": "mine"}
+    record = {"event_type": "md_write", "schema_version": 1, "host": "mine"}
     append_audit_record(audit, record)
-    assert record == {"event_type": "x", "host": "mine"}
+    assert record == {"event_type": "md_write", "schema_version": 1, "host": "mine"}
     (rec,) = _lines(audit)
     assert rec["host"] == "mine"
     assert rec["os_user"] and rec["ghdag_version"]
@@ -225,12 +225,13 @@ def test_audit_query_modes_on_mixed_old_new_log(audit, capsys):
     audit.write_text(json.dumps(old) + "\n", encoding="utf-8")
     append_audit_record(
         audit,
-        {"event_type": "task_complete", "uuid": "u-old", "correlation_id": "X"},
+        {"event_type": "task_complete", "schema_version": 3, "uuid": "u-old", "correlation_id": "X"},
     )
     append_audit_record(
         audit,
         {
             "event_type": "task_started",
+            "schema_version": 3,
             "uuid": "u-new",
             "correlation_id": "X",
             "timestamp": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
@@ -251,7 +252,7 @@ def test_bad_caller_origin_values_replaced(audit):
     from ghdag.io.audit import _origin_fields, append_audit_record
 
     append_audit_record(
-        audit, {"event_type": "x", "host": None, "os_user": "", "ghdag_version": 3}
+        audit, {"event_type": "md_write", "schema_version": 1, "host": None, "os_user": "", "ghdag_version": 3}
     )
     (rec,) = _lines(audit)
     for key, value in _origin_fields().items():

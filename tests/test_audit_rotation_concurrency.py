@@ -22,7 +22,7 @@ _rotate._MAX_AUDIT_BYTES = 2000
 sys.stdin.readline()
 w = int(sys.argv[2])
 for i in range(150):
-    append_audit_record(Path(sys.argv[1]), {"event_type": "probe", "w": w, "i": i})
+    append_audit_record(Path(sys.argv[1]), {"event_type": "md_write", "schema_version": 1, "w": w, "i": i})
 """
 
 TS = "2026-01-02T03-04-05"
@@ -73,7 +73,7 @@ def test_same_second_rotations_keep_order(tmp_path, monkeypatch):
     _fix_clock(monkeypatch)
     audit = tmp_path / "audit.jsonl"
     for i in range(12):
-        append_audit_record(audit, {"event_type": "probe", "i": i})
+        append_audit_record(audit, {"event_type": "md_write", "schema_version": 1, "i": i})
     assert len(list(tmp_path.glob("audit.*.jsonl"))) == 11
     assert [r["i"] for r in read_audit_records(audit)] == list(range(12))
 
@@ -105,20 +105,20 @@ def test_names_exhausted_warns_and_appends(tmp_path, monkeypatch, caplog):
         (tmp_path / f"audit.{TS}_{n:03d}.jsonl").write_text("a\n")
     audit.write_text('{"event_type": "old"}\n')
     with caplog.at_level(logging.WARNING, logger="ghdag.io._rotate"):
-        append_audit_record(audit, {"event_type": "probe", "i": 1})
+        append_audit_record(audit, {"event_type": "md_write", "schema_version": 1, "i": 1})
     recs = [r for r in caplog.records if r.name == "ghdag.io._rotate"]
     assert len(recs) == 1 and recs[0].levelno == logging.WARNING
-    assert "probe" in audit.read_text()
+    assert "md_write" in audit.read_text()
 
 
 def test_lock_file_not_read(tmp_path, capsys):
     audit = tmp_path / "audit.jsonl"
-    append_audit_record(audit, {"event_type": "probe", "correlation_id": "c1"})
+    append_audit_record(audit, {"event_type": "md_write", "schema_version": 1, "correlation_id": "c1"})
     assert (tmp_path / "audit.jsonl.lock").exists()
     recs = read_audit_records(audit)
-    assert [r["event_type"] for r in recs] == ["probe"]
+    assert [r["event_type"] for r in recs] == ["md_write"]
     capsys.readouterr()
     main(["audit-query", "--audit-path", str(audit), "--correlation-id", "c1"])
     out = capsys.readouterr().out
-    assert out.count("probe") >= 1
+    assert out.count("md_write") >= 1
     assert "lock" not in out

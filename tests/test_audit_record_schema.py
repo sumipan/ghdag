@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from datetime import datetime, timezone
@@ -23,6 +24,8 @@ from ghdag.dag.models import Task
 from ghdag.files import promote, writer
 from ghdag.io.audit import (
     AuditContext,
+    AuditRecordError,
+    append_audit_record,
     write_audit_log,
     write_exec_line_skipped_audit,
     write_llm_audit_log,
@@ -37,6 +40,7 @@ from ghdag.io.audit import (
     write_workflow_load_failed_audit,
 )
 from ghdag.quota import QuotaGate, apply_task_reports
+from ghdag.io.audit_query import read_audit_records
 from ghdag.schemas import load_schema
 from ghdag.vcs import LocalGitSink, NullSink
 from ghdag.workflow.dispatcher import WorkflowDispatcher
@@ -84,9 +88,87 @@ def test_non_utc_timestamp_is_refused(validator):
     assert not validator.is_valid({**VALID, "timestamp": "2026-01-01T09:00:00+09:00"})
 
 
-def test_unknown_key_and_unknown_event_type_are_accepted(validator):
+def test_unknown_key_accepted_and_unknown_event_type_refused(validator):
     assert validator.is_valid({**VALID, "host_extra": 1})
-    assert validator.is_valid({**VALID, "event_type": "host.custom_event"})
+    assert not validator.is_valid({**VALID, "event_type": "host.custom_event"})
+
+
+_BAD_RECORDS = [
+    {"event_type": "host.custom_event", "schema_version": 1},
+    {"event_type": 5, "schema_version": 1},
+    {"event_type": "md_write"},
+    {"event_type": "md_write", "schema_version": 0},
+    {"event_type": "md_write", "schema_version": True},
+    {"event_type": "md_write", "schema_version": "1"},
+]
+
+
+@pytest.mark.parametrize("record", _BAD_RECORDS)
+def test_append_refuses_bad_record_without_touching_disk(tmp_path, record):
+    audit = tmp_path / "audit.jsonl"
+    with pytest.raises(AuditRecordError) as ei:
+        append_audit_record(audit, record)
+    assert not isinstance(ei.value, OSError)
+    assert not audit.exists()
+    assert not (tmp_path / "audit.jsonl.lock").exists()
+
+    audit.write_bytes(b'{"old": 1}\n')
+    before = audit.read_bytes()
+    with pytest.raises(AuditRecordError):
+        append_audit_record(audit, record)
+    assert audit.read_bytes() == before
+    assert not (tmp_path / "audit.jsonl.lock").exists()
+
+
+def test_known_type_with_extra_key_is_written(tmp_path, validator):
+    audit = tmp_path / "audit.jsonl"
+    append_audit_record(audit, {"event_type": "md_write", "schema_version": 1, "extra_key": 7})
+    (rec,) = _lines(audit)
+    assert rec["extra_key"] == 7
+    validator.validate(rec)
+
+
+def test_reader_still_returns_unknown_event_type(tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    audit.write_text(
+        json.dumps({"event_type": "host.custom_event", "schema_version": 1,
+                    "timestamp": "2026-01-01T00:00:00+00:00"}) + "\n",
+        encoding="utf-8",
+    )
+    assert [r["event_type"] for r in read_audit_records(audit)] == ["host.custom_event"]
+
+
+def _written_event_types() -> set[str]:
+    found: set[str] = set()
+    src = Path(__file__).resolve().parent.parent / "src" / "ghdag"
+
+    def add(node) -> None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.add(node.value)
+
+    for path in src.rglob("*.py"):
+        if path.name == "github_client.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Dict):
+                for k, v in zip(node.keys, node.values):
+                    if isinstance(k, ast.Constant) and k.value == "event_type":
+                        add(v)
+            elif isinstance(node, ast.Call):
+                for kw in node.keywords:
+                    if kw.arg in ("event_type", "event"):
+                        add(kw.value)
+                if isinstance(node.func, ast.Attribute) and node.func.attr == "_audit" and node.args:
+                    add(node.args[0])
+    return found
+
+
+def test_every_written_event_type_is_listed():
+    enum = set(load_schema("audit-record")["properties"]["event_type"]["enum"])
+    written = _written_event_types()
+    assert "task_node_assigned" in written
+    assert written <= enum, sorted(written - enum)
+    assert len(enum) == 47
 
 
 def _lines(path: Path) -> list[dict]:

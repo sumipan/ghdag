@@ -17,7 +17,7 @@ from .atomic import (
     file_lock,
     read_jsonl,
 )
-from .audit import append_audit_record, write_rate_limit_audit
+from .audit import write_rate_limit_audit
 from .audit_query import RateLimitSnapshot, read_audit_records, read_latest_rate_limit
 from .done import interpret_done, is_done, mark_done, read_done_content
 from .exec_jsonl import (
@@ -31,7 +31,6 @@ from .exec_jsonl import append as append_exec_records
 __all__ = [
     "DuplicateTaskError",
     "QUEUE_FILE_RE",
-    "append_audit_record",
     "append_exec_records",
     "append_jsonl",
     "atomic_write_bytes",

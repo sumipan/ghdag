@@ -47,28 +47,28 @@ def _is_utc(value: str) -> bool:
 
 def test_no_timestamp_gets_utc_now(tmp_path):
     p = tmp_path / "audit.jsonl"
-    append_audit_record(p, {"event_type": "x"})
+    append_audit_record(p, {"event_type": "md_write", "schema_version": 1})
     rec = _lines(p)[0]
     assert _is_utc(rec["timestamp"])
-    assert list(rec) == ["event_type", "timestamp", *ORIGIN]
+    assert list(rec) == ["event_type", "schema_version", "timestamp", *ORIGIN]
 
 
 def test_offset_timestamp_converted_and_instant_kept(tmp_path):
     p = tmp_path / "audit.jsonl"
-    record = {"timestamp": "2024-01-02T12:00:00+09:00", "event_type": "x"}
+    record = {"timestamp": "2024-01-02T12:00:00+09:00", "event_type": "md_write", "schema_version": 1}
     append_audit_record(p, record)
     rec = _lines(p)[0]
     assert _is_utc(rec["timestamp"])
     assert datetime.fromisoformat(rec["timestamp"]) == datetime.fromisoformat(
         "2024-01-02T12:00:00+09:00"
     )
-    assert list(rec) == ["timestamp", "event_type", *ORIGIN]
+    assert list(rec) == ["timestamp", "event_type", "schema_version", *ORIGIN]
     assert record["timestamp"] == "2024-01-02T12:00:00+09:00"
 
 
 def test_observed_at_only(tmp_path):
     p = tmp_path / "audit.jsonl"
-    record = {"event_type": "x", "observed_at": "2024-01-02T12:00:00+09:00"}
+    record = {"event_type": "md_write", "schema_version": 1, "observed_at": "2024-01-02T12:00:00+09:00"}
     append_audit_record(p, record)
     rec = _lines(p)[0]
     assert rec["observed_at"] == "2024-01-02T12:00:00+09:00"
@@ -81,7 +81,7 @@ def test_observed_at_only(tmp_path):
 def test_unusable_timestamp_falls_back(tmp_path, bad):
     p = tmp_path / "audit.jsonl"
     append_audit_record(
-        p, {"timestamp": bad, "observed_at": "2024-01-02T03:00:00+00:00"}
+        p, {"event_type": "md_write", "schema_version": 1, "timestamp": bad, "observed_at": "2024-01-02T03:00:00+00:00"}
     )
     assert _lines(p)[0]["timestamp"] == "2024-01-02T03:00:00+00:00"
 
@@ -175,6 +175,7 @@ def test_read_task_exit_events_since(tmp_path):
         p,
         {
             "event_type": "task_waiting",
+            "schema_version": 1,
             "uuid": "new",
             "observed_at": now.isoformat(),
         },
