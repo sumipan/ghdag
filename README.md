@@ -135,7 +135,7 @@ ghdag run jobs/exec.jsonl   # long-running; stop with Ctrl-C (SIGINT) or SIGTERM
 | `audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, Web UI | Lifecycle events, correlation IDs and `stderr_path`; rotated by size |
 | `metrics.jsonl`, `task-records/<uuid>.jsonl` | `ghdag run`; running tasks | people; the runner | One metrics record per finished task; records a running task appends, which the runner forwards to `audit.jsonl` and then removes |
 | `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers): `0` or a failure class |
-| `running/<uuid>.json`, `cancel/<uuid>` | the runner at launch; `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner, `ghdag status --running` | `pgid`, `started_at`, optional `interrupted_at` and `interrupted_reruns`, removed when the task exits; an empty cancel request |
+| `running/<uuid>.json`, `cancel/<uuid>` | the runner at launch; `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner, `ghdag status --running` | `started_at`, `pgid` (added once the process has started), optional `interrupted_at` and `interrupted_reruns`, removed when the task exits; `running/<uuid>.pid` holds the process id written by the task process itself; an empty cancel request |
 | `events/<uuid>.jsonl`, `stderr/<uuid>/` | the runner | Web UI progress, people | Engine stream events; redacted stderr of failed tasks ([details](#reviewing-task-runs)) |
 | `fanout-pending/`, `quota-waiting/`, `redo/`, `.sessions/` | the runner | the runner, `resume_from` steps | Children a fan-out parent waits for; engines a task waits on after `wait_quota`; [redo](#runner-lifecycle) state; engine session IDs |
 | `quota-gate.json`, `quota-gate.json.lock` | `QuotaGate`, `ghdag quota` | launch admission | [Quota state](#quota-state-quota-gatejson) and its lock file |
@@ -887,6 +887,7 @@ If any variable below is set, even to an empty string, every `ghdag` command sto
 | `running/<uuid>.json` | Non-exclusive task | [Exclusive task](#exclusive-tasks) |
 |---|---|---|
 | Corrupt or unreadable | `ORPHANED_ON_RESTART` | `ORPHANED_ON_RESTART` |
+| Launch recorded (no `pgid`), process not started | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
 | Process still alive | Adopt it; if `interrupted_at` was recorded at shutdown, stop it (SIGTERM, then SIGKILL after `kill_grace`, 10 s) and relaunch | Adopt (keep running) |
 | Process dead | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
 

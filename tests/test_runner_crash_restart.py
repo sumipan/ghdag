@@ -46,6 +46,23 @@ CHILD = textwrap.dedent(
             die()
 
         TaskLauncher.launch = launch
+    elif point in ("after_spawn", "before_spawn"):
+        from ghdag.dag.task_launcher import TaskLauncher
+
+        if point == "after_spawn":
+            original_spawn = TaskLauncher._spawn
+
+            def spawn(self, *args, **kwargs):
+                original_spawn(self, *args, **kwargs)
+                die()
+
+            TaskLauncher._spawn = spawn
+        else:
+
+            def spawn(self, *args, **kwargs):
+                die()
+
+            TaskLauncher._spawn = spawn
     elif point in ("before_marker", "after_marker"):
         import ghdag.dag.completion_apply as ca
 
@@ -143,6 +160,11 @@ class Harness:
             try:
                 self.pgids.add(int(json.loads(f.read_text())["pgid"]))
             except (OSError, ValueError, KeyError):
+                continue
+        for f in (self.queue / "running").glob("*.pid"):
+            try:
+                self.pgids.add(int(f.read_text()))
+            except (OSError, ValueError):
                 continue
 
     def runs(self, uuid: str) -> list[str]:
@@ -270,4 +292,40 @@ def test_restart_after_kill_after_done_marker_writes_missing_audit_record_withou
 ) -> None:
     h = make_harness()
     kill_and_restart(h, "after_marker")
+    h.assert_final(runs=(1, 1))
+
+
+def test_restart_after_kill_right_after_spawn_does_not_start_second_copy(
+    make_harness, tmp_path: Path
+) -> None:
+    h = make_harness(blocking=True)
+    first = h.start("after_spawn")
+    first.wait(timeout=GUARD)
+    assert first.returncode == -signal.SIGKILL
+    started = tmp_path / f"started-{h.uuids[0]}"
+    assert wait_until(started.exists)
+    h.note_groups()
+    second = h.start("none")
+    pids_file = tmp_path / f"pids-{h.uuids[0]}.txt"
+    # Give the restarted runner time to (wrongly) launch a second copy.
+    assert wait_until(lambda: bool(h.runners[-1].poll() is not None), guard=1.0) is False
+    assert len(pids_file.read_text().split()) == 1
+    (tmp_path / "release").touch()
+    assert wait_until(h.settled), "queue did not settle after restart"
+    second.send_signal(signal.SIGTERM)
+    second.wait(timeout=GUARD)
+    h.assert_final(runs=(1, 2))
+
+
+def test_restart_after_kill_before_spawn_runs_task_once(make_harness, tmp_path: Path) -> None:
+    h = make_harness(blocking=True)
+    first = h.start("before_spawn")
+    first.wait(timeout=GUARD)
+    assert first.returncode == -signal.SIGKILL
+    h.note_groups()
+    second = h.start("none")
+    (tmp_path / "release").touch()
+    assert wait_until(h.settled), "queue did not settle after restart"
+    second.send_signal(signal.SIGTERM)
+    second.wait(timeout=GUARD)
     h.assert_final(runs=(1, 1))

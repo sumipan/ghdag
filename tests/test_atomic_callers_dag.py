@@ -119,6 +119,15 @@ def test_task_launcher_running_files_content_and_no_tmp(tmp_path: Path) -> None:
     )
     launcher = eng._launcher
     task = Task(uuid="u1", command="echo hi")
+    launcher._write_pending_running_file("u1", task, "claude", node="n1")
+    pending = json.loads(launcher._running_path("u1").read_text(encoding="utf-8"))
+    assert "pid" not in pending and "pgid" not in pending
+    assert pending["engine"] == "claude"
+    assert pending["node"] == "n1"
+    assert pending["has_resume"] is False
+    assert "started_at" in pending
+    _no_tmp(launcher._running_path("u1").parent)
+
     launcher._write_running_file("u1", _FakeProc(pid=9999), task, "claude", node="n1")
 
     path = launcher._running_path("u1")

@@ -261,3 +261,68 @@ def test_reap_non_exclusive_after_limit_orphans(env: Env) -> None:
     env.adopter.reap()
     assert UUID not in env.adopted
     env.assert_orphaned(path)
+
+
+# ------------------------------------------------------- pending launch file
+
+
+def _pending(env: Env) -> Path:
+    return env.running_raw(
+        json.dumps({"started_at": datetime.now(timezone.utc).isoformat()})
+    )
+
+
+def _pid_file(env: Env, text: str) -> Path:
+    path = env.q / "running" / f"{UUID}.pid"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_pending_with_live_pid_is_adopted(env: Env) -> None:
+    pgid = env.spawn()
+    _pending(env)
+    _pid_file(env, f"{pgid}\n")
+    assert env.adopt(env.task()) == [UUID]
+    assert env.adopted[UUID].pgid == pgid
+
+
+def test_pending_with_dead_pid_non_exclusive_queues_rerun(env: Env) -> None:
+    pgid = env.spawn(alive=False)
+    path = _pending(env)
+    pid_path = _pid_file(env, f"{pgid}\n")
+    env.adopt(env.task())
+    env.assert_rerun_queued(path)
+    assert not pid_path.exists()
+
+
+def test_pending_with_dead_pid_exclusive_is_orphaned(env: Env) -> None:
+    pgid = env.spawn(alive=False)
+    path = _pending(env)
+    _pid_file(env, f"{pgid}\n")
+    env.adopt(env.task(exclusive=True))
+    env.assert_orphaned(path)
+
+
+def test_pending_without_pid_file_is_claimed_and_rerun(env: Env) -> None:
+    path = _pending(env)
+    env.adopt(env.task())
+    env.assert_rerun_queued(path)
+
+
+def test_pending_claim_is_created_with_dash(env: Env) -> None:
+    _pending(env)
+    assert env.adopter._pending_pgid(UUID) is None
+    assert (env.q / "running" / f"{UUID}.pid").read_text() == "-"
+    assert env.adopter._pending_pgid(UUID) is None
+
+
+def test_pending_with_empty_pid_file_gives_up_after_grace(env: Env) -> None:
+    _pending(env)
+    _pid_file(env, "")
+    assert env.adopter._pending_pgid(UUID) is None
+
+
+def test_pending_without_pid_file_exclusive_is_orphaned(env: Env) -> None:
+    path = _pending(env)
+    env.adopt(env.task(exclusive=True))
+    env.assert_orphaned(path)

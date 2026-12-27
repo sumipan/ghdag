@@ -543,3 +543,34 @@ def test_local_host_kill_tree_and_group_id_dead_pid(tmp_path):
     assert proc.returncode == -signal.SIGKILL
     proc.stderr.close()
     assert host.group_id(proc.pid) is None
+
+
+def test_pid_file_records_process_id_equal_to_group_id(tmp_path):
+    host = LocalProcessHost()
+    pid_file = tmp_path / "t.pid"
+    proc = host.start(
+        "echo ready; sleep 30", cwd=str(tmp_path), env=dict(os.environ),
+        capture_stdout=True, pid_file=pid_file,
+    )
+    try:
+        assert proc.stdout.readline() == b"ready\n"
+        assert int(pid_file.read_text()) == proc.pid
+        assert host.group_id(proc.pid) == proc.pid
+    finally:
+        host.kill_tree(proc)
+        proc.communicate(timeout=30)
+
+
+def test_existing_pid_file_stops_command(tmp_path):
+    host = LocalProcessHost()
+    pid_file = tmp_path / "t.pid"
+    pid_file.write_text("-")
+    marker = tmp_path / "ran"
+    proc = host.start(
+        f"touch {marker}", cwd=str(tmp_path), env=dict(os.environ),
+        capture_stdout=False, pid_file=pid_file,
+    )
+    proc.communicate(timeout=30)
+    assert proc.returncode == 75
+    assert not marker.exists()
+    assert pid_file.read_text() == "-"

@@ -271,6 +271,8 @@ def test_spawn_failure_raises_and_releases_state(tmp_path: Path) -> None:
         launcher.launch(uuid, task)
     assert launcher.running_count == 1
     assert not launcher.is_running(uuid)
+    assert not launcher._running_path(uuid).exists()
+    assert not launcher._pid_path(uuid).exists()
     state = json.loads((tmp_path / "quota-gate.json").read_text())
     assert uuid not in json.dumps(state.get("running_tasks", {}))
     assert task.command == original

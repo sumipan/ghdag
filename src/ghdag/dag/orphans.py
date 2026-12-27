@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import signal
 import time
 from collections.abc import Callable, Mapping
@@ -116,13 +117,19 @@ class OrphanAdopter:
             task = tasks[uuid]
             raw_marker = read_done_content(Path(self._config.exec_done_dir), uuid)
             pgid: int | None = None
+            pending = False
             started_at: float = time.time()
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                raw_pgid = data.get("pgid")
-                if not isinstance(raw_pgid, int):
-                    raise ValueError(f"pgid is not int: {raw_pgid!r}")
-                pgid = raw_pgid
+                if not isinstance(data, dict):
+                    raise ValueError("running file is not a JSON object")
+                if "pgid" not in data:
+                    pending = True
+                else:
+                    raw_pgid = data.get("pgid")
+                    if not isinstance(raw_pgid, int) or isinstance(raw_pgid, bool):
+                        raise ValueError(f"pgid is not int: {raw_pgid!r}")
+                    pgid = raw_pgid
                 raw_started = data.get("started_at")
                 if raw_started:
                     try:
@@ -142,8 +149,10 @@ class OrphanAdopter:
                 else:
                     self._finish_orphan(uuid, task, started_at)
                 continue
+            if pending:
+                pgid = self._pending_pgid(uuid)
             if raw_marker is not None:
-                if self._process_host.group_exists(pgid):
+                if pgid is not None and self._process_host.group_exists(pgid):
                     logger.info(
                         "adopt_orphans: task %s has a done marker but is still alive "
                         "(pgid=%s) — terminating",
@@ -156,8 +165,9 @@ class OrphanAdopter:
             interrupted_at = data.get("interrupted_at") if isinstance(data, dict) else None
             raw_node = data.get("node") if isinstance(data, dict) else None
             node_name = raw_node if isinstance(raw_node, str) else None
+            alive = pgid is not None and self._process_host.group_exists(pgid)
             if interrupted_at is not None and task.annotations.get("_exclusive") == "true":
-                if self._process_host.group_exists(pgid):
+                if alive:
                     self._adopted[uuid] = AdoptedTask(
                         uuid=uuid,
                         task=task,
@@ -180,7 +190,7 @@ class OrphanAdopter:
                     )
                 continue
             if interrupted_at is not None:
-                if self._process_host.group_exists(pgid):
+                if alive:
                     logger.info(
                         "adopt_orphans: interrupted task %s still alive (pgid=%s) — killing",
                         uuid,
@@ -189,7 +199,7 @@ class OrphanAdopter:
                     self._terminate(uuid, pgid, node_name)
 
                 self._rerun_or_orphan(uuid, task, started_at, path)
-            elif self._process_host.group_exists(pgid):
+            elif alive:
                 self._adopted[uuid] = AdoptedTask(
                     uuid=uuid,
                     task=task,
@@ -209,6 +219,47 @@ class OrphanAdopter:
             else:
                 self._rerun_or_orphan(uuid, task, started_at, path)
         return adopted_uuids
+
+    def _pid_path(self, uuid: str) -> Path:
+        return self._state_dir() / "running" / f"{uuid}.pid"
+
+    def _pending_pgid(self, uuid: str) -> int | None:
+        """Resolve the process group of a launch recorded before the process started.
+
+        Claims running/<uuid>.pid with "-" when the process never wrote its own
+        pid; from then on its exclusive redirect fails and it exits without
+        running the command. Returns None when the process never started.
+        """
+        pid_path = self._pid_path(uuid)
+        try:
+            fd = os.open(pid_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            pass
+        except OSError:
+            logger.warning("adopt_orphans: cannot claim %s", pid_path, exc_info=True)
+            return None
+        else:
+            try:
+                os.write(fd, b"-")
+            finally:
+                os.close(fd)
+            return None
+        deadline = time.monotonic() + self._config.kill_grace
+        while True:
+            try:
+                text = pid_path.read_text(encoding="utf-8").strip()
+            except OSError:
+                return None
+            if text == "-":
+                return None
+            if text:
+                try:
+                    return int(text)
+                except ValueError:
+                    return None
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.05)
 
     def _terminate(self, uuid: str, pgid: int, node_name: object) -> None:
         if isinstance(node_name, str):
@@ -309,6 +360,7 @@ class OrphanAdopter:
                 ),
             )
             running_path.unlink(missing_ok=True)
+            running_path.with_suffix(".pid").unlink(missing_ok=True)
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:

@@ -443,6 +443,21 @@ def build_remote_signal_argv(
     return [*_SSH_ARGV, node.ssh, remote]
 
 
+def _with_pid_file(argv: Sequence[str], pid_file: Path) -> list[str]:
+    """Wrap *argv* so the started process claims *pid_file* with its own pid.
+
+    The redirect runs under noclobber, so an existing file makes the wrapper
+    exit with 75 instead of running the command.
+    """
+    return [
+        "/bin/sh",
+        "-c",
+        'set -C; printf "%s\\n" "$$" > "$0" || exit 75; exec "$@"',
+        str(pid_file),
+        *argv,
+    ]
+
+
 class LocalProcessHost:
     """Start task subprocesses and signal their process groups on the local machine."""
 
@@ -453,9 +468,13 @@ class LocalProcessHost:
         cwd: str | None,
         env: dict[str, str],
         capture_stdout: bool,
+        pid_file: Path | None = None,
     ) -> subprocess.Popen[bytes]:
+        argv = ["bash", "-o", "pipefail", "-c", command]
+        if pid_file is not None:
+            argv = _with_pid_file(argv, pid_file)
         return subprocess.Popen(
-            ["bash", "-o", "pipefail", "-c", command],
+            argv,
             stdin=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             cwd=cwd,
@@ -553,6 +572,7 @@ class SshProcessHost:
         cwd: str | None,
         env: dict[str, str],
         capture_stdout: bool,
+        pid_file: Path | None = None,
     ) -> subprocess.Popen[bytes]:
         body, stdin_path = split_stdin_redirect(command)
         uuid = env[ENV_TASK_UUID]
@@ -567,6 +587,8 @@ class SshProcessHost:
             stdin_arg: int | IO[Any] = stdin_opened
         else:
             stdin_arg = subprocess.DEVNULL
+        if pid_file is not None:
+            argv = _with_pid_file(argv, pid_file)
         proc = subprocess.Popen(
             argv,
             stdin=stdin_arg,

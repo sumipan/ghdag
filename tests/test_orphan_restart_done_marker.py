@@ -155,6 +155,18 @@ def test_live_group_with_marker_is_terminated_not_adopted(tmp_path: Path) -> Non
     _assert_closed(env, "0")
 
 
+def test_pending_file_with_marker_is_closed_from_marker(tmp_path: Path) -> None:
+    env, host = _env(tmp_path, "0")
+    env.running_path.write_text(
+        json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}),
+        encoding="utf-8",
+    )
+    assert env.adopt() == []
+    assert host.terminated == []
+    assert [c[0] for c in env.calls] == ["success"]
+    _assert_closed(env, "0")
+
+
 def test_no_marker_still_queues_rerun(tmp_path: Path) -> None:
     env, _ = _env(tmp_path, None)
     env.adopt()

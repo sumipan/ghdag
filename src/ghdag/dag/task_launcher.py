@@ -478,6 +478,7 @@ class TaskLauncher:
         host: LocalProcessHost | SshProcessHost | None = None,
         node_name: str | None = None,
         redo_env: Mapping[str, str] | None = None,
+        pid_file: Path | None = None,
     ) -> _RunningProcess:
         warn_if_unverified(ENGINE_SPECS.get(engine) if engine else None)
         process_host = host or self._process_host
@@ -494,6 +495,7 @@ class TaskLauncher:
             cwd=cwd,
             env=env,
             capture_stdout=task.result_path is not None,
+            pid_file=pid_file,
         )
         stdout_buf: io.BytesIO | None
         t_stdout: threading.Thread | None
@@ -685,7 +687,7 @@ class TaskLauncher:
             return False
 
         try:
-            rt = self._spawn(
+            rt = self._spawn_recorded(
                 uuid,
                 task,
                 prep.command,
@@ -694,6 +696,7 @@ class TaskLauncher:
                 previous_attempt=previous_attempt,
                 host=prep.host,
                 node_name=prep.node,
+                node=prep.node,
                 redo_env=(
                     prep.redo_env
                     if prep.redo_env is not None
@@ -706,13 +709,6 @@ class TaskLauncher:
             self._restore_task_after_resume(task, command_before_resume)
             raise
 
-        self._write_running_file(
-            uuid,
-            rt.proc,
-            task,
-            launch_engine,
-            node=prep.node,
-        )
         if counts.rerun_pending:
             write_counts(queue_dir, uuid, replace(counts, rerun_pending=False))
         self.node_launch.started(uuid, task, prep, command_before_resume)
@@ -950,8 +946,9 @@ class TaskLauncher:
                     )
                     task.annotations["_resume_fallback_launched"] = "true"
                     task.command = original_command
-                    fallback = self._spawn(uuid, task, original_command, engine, cwd)
-                    self._write_running_file(uuid, fallback.proc, task, engine)
+                    fallback = self._spawn_recorded(
+                        uuid, task, original_command, engine, cwd
+                    )
                     self._audit_node_assigned(uuid, task, fallback)
                     resume_fallback_relaunched = True
         finally:
@@ -1262,6 +1259,65 @@ class TaskLauncher:
             payload["node"] = node
         atomic_write_text(path, json.dumps(payload))
 
+    def _pid_path(self, uuid: str) -> Path:
+        return self._running_path(uuid).with_suffix(".pid")
+
+    def _write_pending_running_file(
+        self,
+        uuid: str,
+        task: Task,
+        engine: str | None,
+        *,
+        node: str | None = None,
+    ) -> None:
+        path = self._running_path(uuid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict = {
+            "engine": engine if isinstance(engine, str) else "",
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "has_resume": "resumed_session_id" in task.annotations,
+        }
+        if node is not None:
+            payload["node"] = node
+        atomic_write_text(path, json.dumps(payload))
+
+    def _spawn_recorded(
+        self,
+        uuid: str,
+        task: Task,
+        command: str,
+        engine: str | None,
+        cwd: str | None,
+        *,
+        node: str | None = None,
+        **spawn_kwargs,
+    ) -> _RunningProcess:
+        # Record the launch before the process exists; the process writes its
+        # own pid to running/<uuid>.pid before running the command. A runner
+        # killed in between leaves a file the restart can resolve. Residual
+        # window: a wrapper stalled between fork and its pid claim for longer
+        # than a whole restart plus relaunch could still start next to its
+        # replacement.
+        pid_path = self._pid_path(uuid)
+        try:
+            pid_path.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to remove stale pid file %s", pid_path, exc_info=True)
+        self._write_pending_running_file(uuid, task, engine, node=node)
+        try:
+            rt = self._spawn(
+                uuid, task, command, engine, cwd, pid_file=pid_path, **spawn_kwargs
+            )
+        except BaseException:
+            for path in (self._running_path(uuid), pid_path):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Failed to remove %s", path, exc_info=True)
+            raise
+        self._write_running_file(uuid, rt.proc, task, engine, node=node)
+        return rt
+
     def _remove_cancel_file(self, uuid: str) -> None:
         path = self._cancel_path(uuid)
         try:
@@ -1270,7 +1326,11 @@ class TaskLauncher:
             logger.warning("Failed to remove control file %s", path, exc_info=True)
 
     def _cleanup_control_files(self, uuid: str) -> None:
-        for path in (self._running_path(uuid), self._cancel_path(uuid)):
+        for path in (
+            self._running_path(uuid),
+            self._pid_path(uuid),
+            self._cancel_path(uuid),
+        ):
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -1288,8 +1348,7 @@ class TaskLauncher:
         cwd: str | None,
     ) -> bool:
         try:
-            rt = self._spawn(uuid, task, command, engine, cwd)
-            self._write_running_file(uuid, rt.proc, task, engine)
+            rt = self._spawn_recorded(uuid, task, command, engine, cwd)
             self._audit_node_assigned(uuid, task, rt)
             return True
         except OSError:
