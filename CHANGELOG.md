@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `task_enqueued` records in `audit.jsonl` now have `requested_by` (supplied by the caller, not verified, `unknown` when missing). `AuditContext` has the optional field `requested_by`, and `ghdag_enqueue` takes an optional `requested_by` string.
 - Terminal records in `audit.jsonl` written by `AuditHooks` (`task_complete`, `task_failed`, `task_rejected`, `task_empty_result`, `task_cancelled`, `task_dep_failed`, `task_skipped_by_upstream`) now have `order_sha256` and `result_sha256`: the full SHA-256 of the order file and the result file when the record is written, or `unknown` when a file cannot be read (always for `result_sha256` of `task_dep_failed` and `task_skipped_by_upstream`). After a repair turn or a redo, `order_sha256` is the digest of the original order. `AuditHooks` takes a keyword `cwd` for relative paths.
 - `audit.jsonl` now has a `task_node_assigned` record (`uuid`, `node`, and `correlation_id` when set) after each successful spawn of a task: the first launch, the retry without the resumed session, and the repair-turn relaunch. `node` is the node's name, the name of the `local: true` node, or `local`; the last record for a UUID shows where the final attempt ran.
 - The bundled schema `audit-record` describes one line of `audit.jsonl` (`ghdag schema show audit-record`). It requires `event_type`, `schema_version` and a UTC `timestamp`, and accepts unknown keys and event types.

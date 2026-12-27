@@ -166,13 +166,18 @@ def append_audit_record(audit_path: Path, record: dict) -> None:
 
 @dataclass
 class AuditContext:
-    """Metadata about the enqueue path."""
+    """Metadata about the enqueue path.
+
+    ``requested_by`` names the person or agent that asked for the work. It is a
+    claim by the caller; ghdag does not verify it.
+    """
 
     source: str = "unknown"
     correlation_id: str | None = None
     request_id: str | None = None
     parent_correlation_id: str | None = None
     orchestration_id: str | None = None
+    requested_by: str | None = None
 
 
 def write_audit_log(
@@ -203,6 +208,7 @@ def write_audit_log(
         "request_id": context.request_id,
         "parent_correlation_id": context.parent_correlation_id,
         "orchestration_id": context.orchestration_id,
+        "requested_by": context.requested_by or "unknown",
         "caller_stack": _capture_caller_stack(),
         "exec_lines_count": exec_lines_count,
         "idempotency_key": idempotency_key,

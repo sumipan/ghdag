@@ -22,6 +22,7 @@ Before the call:
 - `depends` lists sibling step `id` values in the same call. A step without `id` gets `step-<n>` (1-based position). Unknown ids fail with `STEP_DEPENDENCY_UNKNOWN`, cycles with `STEP_DEPENDENCY_CYCLE`.
 - Use `exclusive: true` only for work that must not overlap with any other task.
 - Always set a fresh, unique `correlation_id` (it is written to the enqueue audit record) and remember it.
+- `requested_by` may be set to the name of the person or agent that asked for the work; it is written to the enqueue audit record and is not verified.
 
 How to read the result:
 

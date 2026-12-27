@@ -23,7 +23,7 @@ from ghdag.status import issue_status, read_exclusive_gate, running_tasks
 
 MAX_READ_BYTES = 65536
 
-_ENQUEUE_KEYS = frozenset({"steps", "correlation_id"})
+_ENQUEUE_KEYS = frozenset({"steps", "correlation_id", "requested_by"})
 _DAG_STEP_KEYS = frozenset(
     {"id", "engine", "prompt", "command", "model", "depends", "permission", "exclusive"}
 )
@@ -113,6 +113,13 @@ def _enqueue_schema() -> dict[str, Any]:
             "correlation_id": {
                 "type": "string",
                 "description": "Correlation id for the enqueue audit log",
+            },
+            "requested_by": {
+                "type": "string",
+                "description": (
+                    "Person or agent that requested the work. Written to the "
+                    "enqueue audit record; not verified by ghdag."
+                ),
             },
         },
         required=["steps"],
@@ -434,6 +441,9 @@ class McpToolRegistry:
         correlation_id = args.get("correlation_id")
         if correlation_id is not None and not isinstance(correlation_id, str):
             raise self._mcp_invalid("correlation_id must be a string")
+        requested_by = args.get("requested_by")
+        if requested_by is not None and not isinstance(requested_by, str):
+            raise self._mcp_invalid("requested_by must be a string")
 
         _validate_mcp_depends(step_configs)
 
@@ -443,6 +453,7 @@ class McpToolRegistry:
             audit_context=AuditContext(
                 source="mcp",
                 correlation_id=correlation_id or str(uuid.uuid4()),
+                requested_by=requested_by,
             ),
             order_builder=InlineOrderBuilder(),
         )

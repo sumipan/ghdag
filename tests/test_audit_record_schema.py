@@ -220,3 +220,14 @@ def test_digest_values(validator, key):
     assert validator.is_valid({**VALID, key: "unknown"})
     assert not validator.is_valid({**VALID, key: "abc"})
     assert not validator.is_valid({**VALID, key: "A" * 64})
+
+
+def test_requested_by_is_optional_property(validator):
+    schema = load_schema("audit-record")
+    assert "requested_by" in schema["properties"]
+    assert "requested_by" not in schema["required"]
+    example = next(e for e in schema["examples"] if e["event_type"] == "task_enqueued")
+    assert validator.is_valid(example)
+    old = {k: v for k, v in example.items() if k != "requested_by"}
+    assert validator.is_valid(old)
+    assert validator.is_valid({**old, "requested_by": "alice"})

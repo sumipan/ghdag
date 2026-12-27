@@ -57,6 +57,7 @@ def test_enqueue_record(audit):
         "request_id": None,
         "parent_correlation_id": None,
         "orchestration_id": None,
+        "requested_by": "unknown",
         "exec_lines_count": 1,
         "idempotency_key": None,
     }
@@ -250,3 +251,14 @@ def test_bad_caller_origin_values_replaced(audit):
     (rec,) = _lines(audit)
     for key, value in _origin_fields().items():
         assert rec[key] == value
+
+
+def test_enqueue_record_requested_by(audit):
+    write_audit_log(
+        audit,
+        task_uuids=["u1"],
+        exec_lines_count=1,
+        context=AuditContext(source="test", requested_by="bob"),
+    )
+    (rec,) = _lines(audit)
+    assert rec["requested_by"] == "bob"

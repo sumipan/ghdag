@@ -282,3 +282,51 @@ def test_status_by_uuids_skips_broken_line(env: _Env) -> None:
     )
     tasks = env.status({"uuids": [u1, u2]})["tasks"]
     assert [t["result_path"] for t in tasks] == ["out/one.md", "out/two.md"]
+
+
+# requested_by
+
+
+def _audit_records(env: _Env) -> list[dict[str, Any]]:
+    path = env.exec_jsonl.parent / "audit.jsonl"
+    text = path.read_text(encoding="utf-8")
+    return [json.loads(x) for x in text.splitlines() if x.strip()]
+
+
+def _enqueue_requested_by(env: _Env, **extra: Any) -> None:
+    env.registry.call_tool("ghdag_enqueue", {"steps": [_shell()], **extra})
+
+
+def test_requested_by_is_recorded(env: _Env) -> None:
+    _enqueue_requested_by(env, requested_by="alice")
+    (rec,) = [r for r in _audit_records(env) if r["event_type"] == "task_enqueued"]
+    assert rec["requested_by"] == "alice"
+
+
+@pytest.mark.parametrize("extra", [{}, {"requested_by": ""}])
+def test_requested_by_missing_or_empty_is_unknown(env: _Env, extra: dict[str, Any]) -> None:
+    _enqueue_requested_by(env, **extra)
+    (rec,) = [r for r in _audit_records(env) if r["event_type"] == "task_enqueued"]
+    assert rec["requested_by"] == "unknown"
+
+
+def test_requested_by_must_be_string(env: _Env) -> None:
+    with pytest.raises(ConfigError) as exc:
+        _enqueue_requested_by(env, requested_by=123)
+    assert _code(exc) == "MCP_ARGUMENT_INVALID"
+    assert env.lines() == []
+
+
+def test_requested_by_is_redacted(env: _Env) -> None:
+    token = "ghp_" + "a" * 36
+    _enqueue_requested_by(env, requested_by=f"alice {token}")
+    (rec,) = [r for r in _audit_records(env) if r["event_type"] == "task_enqueued"]
+    assert token not in rec["requested_by"]
+
+
+def test_enqueue_schema_has_requested_by() -> None:
+    from ghdag.mcp.tools import _enqueue_schema
+
+    schema = _enqueue_schema()
+    assert schema["properties"]["requested_by"]["type"] == "string"
+    assert "requested_by" not in schema.get("required", [])

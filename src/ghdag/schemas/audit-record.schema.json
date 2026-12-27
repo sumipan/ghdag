@@ -41,6 +41,10 @@
       "type": ["string", "null"],
       "description": "Correlation id of the run that wrote the record."
     },
+    "requested_by": {
+      "type": ["string", "null"],
+      "description": "Person or agent that the caller says requested the work (task_enqueued). A claim by the caller, not verified by ghdag; unknown when not given."
+    },
     "request_id": {
       "type": ["string", "null"],
       "description": "Id of the request that started the run."
@@ -99,6 +103,7 @@
       "request_id": null,
       "parent_correlation_id": null,
       "orchestration_id": null,
+      "requested_by": "unknown",
       "caller_stack": ["/srv/app/run.py:10:main"],
       "exec_lines_count": 1,
       "idempotency_key": null
