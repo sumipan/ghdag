@@ -984,6 +984,10 @@ class TaskLauncher:
                 original_command = task.annotations.get("_command_without_resume")
                 if task.annotations.get("resume_required") == "true":
                     task.annotations["_resume_runtime_failed"] = "true"
+                elif original_command and self._circuit_breaker.tripped:
+                    self._defer_relaunch(uuid, reason="resume fallback")
+                    resume_fallback_relaunched = True
+                    return None
                 elif original_command:
                     logger.info(
                         "Retrying [%s] without --resume due to session-related failure",
@@ -1034,6 +1038,9 @@ class TaskLauncher:
         cwd: str | None,
         usage: TokenUsage | None,
     ) -> bool:
+        if self._circuit_breaker.tripped:
+            self._defer_relaunch(uuid, reason="repair turn")
+            return True
         if self._relaunch_running_task(
             uuid, exit_ctx.task, relaunch.engine, relaunch.command, cwd
         ):
@@ -1382,6 +1389,24 @@ class TaskLauncher:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning("Failed to remove control file %s", path, exc_info=True)
+
+    def _defer_relaunch(self, uuid: str, *, reason: str) -> None:
+        """Leave the task for the next runner instead of spawning it now."""
+        queue_dir = self._state_dir()
+        counts = read_counts(queue_dir, uuid)
+        write_counts(
+            queue_dir, uuid, replace(counts, rerun_pending=True, repair_turns=0)
+        )
+        self._cleanup_control_files(uuid)
+        try:
+            self._quota_gate.finish_run(task_uuid=uuid)
+        except ValueError:
+            logger.exception("Failed to update running registry for [%s]", uuid)
+        logger.info(
+            "Circuit breaker tripped; deferring %s of [%s] to the next runner",
+            reason,
+            uuid,
+        )
 
     def _cleanup_control_files(self, uuid: str) -> None:
         for path in (

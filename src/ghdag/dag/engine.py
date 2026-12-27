@@ -51,6 +51,7 @@ class DagEngine:
         self._tasks: dict[str, Task] = {}
         self._shutdown = False
         self._draining = False
+        self._breaker_draining = False
         self._drain_deadline: float | None = None
         self._lock_fh: IO[str] | None = None
         self._adopt_done = False
@@ -110,6 +111,14 @@ class DagEngine:
                 time.sleep(self._config.poll_interval)
                 continue
 
+            if self._breaker_draining:
+                self._apply_pending_cancels()
+                self._launcher.check_completions()
+                if self._launcher.running_count == 0:
+                    break
+                time.sleep(self._config.poll_interval)
+                continue
+
             mtime = self._exec_mtime()
             if mtime is None:
                 time.sleep(self._config.poll_interval)
@@ -158,8 +167,12 @@ class DagEngine:
                 continue
 
             if self._circuit_breaker.tripped:
-                self._shutdown = True
-                break
+                self._breaker_draining = True
+                logger.info(
+                    "Circuit breaker tripped; waiting for %d running task(s) before exit",
+                    self._launcher.running_count,
+                )
+                continue
 
             known_done = load_done_from_dir(self._config.exec_done_dir)
             known_succeeded = load_succeeded_from_dir(self._config.exec_done_dir)

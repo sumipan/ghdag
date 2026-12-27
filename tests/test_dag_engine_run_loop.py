@@ -571,3 +571,61 @@ def test_dep_failed_record_failure_writes_no_marker(tmp_path: Path) -> None:
     with pytest.raises(AuditWriteError):
         run_engine(tmp_path, hooks)
     assert marker(tmp_path, g["uuid"]) is None
+
+
+def _running_json(tmp_path: Path, uuid: str) -> dict | None:
+    p = tmp_path / "running" / f"{uuid}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def test_breaker_trip_waits_for_running_task_and_starts_nothing_new(tmp_path: Path) -> None:
+    long_task = record(tmp_path, "long", "sleep 1; echo ok > RESULT")
+    f1 = record(tmp_path, "f1", "sleep 0.1; exit 1")
+    f2 = record(tmp_path, "f2", "sleep 0.1; exit 1")
+    q = record(tmp_path, "q", "echo ok > RESULT", depends=[long_task["uuid"]])
+    write_exec(tmp_path, long_task, f1, f2, q)
+    hooks = Hooks()
+    seen: list[dict] = []
+
+    def snap() -> None:
+        seen.append(_running_json(tmp_path, long_task["uuid"]) or {})
+
+    hooks.callbacks[("failure", f2["uuid"])] = snap
+    run_engine(
+        tmp_path, hooks, max_consecutive_failures=2, max_concurrency=3, task_timeout=None
+    )
+    assert not hooks.has("start", q["uuid"])
+    assert marker(tmp_path, long_task["uuid"]) == "0"
+    assert hooks.has("success", long_task["uuid"])
+    assert hooks.shutdowns == []
+    assert all("interrupted_at" not in s for s in seen)
+    assert (tmp_path / f"result-{long_task['uuid']}.md").read_text().strip() == "ok"
+
+
+def test_first_signal_during_breaker_wait_terminates_task(tmp_path: Path) -> None:
+    long_task = record(tmp_path, "long", f"echo $$ > {tmp_path}/long.pid; exec sleep 30")
+    f1 = record(tmp_path, "f1", "sleep 0.1; exit 1")
+    f2 = record(tmp_path, "f2", "sleep 0.1; exit 1")
+    write_exec(tmp_path, long_task, f1, f2)
+    hooks = Hooks()
+    seen: list[dict] = []
+
+    def after_trip() -> None:
+        def go() -> None:
+            while pid_of(tmp_path / "long.pid") is None:
+                time.sleep(0.01)
+            time.sleep(0.2)
+            seen.append(_running_json(tmp_path, long_task["uuid"]) or {})
+            stop()
+
+        threading.Thread(target=go, daemon=True).start()
+
+    hooks.callbacks[("failure", f2["uuid"])] = after_trip
+    run_engine(
+        tmp_path, hooks, max_consecutive_failures=2, max_concurrency=3, task_timeout=None
+    )
+    pid = pid_of(tmp_path / "long.pid")
+    assert pid is not None and not alive(pid)
+    assert hooks.shutdowns == [signal.SIGTERM]
+    assert marker(tmp_path, long_task["uuid"]) is None
+    assert "interrupted_at" in (_running_json(tmp_path, long_task["uuid"]) or {})

@@ -415,3 +415,19 @@ def test_workflow_dir_annotation_reaches_child_env(tmp_path: Path) -> None:
     assert launcher.launch(uuid, task) is True
     _drain(launcher)
     assert out.read_text() == "/some/wf"
+
+
+def test_repair_turn_is_deferred_when_breaker_has_tripped(tmp_path: Path) -> None:
+    launcher, config = _make(tmp_path, max_consecutive_failures=1)
+    order = tmp_path / "order.md"
+    order.write_text("do it\n", encoding="utf-8")
+    script = _script(tmp_path, f"if grep -q violated; then {GOOD}; else {BAD}; fi")
+    uuid, task = _task(f"sh {script} x < {order} | tee {tmp_path}/result.md", engine="claude")
+    _record_session(tmp_path, uuid)
+    assert launcher.launch(uuid, task) is True
+    assert launcher._circuit_breaker.record_failure() is True
+    _drain(launcher)
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert not (tmp_path / "running" / f"{uuid}.json").exists()
+    assert read_counts(launcher._state_dir(), uuid).rerun_pending is True
+    assert launcher.is_running(uuid) is False
