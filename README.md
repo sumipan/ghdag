@@ -132,7 +132,7 @@ ghdag run jobs/exec.jsonl   # long-running; stop with Ctrl-C (SIGINT) or SIGTERM
 |---|---|---|---|
 | `exec.jsonl` | `TaskQueue.enqueue`, `DagEngine.append_task` | `DagEngine` | One task record per line ([fields](#execjsonl-task-fields)) |
 | order and result files | intake (order), the runner (result) | the engine, people | The order text a task runs, and the text it produced (`result_path`) |
-| `audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, Web UI | Lifecycle events, correlation IDs and `stderr_path`; rotated by size |
+| `audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, Web UI | Who asked for a task, where it ran and how it ended, with correlation IDs and `stderr_path` ([Audit records](#audit-records)); rotated by size |
 | `metrics.jsonl`, `task-records/<uuid>.jsonl` | `ghdag run`; running tasks | people; the runner | One metrics record per finished task; records a running task appends, which the runner forwards to `audit.jsonl` and then removes |
 | `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers): `0` or a failure class |
 | `running/<uuid>.json`, `cancel/<uuid>` | the runner at launch; `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner, `ghdag status --running` | `started_at`, `pgid` (added once the process has started), optional `interrupted_at` and `interrupted_reruns`, removed when the task exits; `running/<uuid>.pid` holds the process id written by the task process itself; an empty cancel request |
@@ -177,6 +177,32 @@ Some work, such as replacing the runner's own code, must not overlap with any ot
 - `ghdag status` (by Issue, handler and workflow, or `--running`) shows step states, done values and failure classes; `--json` follows the `issue-status` schema. `ghdag_status` (MCP) gives agents the same snapshot, and `ghdag audit-query` the timeline of `audit.jsonl` events.
 
 Failure stderr is kept under the queue directory as `stderr/<uuid>/<UTC-timestamp>-r<retry>.log`, recorded as `stderr_path` in `audit.jsonl`. The file is redacted like audit records, capped at 1 MiB (the tail is kept), and never overwritten. Successful, cancelled and dependency-failed tasks leave no file.
+
+### Audit records
+
+`audit.jsonl` has one JSON object per line. `ghdag schema show audit-record` prints the schema. The set of event types and keys is open, so readers should ignore what they do not know.
+
+Every record has `event_type`, `schema_version` and `timestamp` (UTC). ghdag also adds `host`, `os_user` and `ghdag_version` when the record does not set them; a value that cannot be read is `unknown`. Records written by older versions may lack some of these fields.
+
+| Question | Record | Fields |
+|---|---|---|
+| Who asked for the work? | `task_enqueued` | `requested_by`, `source`, `correlation_id`, `request_id`, `task_uuids` |
+| Which machine and account wrote the record? | every record | `host`, `os_user` |
+| Where did the task run? | `task_node_assigned` | `node`; one record per launch, so the last one of a task is its final attempt |
+| How did it end? | terminal records: `task_complete`, `task_failed`, `task_rejected`, `task_empty_result`, `task_cancelled`, `task_dep_failed`, `task_skipped_by_upstream` | `status`, `failure_class`; `stderr_path` (not on `task_skipped_by_upstream`) |
+| Which files belong to the run? | the same terminal records | `order_sha256`, `result_sha256` |
+
+- `requested_by` is given by the caller, and ghdag does not verify it. It is `unknown` when the caller gives none.
+- The two hashes are full SHA-256 digests taken when the terminal record is written. After a repair turn or a redo, `order_sha256` is the hash of the original order. A hash is `unknown` when the file cannot be read; `result_sha256` is also `unknown` for `task_dep_failed` and `task_skipped_by_upstream`, whose task never ran.
+
+### Checking the audit log
+
+`ghdag audit-query --check-gaps` compares the audit log with the queue directory and prints a JSON array of `uuid`, `kind` and `observed_at`. The exit code is 1 when the array is not empty. It reports two kinds of gaps:
+
+- `started_without_terminal`: the last `task_started` of a task is more than 60 seconds old, no record closed that run (a terminal record, `task_waiting`, `task_retry`, `task_redo` or `task_spawn_failed`), the task has no done marker, and it is not in `running/`, `fanout-pending/` or `quota-waiting/`.
+- `done_without_terminal`: a task has a done marker older than 60 seconds but no terminal record in any audit file.
+
+Done markers older than the oldest audit record are not reported, and neither are markers `ORPHAN_ARCHIVED` and `SKIPPED_MISSING_INPUT`, which have no record by design. A missing done marker alone is not a gap, because `ghdag cleanup` removes markers. The check does not detect records that were edited or removed by hand.
 
 ## Configuration
 
@@ -897,7 +923,8 @@ If any variable below is set, even to an empty string, every `ghdag` command sto
 ### Records
 
 - Done markers, `audit.jsonl` lines (and rotated `audit.<UTC timestamp>.jsonl` files), result files and stderr logs remain after tasks finish. Audit and metrics files are append-only logs; lines are not chained with hashes or signatures.
-- When a record cannot be written (`OSError`, including rotation failure), ghdag emits a `logging` record at level WARNING (message starting `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`) and continues the run. The logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.files.writer`, `ghdag.files.promote` and `ghdag.metrics.recorder` (metrics write failures log a WARNING; a failure to write `<output>.errors.log` logs an ERROR). Gaps in the audit trail are possible: operators who cannot tolerate missing records should watch their log handlers (and disk space). Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
+- **Task lifecycle records must be written.** `task_enqueued`, `task_started` and the terminal records are written before the step they describe takes effect. When one cannot be written, `AuditWriteError` (a subclass of `OSError`) is raised: an enqueue adds nothing to `exec.jsonl`, a start does not launch the process, and an end leaves no done marker. The runner stops, and the task stays open, so the next `ghdag run` handles it again (a kept `running/<uuid>.json` follows [Runner restart](#runner-restart)).
+- **Other records are best effort.** For example, when a `task_retry`, `task_node_assigned`, `llm_call` or `github_rate_limit` record cannot be written, ghdag logs a WARNING and continues. A failed rotation is also only logged, and the record is then appended to the current file. Most messages start with `[audit] warning: …`, `[md_write] warning: …` or `[md_promote] warning: …`; the logger names are `ghdag.io.audit`, `ghdag.io._rotate`, `ghdag.dag.task_launcher`, `ghdag.files.writer`, `ghdag.files.promote` and `ghdag.metrics.recorder` (metrics write failures log a WARNING; a failure to write `<output>.errors.log` logs an ERROR). Without any logging configuration, Python's last-resort handler still prints WARNING records to stderr.
 
 ### Retention
 
