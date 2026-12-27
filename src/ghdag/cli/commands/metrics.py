@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ghdag.core.exceptions import CliUsageError, GhdagError
+from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
 from ghdag.metrics.parsers import numeric_or_zero
 
 _NUMERIC_FIELDS = (
@@ -40,6 +40,7 @@ def _parse_optional_date(value: str | None, flag: str) -> date | None:
         raise CliUsageError(
             f"invalid {flag} date: {value!r} (expected YYYY-MM-DD)",
             code="METRICS_INVALID_DATE",
+            hint=f"use YYYY-MM-DD, for example {flag} 2026-01-31",
         ) from exc
 
 
@@ -202,12 +203,17 @@ def cmd_metrics(args: argparse.Namespace) -> int:
 
     since = _parse_optional_date(args.since, "--since")
     until = _parse_optional_date(args.until, "--until")
-    result = summarize(
-        metrics_path,
-        since=since,
-        until=until,
-        group_by=args.group_by,
-    )
+    try:
+        result = summarize(
+            metrics_path,
+            since=since,
+            until=until,
+            group_by=args.group_by,
+        )
+    except GhdagError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
+        raise input_file_unreadable(metrics_path, exc) from exc
 
     if args.output_json:
         print(json.dumps(result, ensure_ascii=False))

@@ -285,3 +285,15 @@ def test_ghdag_help_lists_metrics(capsys):
     with pytest.raises(SystemExit) as exc_info:
         ghdag_main(["metrics", "--help"])
     assert exc_info.value.code == 0
+
+
+def test_invalid_date_has_hint_with_example(tmp_path, capsys):
+    import re
+
+    _write(tmp_path, [_row()])
+    code, _, err = _run(capsys, tmp_path, "--since", "yesterday")
+    assert code == 2
+    assert "error[METRICS_INVALID_DATE]:" in err
+    hint_lines = [line for line in err.splitlines() if "hint:" in line]
+    assert hint_lines
+    assert re.search(r"\d{4}-\d{2}-\d{2}", hint_lines[0])

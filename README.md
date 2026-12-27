@@ -809,6 +809,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `HOOKS_IMPORT_FAILED`, `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` cannot import the module, or finds no hook class in it |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
 | `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
+| `INPUT_FILE_UNREADABLE` | `GhdagError` | 1 | `ghdag metrics`, `ghdag audit-query` or `ghdag status` cannot read an input file: it is a directory, it is not readable, or it is not valid UTF-8 |
 | `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag metrics` when `metrics.jsonl` is not under the state directory |
 | `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without any of, or with more than one of, `--correlation-id`, `--burst-detect` and `--check-gaps` |
 | `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` or `--check-gaps` with an unparseable `--since` |

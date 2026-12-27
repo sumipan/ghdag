@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from datetime import UTC, datetime
+from pathlib import Path
 
 
 class GhdagError(Exception):
@@ -210,3 +211,30 @@ def print_cli_error(exc: GhdagError) -> None:
     print(f"error[{exc.code}]: {exc.message}", file=sys.stderr)
     if exc.hint:
         print(f"  hint: {exc.hint}", file=sys.stderr)
+
+
+def input_file_unreadable(
+    path: Path | str, exc: OSError | UnicodeDecodeError
+) -> GhdagError:
+    """Build the ``INPUT_FILE_UNREADABLE`` error for a failed input-file read.
+
+    Returns the error; the caller raises it (``raise ... from exc``).
+    """
+    if isinstance(exc, UnicodeDecodeError):
+        shown: Path | str = path
+        reason = f"not valid UTF-8 ({exc.reason} at byte {exc.start})"
+        hint = "the file must be UTF-8 encoded JSON Lines"
+    else:
+        shown = exc.filename if exc.filename else path
+        reason = exc.strerror or str(exc)
+        if isinstance(exc, IsADirectoryError):
+            hint = "pass the path of a file, not a directory"
+        elif isinstance(exc, PermissionError):
+            hint = "check that the file is readable by the user running ghdag"
+        else:
+            hint = "check that the path exists and is a readable regular file"
+    return GhdagError(
+        f"cannot read {shown}: {reason}",
+        code="INPUT_FILE_UNREADABLE",
+        hint=hint,
+    )

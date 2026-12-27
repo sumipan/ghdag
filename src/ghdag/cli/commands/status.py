@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import cast
 
 from ghdag.config.env import resolve_pipeline_state_dir
-from ghdag.core.exceptions import CliUsageError
+from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
 
 
 def _hint_if_state_dir_missing(state_dir: Path) -> None:
@@ -47,7 +47,12 @@ def cmd_status(args) -> None:
     audit_path = Path(args.audit_path).resolve() if args.audit_path else None
 
     if args.running and not args.issue_number:
-        tasks = running_tasks(running_dir)
+        try:
+            tasks = running_tasks(running_dir)
+        except GhdagError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
+            raise input_file_unreadable(exec_jsonl, exc) from exc
         payload = [asdict(t) for t in tasks]
         if args.output_json:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -68,25 +73,29 @@ def cmd_status(args) -> None:
             hint="pass both --handler NAME and --workflow NAME with --issue",
         )
 
-    _hint_if_state_dir_missing(state_dir)
-
     running_uuids: set[str] = set()
     if running_dir.is_dir():
         running_uuids = {p.stem for p in running_dir.glob("*.json")}
 
-    status = issue_status(
-        args.issue_number,
-        handler=args.handler,
-        workflow=args.workflow,
-        exec_jsonl_path=exec_jsonl,
-        state_dir=state_dir,
-        done_dir=done_dir,
-        running_uuids=running_uuids,
-        audit_path=audit_path,
-        running_dir=running_dir,
-    )
+    try:
+        status = issue_status(
+            args.issue_number,
+            handler=args.handler,
+            workflow=args.workflow,
+            exec_jsonl_path=exec_jsonl,
+            state_dir=state_dir,
+            done_dir=done_dir,
+            running_uuids=running_uuids,
+            audit_path=audit_path,
+            running_dir=running_dir,
+        )
+        running_tasks_list = running_tasks(running_dir) if args.running else []
+    except GhdagError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
+        raise input_file_unreadable(exec_jsonl, exc) from exc
 
-    running_tasks_list = running_tasks(running_dir) if args.running else []
+    _hint_if_state_dir_missing(state_dir)
 
     if args.output_json:
         body: dict[str, object] = {

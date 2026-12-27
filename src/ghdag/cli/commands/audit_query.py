@@ -6,7 +6,7 @@ import argparse
 import sys
 from typing import cast
 
-from ghdag.core.exceptions import CliUsageError
+from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
 
 
 def cmd_audit_query(args) -> None:
@@ -44,11 +44,16 @@ def cmd_audit_query(args) -> None:
     )
 
     if has_burst:
-        bursts = detect_correlation_bursts(
-            audit_path,
-            window_sec=args.window_sec,
-            threshold=args.threshold,
-        )
+        try:
+            bursts = detect_correlation_bursts(
+                audit_path,
+                window_sec=args.window_sec,
+                threshold=args.threshold,
+            )
+        except GhdagError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
+            raise input_file_unreadable(audit_path, exc) from exc
         print(json.dumps(bursts, ensure_ascii=False))
         if bursts:
             sys.exit(1)
@@ -70,17 +75,27 @@ def cmd_audit_query(args) -> None:
 
     if has_gaps:
         state_dir = Path(args.state_dir) if args.state_dir else audit_path.parent
-        gaps = find_audit_gaps(audit_path, state_dir=state_dir, since=since_epoch)
+        try:
+            gaps = find_audit_gaps(audit_path, state_dir=state_dir, since=since_epoch)
+        except GhdagError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
+            raise input_file_unreadable(audit_path, exc) from exc
         print(json.dumps(gaps, ensure_ascii=False))
         if gaps:
             sys.exit(1)
         return
 
-    events = read_task_exit_events(
-        audit_path,
-        correlation_id=args.correlation_id,
-        since=since_epoch,
-    )
+    try:
+        events = read_task_exit_events(
+            audit_path,
+            correlation_id=args.correlation_id,
+            since=since_epoch,
+        )
+    except GhdagError:
+        raise
+    except (OSError, UnicodeDecodeError) as exc:
+        raise input_file_unreadable(audit_path, exc) from exc
     if getattr(args, "output_json", False):
         print(json.dumps(list(events), ensure_ascii=False))
         return
