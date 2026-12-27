@@ -318,7 +318,15 @@ def append(
     quota_gate: QuotaAdmissionPort | None = None,
     done_dir: Path | None = None,
 ) -> None:
-    """Append records as JSONL under LOCK_EX and write an audit enqueue record."""
+    """Write the audit enqueue record, then append the records as JSONL under LOCK_EX.
+
+    The record comes first. If it cannot be written, ``AuditWriteError`` is raised
+    and nothing is queued. If the append to ``exec.jsonl`` fails after the record
+    was written, the ``OSError`` propagates and the record's ``task_uuids`` have no
+    line in ``exec.jsonl``. Such a task never runs, so it never gets a start record
+    and ``--check-gaps`` does not report it. A record for work that was not queued
+    is accepted; the opposite order would leave queued work with no record.
+    """
     if not records:
         return
 
