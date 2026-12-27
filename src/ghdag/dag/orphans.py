@@ -83,7 +83,7 @@ class OrphanAdopter:
             at = self._adopted[uuid]
             if not self._process_host.group_exists(at.pgid):
                 del self._adopted[uuid]
-                raw_marker = read_done_content(self._config.exec_done_dir, uuid)
+                raw_marker = read_done_content(Path(self._config.exec_done_dir), uuid)
                 if raw_marker is not None:
                     self._close_already_done(uuid, at.task, at.started_at, raw_marker)
                 elif at.task.annotations.get("_exclusive") == "true":
@@ -114,7 +114,7 @@ class OrphanAdopter:
                 )
                 continue
             task = tasks[uuid]
-            raw_marker = read_done_content(self._config.exec_done_dir, uuid)
+            raw_marker = read_done_content(Path(self._config.exec_done_dir), uuid)
             pgid: int | None = None
             started_at: float = time.time()
             try:
