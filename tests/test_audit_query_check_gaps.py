@@ -266,3 +266,25 @@ def test_relaunch_between_reads_not_reported(q, monkeypatch):
 
     monkeypatch.setattr(audit_query, "_list_state_stems", fake)
     assert _gaps(q) == []
+
+
+def test_task_node_assigned_rows_do_not_change_result(q):
+    base = [
+        _rec("task_started", A, 1),
+        _rec("task_started", B, 2),
+        _rec("task_complete", B, 3),
+    ]
+    with_rows = [
+        base[0],
+        _rec("task_node_assigned", A, 2),
+        base[1],
+        _rec("task_node_assigned", B, 2.5),
+        base[2],
+        _rec("task_node_assigned", B, 4),
+    ]
+    _marker(q[0], B, "0", 100)
+    _write(q[1], base)
+    without = _gaps(q)
+    _write(q[1], with_rows)
+    assert _gaps(q) == without
+    assert [(x["uuid"], x["kind"]) for x in without] == [(A, "started_without_terminal")]

@@ -745,7 +745,28 @@ class TaskLauncher:
                     "Failed to write on_task_start hook failure audit for task [%s]",
                     uuid,
                 )
+        self._audit_node_assigned(uuid, task, rt)
         return True
+
+    def _audit_node_assigned(self, uuid: str, task: Task, rt: _RunningProcess) -> None:
+        """Record where the spawned process runs; never fails the launch."""
+        try:
+            record: dict[str, object] = {
+                "schema_version": 1,
+                "event_type": "task_node_assigned",
+                "timestamp": now_ts(self._config.timezone),
+                "uuid": uuid,
+                "node": records_node_name(rt.node, self._nodes),
+            }
+            if task.idempotency_key is not None:
+                record["correlation_id"] = task.idempotency_key
+            append_audit_record(self._audit_path, record)
+        except Exception:
+            logger.warning(
+                "Failed to write task_node_assigned audit for task [%s]",
+                uuid,
+                exc_info=True,
+            )
 
     def request_cancel(self, uuid: str) -> None:
         """Apply a cancel request: SIGTERM now, SIGKILL after kill_grace via check_completions."""
@@ -931,6 +952,7 @@ class TaskLauncher:
                     task.command = original_command
                     fallback = self._spawn(uuid, task, original_command, engine, cwd)
                     self._write_running_file(uuid, fallback.proc, task, engine)
+                    self._audit_node_assigned(uuid, task, fallback)
                     resume_fallback_relaunched = True
         finally:
             if not resume_fallback_relaunched:
@@ -1263,6 +1285,7 @@ class TaskLauncher:
         try:
             rt = self._spawn(uuid, task, command, engine, cwd)
             self._write_running_file(uuid, rt.proc, task, engine)
+            self._audit_node_assigned(uuid, task, rt)
             return True
         except OSError:
             logger.warning("Failed to relaunch task [%s] for repair turn", uuid, exc_info=True)

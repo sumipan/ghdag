@@ -142,3 +142,22 @@ def test_readers_still_return_old_enqueue_line(audit):
     audit.write_text(json.dumps(old) + "\n", encoding="utf-8")
     assert read_audit_records(audit) == [old]
     assert read_task_exit_events(audit) == [old]
+
+
+def test_task_node_assigned_record(tmp_path):
+    from ghdag.core.models.dag import Task
+    from ghdag.dag import DagConfig, DagEngine
+
+    (tmp_path / "exec.jsonl").write_text("", encoding="utf-8")
+    config = DagConfig(
+        exec_jsonl_path=tmp_path / "exec.jsonl",
+        quota_state_path=tmp_path / "quota-gate.json",
+        launch_stagger=0.0,
+    )
+    launcher = DagEngine(config)._launcher
+    rt = SimpleNamespace(node=None)
+    launcher._audit_node_assigned("u1", Task(uuid="u1", command="true"), rt)
+    records = _lines(launcher._audit_path)
+    _assert_identity(records)
+    assert records[0]["event_type"] == "task_node_assigned"
+    assert records[0]["schema_version"] == 1

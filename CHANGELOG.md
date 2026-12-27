@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `audit.jsonl` now has a `task_node_assigned` record (`uuid`, `node`, and `correlation_id` when set) after each successful spawn of a task: the first launch, the retry without the resumed session, and the repair-turn relaunch. `node` is the node's name, the name of the `local: true` node, or `local`; the last record for a UUID shows where the final attempt ran.
 - `ghdag audit-query --check-gaps` lists tasks whose `audit.jsonl` records are incomplete (a start with no closing record that is no longer running, or a done marker with no terminal record). It prints a JSON array and exits with 1 if it is not empty. `--state-dir` sets the queue directory.
 
 ### Changed
