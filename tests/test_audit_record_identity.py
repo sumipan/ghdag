@@ -239,3 +239,14 @@ def test_audit_query_modes_on_mixed_old_new_log(audit, capsys):
         main(["audit-query", "--check-gaps", "--audit-path", str(audit), "--state-dir", str(audit.parent / "s")])
     assert ei.value.code == 1
     assert [g["uuid"] for g in json.loads(capsys.readouterr().out)] == ["u-new"]
+
+
+def test_bad_caller_origin_values_replaced(audit):
+    from ghdag.io.audit import _origin_fields, append_audit_record
+
+    append_audit_record(
+        audit, {"event_type": "x", "host": None, "os_user": "", "ghdag_version": 3}
+    )
+    (rec,) = _lines(audit)
+    for key, value in _origin_fields().items():
+        assert rec[key] == value

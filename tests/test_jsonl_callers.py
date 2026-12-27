@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from ghdag.files import writer
-from ghdag.io.audit import append_audit_record
+from ghdag.io.audit import _origin_fields, append_audit_record
 from ghdag.io.redact import redact_json_value
 from ghdag.metrics.recorder import MetricsRecorder
 
@@ -28,11 +28,8 @@ def test_append_audit_record_line_format(tmp_path) -> None:
     expected = {
         **safe,
         "timestamp": written["timestamp"],
-        "host": written["host"],
-        "os_user": written["os_user"],
-        "ghdag_version": written["ghdag_version"],
+        **_origin_fields(),
     }
-    assert all(isinstance(written[k], str) and written[k] for k in ("host", "os_user", "ghdag_version"))
     assert audit_path.read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False) + "\n"
     assert "timestamp" not in record
 

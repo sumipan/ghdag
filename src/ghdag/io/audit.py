@@ -134,12 +134,12 @@ def _origin_value(lookup) -> str:
 
 
 @functools.cache
-def _origin_fields() -> tuple[tuple[str, str], ...]:
-    return (
-        ("host", _origin_value(_lookup_host)),
-        ("os_user", _origin_value(_lookup_os_user)),
-        ("ghdag_version", _origin_value(_lookup_ghdag_version)),
-    )
+def _origin_fields() -> dict[str, str]:
+    return {
+        "host": _origin_value(_lookup_host),
+        "os_user": _origin_value(_lookup_os_user),
+        "ghdag_version": _origin_value(_lookup_ghdag_version),
+    }
 
 
 def append_audit_record(audit_path: Path, record: dict) -> None:
@@ -151,8 +151,10 @@ def append_audit_record(audit_path: Path, record: dict) -> None:
     """
     _maybe_rotate(audit_path)
     full = {**record, "timestamp": _utc_timestamp(record)}
-    for key, value in _origin_fields():
-        full.setdefault(key, value)
+    for key, value in _origin_fields().items():
+        current = full.get(key)
+        if not (isinstance(current, str) and current):
+            full[key] = value
     safe = _redact_audit_record(full)
     append_jsonl(audit_path, safe)
 
