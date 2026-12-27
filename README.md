@@ -150,13 +150,97 @@ These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), excep
 |---|---|
 | Launch | A task starts when every task in `depends` has succeeded and `QuotaGate.admit` admits its engine. Each task runs in its own process group with the [task environment](#task-environment) |
 | Dependency failure or skip | Tasks downstream of a failed task get `DEP_FAILED`. Tasks downstream of a task whose reply block has `skip_downstream: true` are not launched and get `SKIPPED_BY_UPSTREAM` (hook `on_task_skipped_by_upstream`, audit line `task_skipped_by_upstream`, once per task); `DEP_FAILED` wins when any dependency failed |
-| Reply block | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block` lists the keys). When the process exits `0` without an engine error, this block alone decides how the task is closed: `status: rejected` gives `REJECTED_FINAL` (unless a redo applies), `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, and `status: ok` or no block succeeds unless the result is [empty](#done-markers) |
-| Reply block: `wait_quota`, `children`, `skip_downstream` | `wait_quota` keeps the task pending without a done marker, pauses the named engines in the quota gate and relaunches the task when one is available again. `ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `ok` with `skip_downstream: true` and a one-sentence `reason` (no `code` or `children`) closes the task with `0`. ghdag moves no labels when a run ends, so such a step must make any finishing label transition itself |
-| Redo | A step with `redo: {from: <step id>, max: <n>}` that replies `status: rejected` while attempts remain gets no done marker. The steps from `from` through the check step run again, previous results are kept as `<result>.prev-<timestamp>`, state is in `redo/<uuid>.json`, and the rerun steps receive `GHDAG_REDO_*` variables. Without `redo`, or once `max` is used up, the step closes with `REJECTED_FINAL` and its dependents get `DEP_FAILED` |
+| [Reply block](#reply-block) | A result may end with a fenced YAML block whose info string is `ghdag` (schema `reply-block` lists the keys). When the process exits `0` without an engine error, this block alone decides how the task is closed: `status: rejected` gives `REJECTED_FINAL` (unless a redo applies), `status: failed` gives `PIPELINE_FAILED:<code>_FAILED`, an invalid block gives `PIPELINE_FAILED:REPLY_BLOCK_FAILED`, and `status: ok` or no block succeeds unless the result is [empty](#done-markers) |
+| [Reply block](#reply-block): `wait_quota`, `wait_slot`, `children`, `skip_downstream` | `wait_quota` keeps the task pending without a done marker, pauses the named engines in the quota gate and relaunches the task when one is available again. `ok` with `children` declares fan-out: the runner enqueues the children and the parent completes when they do. `ok` with `skip_downstream: true` and a one-sentence `reason` (no `code` or `children`) closes the task with `0`. ghdag moves no labels when a run ends, so such a step must make any finishing label transition itself |
+| [Redo](#redo-range) | A step with `redo: {from: <step id>, max: <n>}` that replies `status: rejected` while attempts remain gets no done marker. The steps from `from` through the check step run again, previous results are kept as `<result>.prev-<timestamp>`, state is in `redo/<uuid>.json`, and the rerun steps receive `GHDAG_REDO_*` variables. Without `redo`, or once `max` is used up, the step closes with `REJECTED_FINAL` and its dependents get `DEP_FAILED` |
 | Repair turn | When the reply block or fan-out is invalid and a session is stored, the runner resumes it once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`), through quota admission; if refused, the original failure stands |
 | Retry and circuit breaker | while the retry count is below `DagConfig.max_retry` (default `1`), ghdag starts the same task again after a retryable engine error (same uuid, same `exec.jsonl` line); the count is the `retry` field of the record plus `engine_retries` in `task-counts/<uuid>.json`. A relaunched attempt writes no done marker and calls no `on_task_failure` hook; its result is kept as `<result>.prev-<timestamp>`, one `task_retry` record goes to `audit.jsonl`, and dependents keep waiting. The failure still counts toward `max_consecutive_failures`. At the limit, or when the error is not retryable, the task ends with `ENGINE_ERROR_FINAL` and the hook is called once. `ENGINE_ERROR` is no longer written, but it is still read, so old markers keep their meaning. `QUOTA_EXHAUSTED` is separate: it pauses the engine and does not use `max_retry`. An engine with a broken environment (missing binary) is temporarily blocked. After `max_consecutive_failures` (5) failures in a row the runner stops (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` (60 s) apart |
 | Stall guard | A cursor task's `cat` child or recursive `grep` child (under the shell state-snapshot shell) at zero CPU for 180 seconds gets SIGTERM (audit event `stall_guard`); the limit is fixed |
 | Timeout, cancel, SIGTERM / SIGINT | A timeout or cancel sends SIGTERM to the process group and SIGKILL after `DagConfig.kill_grace` (10 s); done marker `TIMEOUT` / `CANCELLED`. The first SIGTERM / SIGINT to the runner stops launching, records `interrupted_at`, waits for running tasks up to `task_timeout` and terminates the rest; the second exits immediately. [Runner restart](#runner-restart) |
+
+### Reply block
+
+A step can end its result with a fenced YAML block whose info string is `ghdag`. If there are several, only the last closed one counts. It is read only when the process exits `0` and the engine output reports no error.
+
+````text
+```ghdag
+status: failed
+code: SOURCE_MISSING
+reason: the referenced file does not exist
+```
+````
+
+| `status` | Use it when | Required | Optional | What happens |
+|---|---|---|---|---|
+| `ok` | The work is done | | `code`, or `children`, or `skip_downstream: true` with `reason` | Dependents run. With `children`, the children are enqueued and the task closes when they finish. With `skip_downstream`, dependents get `SKIPPED_BY_UPSTREAM` |
+| `rejected` | A check did not pass, and redoing the work may help | `reason` | | A [redo](#redo-range) if the step has one and reruns remain, otherwise `REJECTED_FINAL` |
+| `failed` | The work cannot be finished, and redoing it would not help | `code` | `reason`, `problems` | `PIPELINE_FAILED:<code>_FAILED`; a code that already ends in `_FAILED` is used as it is |
+| `wait_quota` | The quota of an engine is used up | `engines` | `after` (with time zone), `reason` | No done marker. The engines are paused until `after`, or for `DagConfig.quota_pause_ttl_seconds` (3600 s) without it. The task starts again when the quota gate admits one of them |
+| `wait_slot` | An engine has no free slot | `engines` | `reason` | No done marker. The engines are not paused. The task starts again when one of them has a free slot |
+
+- `ghdag schema show reply-block` prints the schema. An unknown key, or a key that the table does not allow for that `status`, makes the block invalid: `PIPELINE_FAILED:REPLY_BLOCK_FAILED` after one [repair turn](#runner-lifecycle) when a session is stored. An engine name that ghdag does not know in `wait_quota` / `wait_slot` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID`.
+- Without a block, exit code `0` means success, except for an empty LLM result (`EMPTY_RESULT`). So an LLM that only writes "I could not do it" in prose succeeds. Tell it in the order which block to return in that case, or check the result in a later step.
+
+### Redo range
+
+With `redo: {from: <step id>, max: <n>}` on a check step, a `rejected` reply runs a range of steps again. The range is the `from` step, the check step, and every step that depends on the `from` step and that the check step depends on, directly or through other steps. `ghdag validate` prints the range of each check step.
+
+- `max` counts reruns, so `max: 1` allows two runs in total. A rerun also needs every step of the range to still have its `exec.jsonl` line.
+- The `from` step must be an ancestor of the check step. A step outside the range that depends on a step in the range other than the check step must also depend on the check step, directly or through other steps. Two ranges must be separate, or one must contain the other. Otherwise loading fails with `STEP_REDO_INVALID`.
+- When an outer range runs again, the rerun count of each check step inside it starts again from zero.
+- Each step in the range keeps its previous result as `<result>.prev-<timestamp>`. In a rerun, the step gets `GHDAG_REDO_ATTEMPT` (`2` in the first rerun; not set in the first run), `GHDAG_REDO_REASON_PATH` (the result of the check step) and `GHDAG_REDO_PREVIOUS_RESULT` (its own previous result). An LLM step that reads its order from stdin also runs `<order>-redo<N>.md`: the original order followed by the attempt number and these two paths.
+- After the last allowed rerun, a `rejected` reply closes the check step with `REJECTED_FINAL`, and its dependents get `DEP_FAILED`. To continue with an imperfect result, let the check step return `ok` in its last attempt.
+
+### Order templates and `context_hook`
+
+`<template_dir>/<template>.md` is a Python `string.Template`. For a `shell` step the expanded text is the bash script, so write `$$` for each dollar sign that bash should see (`$${VAR}`, `$$(cmd)`).
+
+| Variable | Value |
+|---|---|
+| `issue_number`, `workflow_name`, `handler_name` | The Issue and handler being dispatched |
+| `workflow_dir` | Absolute `template_dir` |
+| `ts`, `order_uuid`, `result_uuid`, `result_filename` | Timestamp of the dispatch, UUID of the step (both names hold the same value), and its result file name |
+| `<id>_result_filename` | Result file name of a step listed in `depends`, without the directory |
+| `<id>_result_content` | Content of that result file at enqueue; empty for steps of the same dispatch, so `ghdag validate` refuses it for an earlier step of the same handler (`STEP_RESULT_CONTENT_SAME_HANDLER`) |
+| any other name | A key printed by `context_hook` |
+
+- With `render: frozen` (the default), the template is expanded at enqueue. An undefined variable means that no step of the handler is enqueued, and the label stays, so `ghdag watch` tries again at the next poll.
+- With `render: live`, the order is a command that reads the template again when the step runs and expands it with the variables fixed at enqueue. Use it only for `shell` steps; it cannot be combined with `route`. An undefined variable then fails the step.
+- Earlier results of the same dispatch do not exist at enqueue. Read them from `jobs/${<id>_result_filename}` when the step runs.
+- The Issue text is not in the variables. `on_trigger: {issue_context: true}` writes the title, body and comments to `issue-<number>-design.md` in the queue directory.
+
+`context_hook` runs as the shell command `<context_hook> <issue number>` before enqueue. It runs in the working directory of the ghdag process, with `GHDAG_WORKFLOW_DIR` set to `template_dir`. It must exit `0` within 30 seconds and print one JSON object, or nothing.
+
+- Values are converted with Python `str()`: `true` becomes `True`, and `null` becomes `None`. Print a flat object of strings, numbers and booleans (schema `context-hook-output`).
+- If the hook fails, nothing is enqueued, the label stays, and `audit.jsonl` gets a `dispatcher_dispatch_failed` line. `ghdag watch` tries again at the next poll.
+- Do not reuse the names in the table. The hook wins over `issue_number`, `workflow_name` and `handler_name`, and ghdag wins over the hook for the rest.
+
+### Labels, repeated runs and `reset`
+
+The order of `triggers` is the order of the phases. For a trigger label that ends in `-ready` or `:ready`, ghdag replaces `ready` with `running` after the enqueue. Other labels are left as they are. ghdag changes no label when a run ends, so the last step sets the final label itself.
+
+- **No way back.** While an Issue has the `running` label of a trigger, that trigger and all earlier ones are skipped (`backward transition`). This also applies to `ghdag trigger`, with or without `--redispatch`; it uses the first trigger of the handler.
+- **One run per handler and Issue.** A second dispatch is skipped (`already dispatched`).
+
+| To do this | Use |
+|---|---|
+| Continue from the failed steps | `ghdag dag recover` |
+| Run again from the start and keep the earlier records | `ghdag trigger <issue> --handler <name> --redispatch` |
+| Forget the runs of an Issue and clear its labels | A handler with `type: reset` |
+
+A `reset` handler has no steps. It removes the `exec.jsonl` lines of that workflow and Issue for all handlers. It also removes every label of the Issue that starts with `<label_namespace>:`. Without `label_namespace`, the prefix is the part of the reset label up to its last `:`; a reset label without `:` removes no label. Labels with that prefix are removed even if ghdag did not set them, so give other labels another prefix. List the reset trigger last, because the first rule applies to it too.
+
+### What `ghdag validate` does not check
+
+`ghdag validate` checks the YAML and its keys, engines, permission presets, dependencies and redo ranges. It also checks that every template file exists, and that a template which uses `<id>_result_filename` of an earlier step lists that step in `depends`. It does not check:
+
+- the other template variables; an undefined one is found at enqueue, or at run time with `render: live`
+- the `context_hook` command; if it is not on `PATH`, only a warning is logged
+- whether a model is allowed by [`models.yml`](#models-file-modelsyml)
+
+To test a workflow without using quota, replace the LLM steps with `shell` steps that print fixed text, and set `GHDAG_FORGE=local`.
+
+`ghdag watch` reloads changed workflow files. If a changed file is invalid, the last valid version stays in use. `watch` takes its interval from `--interval-sec` (default `30`), not from `polling_interval`.
 
 ### Exclusive tasks
 
@@ -260,13 +344,13 @@ Workflow definitions live at `<dir>/<folder>/workflow.yml` (schema `workflow-con
 | Object | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|---|
 | workflow | `name`, `triggers`, `handlers` | string, list, map | yes | | Workflow name; label -> handler pairs (earlier wins); handler definitions by name |
-| | `polling_interval`, `template_dir` | int, string | no | `30`, folder of `workflow.yml` | Seconds between polls; order template directory |
+| | `polling_interval`, `template_dir` | int, string | no | `30`, folder of `workflow.yml` | Seconds between polls (`ghdag watch` does not use it and takes `--interval-sec`, see [What `ghdag validate` does not check](#what-ghdag-validate-does-not-check)); order template directory |
 | | `label_namespace`, `reset_label`, `transitions` | string, string, map of lists | no | none | Label prefix; label reachable from any state; allowed label transitions |
 | | `nonterminal_closed` | map | no | none | What to do with closed Issues that have no terminal label |
 | `nonterminal_closed` | `action`, `terminal_labels`, `trigger` | string, list, string | `trigger` only with `action: trigger` | none | `reopen` or `trigger`; closed Issues with any of these labels are ignored; trigger label to fire |
 | trigger | `label`, `handler` | string | yes | | Issue label to match; key in `handlers` |
-| handler | `steps`, `on_trigger`, `type` | list, map, string | `steps` | none | Steps to enqueue; `issue_context: true` writes the Issue body and comments to `design.md`; special handler type (for example `reset`) |
-| | `context_hook` | string | no | none | Shell command run before enqueue; stdout is a JSON object (schema `context-hook-output`) merged into template variables. A non-zero exit raises `ContextHookError` |
+| handler | `steps`, `on_trigger`, `type` | list, map, string | `steps` | none | Steps to enqueue; `issue_context: true` writes the Issue body and comments to `issue-<number>-design.md` in the queue directory; special handler type (for example `reset`, see [Labels, repeated runs and `reset`](#labels-repeated-runs-and-reset)) |
+| | `context_hook` | string | no | none | Shell command run before enqueue; stdout is a JSON object (schema `context-hook-output`) merged into template variables ([rules](#order-templates-and-context_hook)). A non-zero exit raises `ContextHookError` |
 | step | `template`, `model` | string | `model` except `shell` | none | Template name without `.md` (the file must exist); model ID |
 | | `id`, `env_passthrough` | string, list | no | none, `[]` | Step ID, used by `depends`, `resume_from` and `redo.from`; host variables exempt from `task_env_deny` |
 | | `engine`, `route` | string, list | no | `claude`, none | Engine name; ordered `engine` / `model` candidates when quota blocks the preferred engine |
@@ -274,9 +358,9 @@ Workflow definitions live at `<dir>/<folder>/workflow.yml` (schema `workflow-con
 | | `resume_from_task`, `resume_required` | string, bool | no | none, `false` | UUID of a completed task from another dispatch whose session is continued; fail instead of starting fresh when the resume cannot be resolved |
 | | `permission`, `render` | string | no | `text_only` at enqueue, `frozen` | Permission preset name; `render: frozen` expands the template at enqueue, `live` when the task runs |
 | | `node_label`, `node_group` | string | no | none | Run on an [execution node](#execution-nodes) with this label; keep steps with the same name on one node (`${...}` is expanded) |
-| | `redo` | map | no | none | Check step: `from` (ancestor step where the rerun range starts), `max` (`>= 1` reruns after `status: rejected`) |
+| | `redo` | map | no | none | Check step ([Redo range](#redo-range)): `from` (ancestor step where the rerun range starts), `max` (`>= 1` reruns after `status: rejected`) |
 
-Templates use `${name}` variables. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`. Validation errors carry the codes in [Error codes](#error-codes).
+Templates use `${name}` variables; see [Order templates and `context_hook`](#order-templates-and-context_hook) for all of them. `${result_filename}` is the step's own result file name, and `${<id>_result_filename}` is that of a step listed in `depends`; read the upstream result from `jobs/${<id>_result_filename}` at run time. An undefined variable raises `TemplateVariableError`. Validation errors carry the codes in [Error codes](#error-codes).
 
 ### exec.jsonl task fields
 
@@ -678,7 +762,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `STEP_ENGINE_UNKNOWN`, `STEP_MODEL_REQUIRED`, `STEP_TEMPLATE_REQUIRED`, `STEP_ROUTE_INVALID`, `STEP_RESULT_CONTENT_SAME_HANDLER` | `ValidationError` | 3 | A step's `engine` is unknown; `model` is missing on a non-`shell` step; `template` is missing; `route` is malformed or combined with `engine` / `model` / `render: live`; a template reads the result content of a prior step of the same handler |
 | `STEP_PERMISSION_UNKNOWN` | `ValidationError`, `ConfigError` | 3 | `permission` is not a preset name |
 | `STEP_DEPENDENCY_UNKNOWN`, `STEP_DEPENDENCY_CYCLE` | `DependencyError`, `ConfigError` | 3 | `depends` names an unknown step, or has a cycle |
-| `STEP_RESUME_FROM_INVALID`, `STEP_REDO_INVALID` | `ValidationError`, `DependencyError` | 3 | `resume_from` is unknown or uses a different engine; `redo` is malformed or its `from` is not an ancestor step |
+| `STEP_RESUME_FROM_INVALID`, `STEP_REDO_INVALID` | `ValidationError`, `DependencyError` | 3 | `resume_from` is unknown or uses a different engine; `redo` is malformed, its `from` is not an ancestor step, a side-branch step depends on a step in the range without depending on the check step, or two ranges overlap without one containing the other |
 | `STEP_CWD_INVALID` | `ConfigError` | 3 | A step `cwd` is relative, or `queue_dir` is relative while a step sets `cwd` |
 | `WORKFLOW_TEMPLATE_DIR_MISSING`, `ORDER_BUILDER_MISSING`, `TEMPLATE_SYNTAX_INVALID` | `ConfigError` | 3 | A workflow has no `template_dir` (load it with `load_workflows`); no order builder is configured; a template cannot be rendered |
 | `WORKFLOW_TRANSITIONS_MISSING` | `ConfigError` | 3 | `python -m ghdag.workflow.state_machine` with a workflow that has no `transitions` |
@@ -938,6 +1022,27 @@ The public surface is what this README documents: the `__all__` of `ghdag` and o
 Pin an exact tag in production and read [CHANGELOG.md](./CHANGELOG.md) before upgrading. Breaking changes are listed under "Removed", "Breaking" or "Changed".
 
 ## Architecture
+
+### How a finished task is closed
+
+`decide_completion` checks these cases from top to bottom, and the first match decides. [Done markers](#done-markers) explains the values.
+
+| # | Case | Result |
+|---|---|---|
+| 1 | Cancelled | `CANCELLED` |
+| 2 | Timed out | `TIMEOUT` |
+| 3 | The engine output reports an error, with any exit code | Quota used up: no marker, the engine is paused and the task waits. Retryable and `retry` below `max_retry`: `ENGINE_ERROR`. Otherwise `ENGINE_ERROR_FINAL`. The task is not relaunched |
+| 4 | Exit `0`, reply `rejected` | No marker while a redo is possible, otherwise `REJECTED_FINAL` |
+| 5 | Exit `0`, reply `wait_quota` or `wait_slot` | No marker, the task waits. An unknown engine name or a bad `after` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID` |
+| 6 | Exit `0`, invalid reply block | One repair turn when possible, otherwise `PIPELINE_FAILED:REPLY_BLOCK_FAILED` |
+| 7 | Exit `0`, reply `failed` | `PIPELINE_FAILED:<code>_FAILED`; a code that already ends in `_FAILED` is used as it is |
+| 8 | Exit `0`, LLM task, result is only whitespace | `EMPTY_RESULT` |
+| 9 | Exit `0`, reply `ok` with `children` | The children are enqueued, and the parent closes when they finish. An invalid list gets a repair turn, otherwise `FANOUT_PARSE_FAILED` |
+| 10 | Exit `0`, anything else | `0` |
+| 11 | Other exit code, and resuming the session failed | `RESUME_FAILED` |
+| 12 | Other exit code | By failure class: quota used up waits as in 3; `ENGINE_ENVIRONMENT_ERROR`, and the engine is blocked for 300 s; `INTERACTIVE_PROMPT`; an engine error gives `ENGINE_ERROR` or `ENGINE_ERROR_FINAL` as in 3; `AUTH` and everything else keep the exit code |
+
+A task without a marker is still open, so its dependents keep waiting.
 
 ### Module inventory
 
