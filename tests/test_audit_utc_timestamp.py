@@ -32,6 +32,7 @@ from ghdag.io.audit import (
 from ghdag.io.audit_query import read_task_exit_events
 from ghdag.metrics.recorder import MetricsRecorder
 
+ORIGIN = ["host", "os_user", "ghdag_version"]
 TZ_NAMES = ["UTC", "Europe/Paris", None]
 
 
@@ -49,7 +50,7 @@ def test_no_timestamp_gets_utc_now(tmp_path):
     append_audit_record(p, {"event_type": "x"})
     rec = _lines(p)[0]
     assert _is_utc(rec["timestamp"])
-    assert list(rec) == ["event_type", "timestamp"]
+    assert list(rec) == ["event_type", "timestamp", *ORIGIN]
 
 
 def test_offset_timestamp_converted_and_instant_kept(tmp_path):
@@ -61,7 +62,7 @@ def test_offset_timestamp_converted_and_instant_kept(tmp_path):
     assert datetime.fromisoformat(rec["timestamp"]) == datetime.fromisoformat(
         "2024-01-02T12:00:00+09:00"
     )
-    assert list(rec) == ["timestamp", "event_type"]
+    assert list(rec) == ["timestamp", "event_type", *ORIGIN]
     assert record["timestamp"] == "2024-01-02T12:00:00+09:00"
 
 

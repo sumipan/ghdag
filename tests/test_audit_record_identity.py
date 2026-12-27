@@ -161,3 +161,81 @@ def test_task_node_assigned_record(tmp_path):
     _assert_identity(records)
     assert records[0]["event_type"] == "task_node_assigned"
     assert records[0]["schema_version"] == 1
+
+
+_ORIGIN = ("host", "os_user", "ghdag_version")
+
+
+def _assert_origin(rec: dict) -> None:
+    for key in _ORIGIN:
+        assert isinstance(rec.get(key), str) and rec[key], rec
+
+
+def test_origin_on_rate_limit_null_sink_and_quota(audit, tmp_path):
+    write_rate_limit_audit(audit, remaining=1, limit=2, reset=3)
+    NullSink("n", reason="r", audit_path=audit).commit(["a"], "m")
+    gate = QuotaGate(tmp_path / "quota.json", audit_path=tmp_path / "gate-audit.jsonl")
+    apply_task_reports(gate, ["{not json"], task_uuid="u-1", audit_path=audit)
+    records = _lines(audit)
+    assert len(records) == 3
+    for rec in records:
+        _assert_origin(rec)
+
+
+def test_origin_unknown_fallback(audit, monkeypatch):
+    from ghdag.io import audit as audit_mod
+
+    monkeypatch.setattr(audit_mod.socket, "gethostname", lambda: "")
+
+    def boom():
+        raise OSError("no user")
+
+    monkeypatch.setattr(audit_mod.getpass, "getuser", boom)
+    audit_mod._origin_fields.cache_clear()
+    try:
+        audit_mod.append_audit_record(audit, {"event_type": "x"})
+        (rec,) = _lines(audit)
+        assert rec["host"] == "unknown" and rec["os_user"] == "unknown"
+        monkeypatch.setattr(audit_mod.getpass, "getuser", lambda: (_ for _ in ()).throw(KeyError("u")))
+        audit_mod._origin_fields.cache_clear()
+        audit_mod.append_audit_record(audit, {"event_type": "x"})
+        assert _lines(audit)[-1]["os_user"] == "unknown"
+    finally:
+        audit_mod._origin_fields.cache_clear()
+
+
+def test_caller_host_kept_and_dict_unmodified(audit):
+    from ghdag.io.audit import append_audit_record
+
+    record = {"event_type": "x", "host": "mine"}
+    append_audit_record(audit, record)
+    assert record == {"event_type": "x", "host": "mine"}
+    (rec,) = _lines(audit)
+    assert rec["host"] == "mine"
+    assert rec["os_user"] and rec["ghdag_version"]
+
+
+def test_audit_query_modes_on_mixed_old_new_log(audit, capsys):
+    from ghdag.cli.main import main
+    from ghdag.io.audit import append_audit_record
+
+    now = datetime.now(timezone.utc).isoformat()
+    old = {"event_type": "task_started", "uuid": "u-old", "timestamp": now, "correlation_id": "X"}
+    audit.write_text(json.dumps(old) + "\n", encoding="utf-8")
+    append_audit_record(
+        audit,
+        {"event_type": "task_complete", "uuid": "u-old", "correlation_id": "X"},
+    )
+    append_audit_record(
+        audit,
+        {"event_type": "task_started", "uuid": "u-new", "correlation_id": "X"},
+    )
+    main(["audit-query", "--correlation-id", "X", "--audit-path", str(audit)])
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 3
+    main(["audit-query", "--burst-detect", "--audit-path", str(audit)])
+    assert json.loads(capsys.readouterr().out) == []
+    with pytest.raises(SystemExit) as ei:
+        main(["audit-query", "--check-gaps", "--audit-path", str(audit), "--state-dir", str(audit.parent / "s")])
+    assert ei.value.code == 1
+    assert [g["uuid"] for g in json.loads(capsys.readouterr().out)] == ["u-new"]

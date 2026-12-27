@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import functools
+import getpass
 import hashlib
 import inspect
 import logging
+import socket
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone, tzinfo
@@ -102,14 +105,55 @@ def _utc_timestamp(record: dict) -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _lookup_host() -> str:
+    try:
+        return socket.gethostname() or "unknown"
+    except OSError:
+        return "unknown"
+
+
+def _lookup_os_user() -> str:
+    try:
+        return getpass.getuser() or "unknown"
+    except (OSError, KeyError):
+        return "unknown"
+
+
+def _lookup_ghdag_version() -> str:
+    from ghdag import __version__
+
+    return __version__ or "unknown"
+
+
+def _origin_value(lookup) -> str:
+    try:
+        value = lookup()
+    except Exception:  # noqa: BLE001 - identity must never break audit writes
+        return "unknown"
+    return value if isinstance(value, str) and value else "unknown"
+
+
+@functools.cache
+def _origin_fields() -> tuple[tuple[str, str], ...]:
+    return (
+        ("host", _origin_value(_lookup_host)),
+        ("os_user", _origin_value(_lookup_os_user)),
+        ("ghdag_version", _origin_value(_lookup_ghdag_version)),
+    )
+
+
 def append_audit_record(audit_path: Path, record: dict) -> None:
     """Rotate if needed, then append one JSON line to audit.jsonl.
 
     ``timestamp`` is always written in UTC (see ``_utc_timestamp``); the
-    caller's dict is not modified. String values are redacted before persistence.
+    caller's dict is not modified. ``host``, ``os_user`` and ``ghdag_version`` are
+    added when the record lacks them. String values are redacted before persistence.
     """
     _maybe_rotate(audit_path)
-    safe = _redact_audit_record({**record, "timestamp": _utc_timestamp(record)})
+    full = {**record, "timestamp": _utc_timestamp(record)}
+    for key, value in _origin_fields():
+        full.setdefault(key, value)
+    safe = _redact_audit_record(full)
     append_jsonl(audit_path, safe)
 
 

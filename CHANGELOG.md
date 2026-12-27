@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `audit.jsonl` now has a `task_node_assigned` record (`uuid`, `node`, and `correlation_id` when set) after each successful spawn of a task: the first launch, the retry without the resumed session, and the repair-turn relaunch. `node` is the node's name, the name of the `local: true` node, or `local`; the last record for a UUID shows where the final attempt ran.
 - The bundled schema `audit-record` describes one line of `audit.jsonl` (`ghdag schema show audit-record`). It requires `event_type`, `schema_version` and a UTC `timestamp`, and accepts unknown keys and event types.
+- Every record in `audit.jsonl` now has `host`, `os_user` and `ghdag_version` (`unknown` when a value cannot be read). A `host` set by the caller is kept. Old lines without them are still read as before.
 - `ghdag audit-query --check-gaps` lists tasks whose `audit.jsonl` records are incomplete (a start with no closing record that is no longer running, or a done marker with no terminal record). It prints a JSON array and exits with 1 if it is not empty. `--state-dir` sets the queue directory.
 
 ### Changed

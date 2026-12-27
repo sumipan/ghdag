@@ -25,7 +25,14 @@ def test_append_audit_record_line_format(tmp_path) -> None:
     assert isinstance(safe, dict)
     written = json.loads(audit_path.read_text(encoding="utf-8"))
     assert datetime.fromisoformat(written["timestamp"]).utcoffset() == timedelta(0)
-    expected = {**safe, "timestamp": written["timestamp"]}
+    expected = {
+        **safe,
+        "timestamp": written["timestamp"],
+        "host": written["host"],
+        "os_user": written["os_user"],
+        "ghdag_version": written["ghdag_version"],
+    }
+    assert all(isinstance(written[k], str) and written[k] for k in ("host", "os_user", "ghdag_version"))
     assert audit_path.read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False) + "\n"
     assert "timestamp" not in record
 
