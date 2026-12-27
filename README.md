@@ -155,7 +155,7 @@ These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), excep
 | Redo | A step with `redo: {from: <step id>, max: <n>}` that replies `status: rejected` while attempts remain gets no done marker. The steps from `from` through the check step run again, previous results are kept as `<result>.prev-<timestamp>`, state is in `redo/<uuid>.json`, and the rerun steps receive `GHDAG_REDO_*` variables. Without `redo`, or once `max` is used up, the step closes with `REJECTED_FINAL` and its dependents get `DEP_FAILED` |
 | Repair turn | When the reply block or fan-out is invalid and a session is stored, the runner resumes it once with a repair order (`DagConfig.max_repair_turns`, audit event `llm.repair_turn`), through quota admission; if refused, the original failure stands |
 | Retry and circuit breaker | ghdag does not relaunch a task after an engine error; the done marker is `ENGINE_ERROR` while the error is retryable and `retry` is lower than `DagConfig.max_retry`, and `ENGINE_ERROR_FINAL` otherwise; an engine with a broken environment (missing binary) is temporarily blocked. After `max_consecutive_failures` (5) failures in a row the runner stops (audit event `circuit_breaker_tripped`); the count resets when failures are more than `failure_window_sec` (60 s) apart |
-| Stall guard | A cursor task's `cat` child at zero CPU for 180 seconds gets SIGTERM (audit event `stall_guard`); the limit is fixed |
+| Stall guard | A cursor task's `cat` child or recursive `grep` child (under the shell state-snapshot shell) at zero CPU for 180 seconds gets SIGTERM (audit event `stall_guard`); the limit is fixed |
 | Timeout, cancel, SIGTERM / SIGINT | A timeout or cancel sends SIGTERM to the process group and SIGKILL after `DagConfig.kill_grace` (10 s); done marker `TIMEOUT` / `CANCELLED`. The first SIGTERM / SIGINT to the runner stops launching, records `interrupted_at`, waits for running tasks up to `task_timeout` and terminates the rest; the second exits immediately. [Runner restart](#runner-restart) |
 
 ### Exclusive tasks
@@ -289,6 +289,7 @@ State labels, Web UI strings and question suffixes come from `.ghdag/language.ym
 | `exec-record` | One `exec.jsonl` task line |
 | `done-marker` | The body of `done/<uuid>` |
 | `reply-block` | The reply block at the end of an engine result |
+| `audit-record` | One `audit.jsonl` line |
 | `issue-status` | The output of `ghdag status --issue ... --json` |
 | `context-hook-output` | The stdout of a handler `context_hook` |
 | `project-config` | `.ghdag/config.yml` |
@@ -300,7 +301,7 @@ State labels, Web UI strings and question suffixes come from `.ghdag/language.ym
 
 ## CLI Reference
 
-Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING and above). Every leaf command accepts `--json`: success is one JSON object or array on stdout, and a `GhdagError` is `{"error": {"code", "message", "hint", "exit_code"}}` on stdout; without it errors go to stderr as `error[<CODE>]: <message>` plus a `hint:` line. Exit codes are in [CLI exit codes](#cli-exit-codes); module entry points print `error[<CODE>]:` and a `hint:` line, `state_machine` also uses `TRANSITION_REFUSED` and `WORKFLOW_TRANSITIONS_MISSING`, and `render` exits with the bash exit code.
+Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING and above). Every leaf command accepts `--json`, and a `GhdagError` is `{"error": {"code", "message", "hint", "exit_code"}}` on stdout; without it errors go to stderr as `error[<CODE>]: <message>` plus a `hint:` line. On success, most commands print one JSON object or array with `--json`; the exceptions are: text on success: `ghdag cleanup` (action lines and a summary line; detections go to stderr), `ghdag dag cancel` (`cancel requested: <uuid>`), and `ghdag llm --list-engines` / `--list-models` (one name per line); one JSON object per line: `ghdag audit-query --correlation-id`; no result on stdout: the long-running `ghdag run`, `ghdag watch`, `ghdag ui` and `ghdag mcp` (stdio JSON-RPC). Exit codes are in [CLI exit codes](#cli-exit-codes); module entry points print `error[<CODE>]:` and a `hint:` line, `state_machine` also uses `TRANSITION_REFUSED` and `WORKFLOW_TRANSITIONS_MISSING`, and `render` exits with the bash exit code.
 
 ### Commands
 
@@ -315,7 +316,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `ghdag mcp` | Run the stdio MCP server |
 | `ghdag ui` | Serve the Web UI dashboard (HTTP + SSE); `.ghdag/` comes from the working directory and an invalid `language.yml` fails start-up |
 | `ghdag cleanup` | Archive completed and orphaned queue tasks |
-| `ghdag audit-query` | Query `audit.jsonl` by correlation ID, or detect correlation-ID bursts |
+| `ghdag audit-query` | Query `audit.jsonl` by correlation ID, detect correlation-ID bursts, or report tasks with missing audit records (`--check-gaps`) |
 | `ghdag metrics` | Summarize metrics.jsonl under a state directory |
 | `ghdag version` | Print the installed version |
 | `ghdag dag recover` | Reset the failed and pending steps of a handler run so they run again; results move to `<result>.prev-<timestamp>` unless `--keep-results` |
@@ -347,7 +348,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `mcp` | `--repo-root PATH` (`.`); `--exec-jsonl PATH` (`jobs/exec.jsonl` under the repo root); `--pipeline-state-dir PATH` (derived as for `watch`); `--read-path PATH` (repeatable; repo-relative allowlist for `ghdag_read`) |
 | `ui` | `--repo-root PATH` (`.`); `--host HOST` (`127.0.0.1`); `--port PORT` (`8080`); `--interval-sec SEC` (SSE poll, `3.0`); `--max-visible N` (`30`) |
 | `cleanup` | `repo_root`; `--dry-run`; `--cutoff-days N` (`1`); `--orphan-days N` (`7`); `--auto-repair` (fix orphan and dead entries; detect-only by default) |
-| `audit-query` | `--correlation-id ID`; `--burst-detect`; `--since ISO8601` (correlation-ID mode only); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`); `--threshold N` (`10`) |
+| `audit-query` | exactly one of the exclusive modes `--correlation-id ID`, `--burst-detect` and `--check-gaps`; `--since ISO8601` (`--correlation-id` and `--check-gaps`); `--state-dir DIR` (`--check-gaps` only; the queue directory with `done/`, `running/`, `fanout-pending/` and `quota-waiting/`; default: the parent directory of the audit file); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`) and `--threshold N` (`10`) (both `--burst-detect` only) |
 | `metrics` | `STATE_DIR`; `--since DATE`; `--until DATE`; `--group-by {correlation,engine,model,day}` (`correlation`); `--json` |
 | `version`, `schema list` | none |
 | `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (derived as for `watch`) |
@@ -569,7 +570,7 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 | `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold |
 | `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds) |
 | `cwd` | `str \| Path \| None` | `None` | Task working directory |
-| `timezone` | `str \| None` | `None` | IANA time zone of file name and audit timestamps; `None` = machine local time |
+| `timezone` | `str \| None` | `None` | IANA time zone of queue file names; `None` = machine local time. The `timestamp` of audit records is always UTC. |
 | `lock_file` | `str \| Path \| None` | `<queue dir>/.ghdag.lock` | Single-runner lock |
 | `quota_state_path` | `str \| Path \| None` | `<queue dir>/quota-gate.json` | Quota state file |
 | `quota_pause_ttl_seconds` | `int \| None` | `3600` | How long a pause without a resume time lasts |
@@ -627,7 +628,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | Exit code | Meaning |
 |---|---|
 | 0 | Success |
-| 1 | Operational failure: `GhdagError` and subclasses without another exit code (for example `RecoverError`, `RunnerLockedError`, `EnginePausedError`), a trigger that dispatched nothing, a burst found by `audit-query --burst-detect` |
+| 1 | Operational failure: `GhdagError` and subclasses without another exit code (for example `RecoverError`, `RunnerLockedError`, `EnginePausedError`), a trigger that dispatched nothing, a burst found by `audit-query --burst-detect`, gaps found by `audit-query --check-gaps` |
 | 2 | CLI usage: `CliUsageError`, `QuotaProbeUnsupportedError`, argparse errors, a command group such as `dag`, `tools`, `quota`, `node` or `schema` called without a subcommand |
 | 3 | Configuration or input validation: `ConfigError` and its subclasses, plus `EngineCapabilityError`, `InputFileNotFoundError`, `ForgeCapabilityError`, `LLMParseError` and the other `GhdagError` subclasses that set exit code 3 in the table above |
 | 4 | GitHub API errors: `GitHubApiError` and its subclasses |
@@ -699,8 +700,8 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
 | `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
 | `METRICS_NOT_FOUND` | `GhdagError` | 1 | `ghdag metrics` when `metrics.jsonl` is not under the state directory |
-| `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without, or with both of, `--correlation-id` and `--burst-detect` |
-| `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` with an unparseable `--since` |
+| `AUDIT_QUERY_MODE_REQUIRED`, `AUDIT_QUERY_MODE_CONFLICT` | `CliUsageError` | 2 | `ghdag audit-query` without any of, or with more than one of, `--correlation-id`, `--burst-detect` and `--check-gaps` |
+| `AUDIT_QUERY_INVALID_SINCE` | `CliUsageError` | 2 | `ghdag audit-query --correlation-id` or `--check-gaps` with an unparseable `--since` |
 
 ### Done markers
 
