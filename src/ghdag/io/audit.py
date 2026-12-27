@@ -7,7 +7,7 @@ import inspect
 import logging
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, tzinfo
+from datetime import datetime, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -80,13 +80,36 @@ def _redact_audit_record(record: dict) -> dict:
     return record
 
 
+def _aware_instant(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None and dt.utcoffset() is not None else None
+
+
+def _utc_timestamp(record: dict) -> str:
+    """Return the record's instant as ISO-8601 in UTC.
+
+    Uses ``timestamp``, then ``observed_at``, then the current time.
+    """
+    for key in ("timestamp", "observed_at"):
+        dt = _aware_instant(record.get(key))
+        if dt is not None:
+            return dt.astimezone(timezone.utc).isoformat()
+    return datetime.now(timezone.utc).isoformat()
+
+
 def append_audit_record(audit_path: Path, record: dict) -> None:
     """Rotate if needed, then append one JSON line to audit.jsonl.
 
-    String values are redacted in place before persistence.
+    ``timestamp`` is always written in UTC (see ``_utc_timestamp``); the
+    caller's dict is not modified. String values are redacted before persistence.
     """
     _maybe_rotate(audit_path)
-    safe = _redact_audit_record(record)
+    safe = _redact_audit_record({**record, "timestamp": _utc_timestamp(record)})
     append_jsonl(audit_path, safe)
 
 
@@ -111,6 +134,11 @@ def write_audit_log(
     default_permission_uuids: list[str] | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
+    """Append one task_enqueued line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     if exec_lines_count == 0:
         return
 
@@ -152,7 +180,11 @@ def write_llm_inference_audit(
     correlation_id: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one LLM inference event line to audit.jsonl."""
+    """Append one LLM inference event line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "llm.inference",
@@ -181,7 +213,11 @@ def write_llm_audit_log(
     request_id: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one audit log line for the llm subcommand."""
+    """Append one audit log line for the llm subcommand.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 3,
         "event_type": "llm_call",
@@ -222,6 +258,11 @@ def write_task_exit_audit(
     token_count_version: int | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
+    """Append one task lifecycle line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     denied = env_denied_count
     if denied is None and event_type == "task_started":
         denied = pending_env_denied_count()
@@ -263,7 +304,11 @@ def write_rate_limit_audit(
     correlation_id: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one rate limit snapshot line to audit.jsonl."""
+    """Append one rate limit snapshot line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "github_rate_limit",
@@ -289,6 +334,11 @@ def write_task_retry_audit(
     stderr_excerpt: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
+    """Append one task_retry line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "task_retry",
@@ -318,6 +368,9 @@ def write_task_redo_audit(
 
     ``attempt`` is the attempt number the check step runs next; ``max`` is the
     redo limit from ``annotations.redo``; ``range`` lists the steps run again.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
     """
     record = {
         "schema_version": 1,
@@ -343,6 +396,11 @@ def write_quarantine_audit(
     cooldown_sec: int | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
+    """Append one quarantine line to audit.jsonl.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "engine_quarantine",
@@ -367,7 +425,11 @@ def write_exec_line_skipped_audit(
     head: str,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one exec_line_skipped event when a line in exec.jsonl is skipped."""
+    """Append one exec_line_skipped event when a line in exec.jsonl is skipped.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "exec_line_skipped",
@@ -393,7 +455,11 @@ def write_task_skipped_by_upstream_audit(
     correlation_id: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one task_skipped_by_upstream event for a task closed by an upstream skip."""
+    """Append one task_skipped_by_upstream event for a task closed by an upstream skip.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "task_skipped_by_upstream",
@@ -421,7 +487,11 @@ def write_workflow_load_failed_audit(
     hint: str | None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append one workflow_load_failed event when a workflow file fails to load."""
+    """Append one workflow_load_failed event when a workflow file fails to load.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "workflow_load_failed",
@@ -450,7 +520,11 @@ def write_repair_turn_audit(
     correlation_id: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
-    """Append an LLM contract repair-turn audit record."""
+    """Append an LLM contract repair-turn audit record.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit records,
+    whose ``timestamp`` is always UTC.
+    """
     record = {
         "schema_version": 1,
         "event_type": "llm.repair_turn",

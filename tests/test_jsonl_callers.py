@@ -1,5 +1,6 @@
 import json
 import logging
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -22,7 +23,11 @@ def test_append_audit_record_line_format(tmp_path) -> None:
     append_audit_record(audit_path, record)
     safe, _ = redact_json_value(record)
     assert isinstance(safe, dict)
-    assert audit_path.read_text(encoding="utf-8") == json.dumps(safe, ensure_ascii=False) + "\n"
+    written = json.loads(audit_path.read_text(encoding="utf-8"))
+    assert datetime.fromisoformat(written["timestamp"]).utcoffset() == timedelta(0)
+    expected = {**safe, "timestamp": written["timestamp"]}
+    assert audit_path.read_text(encoding="utf-8") == json.dumps(expected, ensure_ascii=False) + "\n"
+    assert "timestamp" not in record
 
 
 def test_metrics_recorder_directory_path_logs_warning_no_raise(tmp_path, caplog) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -52,6 +52,7 @@ def test_mark_unreachable(tmp_path):
     assert rec["node"] == "c"
     assert rec["task_uuid"] == "u1"
     assert rec["until"] == entry["until"]
+    assert datetime.fromisoformat(rec["timestamp"]).utcoffset() == timedelta(0)
     reason = _state(tmp_path).excluded()["c"]
     assert "ssh: timeout" in reason
 
@@ -115,5 +116,10 @@ def test_audit_helpers(tmp_path):
         ("node_drain_resumed", "node:n"),
         ("nodes_reload_failed", "nodes:reload"),
     ]
+    for r in recs:
+        assert r["observed_at"] == when.isoformat()
+        ts = datetime.fromisoformat(r["timestamp"])
+        assert ts.utcoffset() == timedelta(0)
+        assert ts == when
     assert recs[0]["reason"] == "r"
     assert recs[2]["error"] == "bad"

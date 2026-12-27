@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from ghdag.dag.completion import (
 from ghdag.dag.completion_apply import (
     CompletionApplyServices,
     RepairRelaunch,
+    _apply_completion_circuit,
     apply_completion,
 )
 from ghdag.dag.completion_facts import ExitContext, read_completion_facts
@@ -51,9 +53,12 @@ class RecordingHooks(DefaultHooks):
 
 
 class Env:
-    def __init__(self, tmp_path: Path, fail_success: bool = False) -> None:
+    def __init__(
+        self, tmp_path: Path, fail_success: bool = False, timezone: str = "UTC"
+    ) -> None:
         self.tmp = tmp_path
         self.config = DagConfig(
+            timezone=timezone,
             exec_jsonl_path=tmp_path / "exec.jsonl",
             quota_state_path=tmp_path / "quota-gate.json",
             max_retry=1,
@@ -316,3 +321,36 @@ def test_a6_repair_without_session_applies_fallback(env):
     assert env.run(ctx, _repair_facts()) is None
     assert env.done_files()
     assert env.hooks.calls[0][0] == "failure"
+
+
+def _assert_utc_equals_observed(rec: dict) -> None:
+    ts = datetime.fromisoformat(rec["timestamp"])
+    assert ts.utcoffset() == timedelta(0)
+    assert ts == datetime.fromisoformat(rec["observed_at"])
+
+
+@pytest.mark.parametrize("tz", ["UTC", "Asia/Tokyo"])
+def test_task_waiting_records_have_utc_timestamp(tmp_path, tz):
+    env = Env(tmp_path, timezone=tz)
+    env.run(env.ctx(block("status: wait_quota\nengines: [claude]\nreason: later")))
+    env.run(env.ctx(block("status: wait_slot\nengines: [codex]\nreason: full")))
+    waits = [r for r in env.audit_records() if r.get("event_type") == "task_waiting"]
+    assert {w["wait_kind"] for w in waits} == {"quota", "slot"}
+    for w in waits:
+        _assert_utc_equals_observed(w)
+
+
+@pytest.mark.parametrize("tz", ["UTC", "Asia/Tokyo"])
+def test_circuit_breaker_tripped_has_utc_timestamp(tmp_path, tz):
+    from types import SimpleNamespace
+
+    from ghdag.dag.completion import CircuitAction
+
+    env = Env(tmp_path, timezone=tz)
+    for _ in range(4):
+        env.services.circuit_breaker.record_failure()
+    decision = SimpleNamespace(circuit=CircuitAction.RECORD_FAILURE)
+    _apply_completion_circuit(env.services, "u1", env.ctx("x\n"), decision)
+    recs = [r for r in env.audit_records() if r.get("event_type") == "circuit_breaker_tripped"]
+    assert len(recs) == 1
+    _assert_utc_equals_observed(recs[0])

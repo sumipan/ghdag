@@ -14,7 +14,11 @@ from ghdag.io.audit import (
 
 
 class AuditHooks(DefaultHooks):
-    """Implementation that adds audit.jsonl writing to DefaultHooks."""
+    """Implementation that adds audit.jsonl writing to DefaultHooks.
+
+    ``tz_name`` is accepted for compatibility and no longer affects audit
+    records, whose ``timestamp`` is always UTC.
+    """
 
     def __init__(
         self,
