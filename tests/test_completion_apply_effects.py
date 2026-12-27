@@ -7,9 +7,11 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import jsonschema
 import pytest
 
 from ghdag.core.models.metrics import TaskMetrics
+from ghdag.schemas import load_schema
 from ghdag.core.vocabulary import DONE_FANOUT_PARSE_FAILED
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
@@ -180,6 +182,7 @@ def test_a1_success_hook_failure_is_audited_and_promotes(tmp_path):
     events = [r for r in env.audit_records()
               if r["event_type"] == "task_success_postprocess_failed"]
     assert len(events) == 1
+    jsonschema.Draft202012Validator(load_schema("audit-record")).validate(events[0])
     assert events[0]["component"] == "on_task_success"
     assert events[0]["exception_type"] == "RuntimeError"
     assert env.promoted == [str(tmp_path / "result.md")]
@@ -241,6 +244,7 @@ def test_a4_wait_quota(env):
     assert "task:u1" in json.dumps(env.quota.read_state())
     waits = [r for r in env.audit_records() if r.get("event_type") == "task_waiting"]
     assert len(waits) == 1
+    jsonschema.Draft202012Validator(load_schema("audit-record")).validate(waits[0])
     assert waits[0]["wait_kind"] == "quota" and waits[0]["engines"] == ["claude"]
     assert env.waiting._waiting_engines["u1"].wait_kind == "quota"
     assert not (env.tmp / "result.md").exists()
@@ -353,4 +357,5 @@ def test_circuit_breaker_tripped_has_utc_timestamp(tmp_path, tz):
     _apply_completion_circuit(env.services, "u1", env.ctx("x\n"), decision)
     recs = [r for r in env.audit_records() if r.get("event_type") == "circuit_breaker_tripped"]
     assert len(recs) == 1
+    jsonschema.Draft202012Validator(load_schema("audit-record")).validate(recs[0])
     _assert_utc_equals_observed(recs[0])

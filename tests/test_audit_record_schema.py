@@ -1,0 +1,189 @@
+"""The bundled audit-record schema accepts what the real writers append."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import jsonschema
+import pytest
+
+from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.dag._node_state import (
+    audit_node_drain_resumed,
+    audit_node_drain_started,
+    audit_node_unreachable,
+    audit_nodes_reload_failed,
+)
+from ghdag.dag.audit_hooks import AuditHooks
+from ghdag.dag.models import Task
+from ghdag.files import promote, writer
+from ghdag.io.audit import (
+    AuditContext,
+    write_audit_log,
+    write_exec_line_skipped_audit,
+    write_llm_audit_log,
+    write_llm_inference_audit,
+    write_quarantine_audit,
+    write_rate_limit_audit,
+    write_repair_turn_audit,
+    write_task_exit_audit,
+    write_task_redo_audit,
+    write_task_retry_audit,
+    write_task_skipped_by_upstream_audit,
+    write_workflow_load_failed_audit,
+)
+from ghdag.quota import QuotaGate, apply_task_reports
+from ghdag.schemas import load_schema
+from ghdag.vcs import LocalGitSink, NullSink
+from ghdag.workflow.dispatcher import WorkflowDispatcher
+
+T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+EXPECTED_EVENT_TYPES = {
+    "task_enqueued", "llm.inference", "llm_call", "github_rate_limit", "task_retry",
+    "task_redo", "engine_quarantine", "exec_line_skipped", "task_skipped_by_upstream",
+    "workflow_load_failed", "llm.repair_turn", "task_started", "task_complete",
+    "task_failed", "task_rejected", "task_dep_failed", "task_empty_result",
+    "task_cancelled", "vcs_skipped", "vcs_commit", "md_write", "md_promote",
+    "quota_state_changed", "engine_drain_started", "engine_drain_resumed",
+    "task_running_started", "task_running_finished", "quota_state_error",
+    "quota_report_skipped", "node_drain_started", "node_drain_resumed",
+    "node_unreachable", "nodes_reload_failed", "dispatcher_dispatch_failed",
+    "redispatch", "dispatcher_pause", "dispatcher_resume",
+}
+
+VALID = {
+    "event_type": "task_started",
+    "schema_version": 3,
+    "timestamp": "2026-01-01T00:00:00+00:00",
+}
+
+
+@pytest.fixture(scope="module")
+def validator() -> jsonschema.Draft202012Validator:
+    return jsonschema.Draft202012Validator(load_schema("audit-record"))
+
+
+@pytest.mark.parametrize("missing", ["event_type", "schema_version", "timestamp"])
+def test_missing_required_key_is_refused(validator, missing):
+    record = {k: v for k, v in VALID.items() if k != missing}
+    assert not validator.is_valid(record)
+
+
+def test_non_utc_timestamp_is_refused(validator):
+    assert not validator.is_valid({**VALID, "timestamp": "2026-01-01T09:00:00+09:00"})
+
+
+def test_unknown_key_and_unknown_event_type_are_accepted(validator):
+    assert validator.is_valid({**VALID, "host_extra": 1})
+    assert validator.is_valid({**VALID, "event_type": "host.custom_event"})
+
+
+def _lines(path: Path) -> list[dict]:
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def _metrics() -> TaskMetrics:
+    return TaskMetrics(
+        uuid="u", engine="e", model="m", wall_time_sec=1.0, token_count=1,
+        status="success", started_at=1.0, finished_at=2.0,
+    )
+
+
+def _io_audit_writers(p: Path) -> None:
+    write_audit_log(p, task_uuids=["u"], exec_lines_count=1, context=AuditContext(source="t"))
+    write_llm_inference_audit(p, prompt_hash="h", latency_ms=1.0, engine="e", model="m")
+    write_llm_audit_log(p, engine="e", model="m", exit_code=0)
+    write_task_exit_audit(p, event_type="task_started", uuid="u", status="running")
+    write_rate_limit_audit(p, remaining=1, limit=2, reset=3)
+    write_task_retry_audit(p, uuid="u", attempt=1, failure_class=FailureClass.REJECTED)
+    write_task_redo_audit(
+        p, uuid="u", attempt=1, max_redo=2, range_uuids=["a"], reason_path=None
+    )
+    write_quarantine_audit(p, engine="e", action="add")
+    write_exec_line_skipped_audit(p, file="f", line=1, code="c", message="m", head="h")
+    write_task_skipped_by_upstream_audit(p, uuid="u", source_uuid="s", reason="r")
+    write_workflow_load_failed_audit(
+        p, file="f", workflow=None, code="c", message="m", hint=None
+    )
+    write_repair_turn_audit(p, uuid="u", engine="e", turn=1, code="c", message="m")
+
+
+def _hook_writers(p: Path) -> None:
+    hooks = AuditHooks(audit_path=p)
+    task = Task(uuid="u", command="echo")
+    m = _metrics()
+    hooks.on_task_start("u", task)
+    hooks.on_task_success("u", task, m)
+    hooks.on_task_failure("u", task, 1, "err", m)
+    hooks.on_task_rejected("u", task, 0, True, m)
+    hooks.on_task_dep_failed("u", task, "d")
+    hooks.on_task_empty_result("u", task, "err", m)
+    hooks.on_task_cancelled("u", task)
+    hooks.on_task_skipped_by_upstream("u", task, "s", "r")
+
+
+def _vcs_and_files_writers(root: Path, p: Path, monkeypatch) -> None:
+    NullSink("n", reason="r", audit_path=p).commit(["a"], "m")
+    sink = LocalGitSink.create(root, owner="t", allow_prefixes=["notes/"], audit_path=p)
+    note = sink.repo_root / "notes" / "a.md"
+    note.parent.mkdir()
+    note.write_text("a\n", encoding="utf-8")
+    sink.commit(["notes/a.md"], "t(x): a")
+
+    settings = SimpleNamespace(audit_path=None)
+    monkeypatch.setattr(writer, "resolve_settings", lambda *a, **k: settings)
+    monkeypatch.setattr(promote, "resolve_settings", lambda *a, **k: settings)
+    files_root = root.parent / "files"
+    files_root.mkdir()
+    writer.md_write("src.md", "# t\n", repo_root=files_root)
+    (files_root / "dst.md").write_text("# d\n", encoding="utf-8")
+    promote.md_promote("src.md", "dst.md", repo_root=files_root)
+
+
+def _quota_writers(root: Path, p: Path) -> None:
+    gate = QuotaGate(root / "quota.json", audit_path=p)
+    gate.drain(engine="claude", reason="maint", now=T0)
+    gate.resume(engine="claude", now=T0)
+    gate.report(engine="codex", status="paused", observed_at=T0, reason="limit")
+    gate._audit_task_running_started(task_uuid="u", engine="claude", observed_at=T0)
+    gate._audit_task_running_finished(task_uuid="u", engine="claude", observed_at=T0)
+    gate._audit_state_error("boom")
+    apply_task_reports(gate, ["{not json"], task_uuid="u", audit_path=p)
+
+
+def _node_writers(p: Path) -> None:
+    audit_node_drain_started(p, node="n", reason="r", observed_at=T0)
+    audit_node_drain_resumed(p, node="n", observed_at=T0)
+    audit_node_unreachable(p, node="n", task_uuid="u", stderr_tail="x", until="2026-01-01T00:00:00+00:00")
+    audit_nodes_reload_failed(p, path="nodes.yml", error="bad", observed_at=T0)
+
+
+def _dispatcher_writers(queue_dir: Path) -> None:
+    fake = SimpleNamespace(_queue_dir=queue_dir, _consecutive_failures={})
+    WorkflowDispatcher._append_dispatch_failed_audit(fake, 1, "h", RuntimeError("x"))
+    WorkflowDispatcher._append_redispatch_audit(
+        fake, workflow_name="w", handler_name="h", issue_number=1, generation=2, reason="r"
+    )
+    WorkflowDispatcher._append_dispatcher_audit_event(fake, event="dispatcher_pause", reason="r")
+    WorkflowDispatcher._append_dispatcher_audit_event(fake, event="dispatcher_resume", reason="r")
+
+
+def test_real_writer_records_validate(tmp_path, monkeypatch, validator):
+    audit = tmp_path / "audit.jsonl"
+    _io_audit_writers(audit)
+    _hook_writers(audit)
+    vcs_root = tmp_path / "vcs"
+    vcs_root.mkdir()
+    _vcs_and_files_writers(vcs_root, audit, monkeypatch)
+    _quota_writers(tmp_path, audit)
+    _node_writers(audit)
+    _dispatcher_writers(tmp_path)
+
+    records = _lines(audit) + _lines(tmp_path / "files" / "audit.jsonl")
+    for rec in records:
+        validator.validate(rec)
+    assert {r["event_type"] for r in records} == EXPECTED_EVENT_TYPES

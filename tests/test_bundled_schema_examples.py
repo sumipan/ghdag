@@ -16,7 +16,14 @@ from ghdag.schemas import SCHEMA_NAMES, load_schema
 from ghdag.vcs.factory import get_sink
 from ghdag.vcs.sink import GitSink
 
-NEW_NAMES = ("models-file", "vcs-config", "nodes-file", "language-pack", "quota-gate")
+NEW_NAMES = (
+    "models-file",
+    "vcs-config",
+    "nodes-file",
+    "language-pack",
+    "quota-gate",
+    "audit-record",
+)
 
 
 @pytest.mark.parametrize("name", NEW_NAMES)
@@ -66,10 +73,10 @@ def test_quota_gate_examples_load(tmp_path):
         QuotaGate(path).snapshot()
 
 
-def test_schema_list_prints_twelve_names(capsys):
+def test_schema_list_prints_thirteen_names(capsys):
     cmd_schema_list(argparse.Namespace(output_json=False))
     out = capsys.readouterr().out
-    assert len(SCHEMA_NAMES) == 12
+    assert len(SCHEMA_NAMES) == 13
     for name in SCHEMA_NAMES:
         assert name in out
 

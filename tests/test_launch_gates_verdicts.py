@@ -6,7 +6,10 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import jsonschema
+
 from ghdag.core.models.dag import Task
+from ghdag.schemas import load_schema
 from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT
 from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._node_state import NodeState
@@ -355,6 +358,7 @@ def test_route_switches_to_next_when_head_paused(tmp_path: Path) -> None:
     lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 1
     record = json.loads(lines[0])
+    jsonschema.Draft202012Validator(load_schema("audit-record")).validate(record)
     assert record["event_type"] == "route_switched"
     assert record["from_engine"] == "claude"
     assert record["to_engine"] == "codex"

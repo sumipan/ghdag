@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import jsonschema
+
 from ghdag.dag import Task
 from ghdag.dag._node_records import (
     forward_task_records,
@@ -12,6 +14,7 @@ from ghdag.dag._node_records import (
     records_node_name,
 )
 from ghdag.dag._nodes import NodeSpec
+from ghdag.schemas import load_schema
 
 
 class _Hook:
@@ -57,6 +60,7 @@ def test_malformed_lines_audited(tmp_path):
     assert [c[3] for c in hook.calls] == [[{"ok": True, "node": "n1"}]]
     recs = [json.loads(x) for x in audit.read_text("utf-8").splitlines()]
     assert [r["event_type"] for r in recs] == ["node_records_invalid"]
+    jsonschema.Draft202012Validator(load_schema("audit-record")).validate(recs[0])
     assert recs[0]["count"] == 2
 
 

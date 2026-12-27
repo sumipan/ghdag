@@ -21,6 +21,7 @@ SCHEMA_NAMES: tuple[str, ...] = (
     "nodes-file",
     "language-pack",
     "quota-gate",
+    "audit-record",
 )
 
 
