@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from ghdag.config.env import pending_env_denied_count
 from ghdag.core.models.metrics import FailureClass
 from ghdag.io._rotate import _MAX_AUDIT_BYTES, _do_rotate, _maybe_rotate
-from ghdag.io.atomic import append_jsonl
+from ghdag.io.atomic import append_jsonl, file_lock
 from ghdag.io.redact import redact_json_value
 
 logger = logging.getLogger(__name__)
@@ -145,18 +145,23 @@ def _origin_fields() -> dict[str, str]:
 def append_audit_record(audit_path: Path, record: dict) -> None:
     """Rotate if needed, then append one JSON line to audit.jsonl.
 
+    The size check, the rotation and the append run under one exclusive lock
+    on ``<name>.lock`` next to the audit file.
+
     ``timestamp`` is always written in UTC (see ``_utc_timestamp``); the
     caller's dict is not modified. ``host``, ``os_user`` and ``ghdag_version`` are
     added when the record lacks them. String values are redacted before persistence.
     """
-    _maybe_rotate(audit_path)
     full = {**record, "timestamp": _utc_timestamp(record)}
     for key, value in _origin_fields().items():
         current = full.get(key)
         if not (isinstance(current, str) and current):
             full[key] = value
     safe = _redact_audit_record(full)
-    append_jsonl(audit_path, safe)
+    audit_path = Path(audit_path)
+    with file_lock(audit_path.with_name(audit_path.name + ".lock")):
+        _maybe_rotate(audit_path)
+        append_jsonl(audit_path, safe)
 
 
 @dataclass

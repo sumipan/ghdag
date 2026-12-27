@@ -12,10 +12,32 @@ logger = logging.getLogger(__name__)
 _MAX_AUDIT_BYTES = 64 * 1024 * 1024
 
 
+_MAX_SAME_SECOND = 999
+
+
+def _now() -> datetime:
+    return datetime.now(ZoneInfo("UTC"))
+
+
+def _rotated_path(audit_path: Path, ts: str) -> Path:
+    """Return a rotated name that does not exist yet.
+
+    ``audit.<ts>_NNN.jsonl`` sorts after ``audit.<ts>.jsonl`` and before the
+    next second's name.
+    """
+    first = audit_path.with_name(f"audit.{ts}.jsonl")
+    if not first.exists():
+        return first
+    for n in range(1, _MAX_SAME_SECOND + 1):
+        cand = audit_path.with_name(f"audit.{ts}_{n:03d}.jsonl")
+        if not cand.exists():
+            return cand
+    raise FileExistsError(f"no free rotated name for {ts}")
+
+
 def _do_rotate(audit_path: Path) -> None:
-    ts = datetime.now(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H-%M-%S")
-    rotated = audit_path.with_name(f"audit.{ts}.jsonl")
-    audit_path.rename(rotated)
+    ts = _now().strftime("%Y-%m-%dT%H-%M-%S")
+    audit_path.rename(_rotated_path(audit_path, ts))
 
 
 def _maybe_rotate(audit_path: Path) -> None:

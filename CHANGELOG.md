@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Concurrent writers no longer lose or misplace `audit.jsonl` records during rotation. The size check, the rotation and the append run under one lock on `audit.jsonl.lock`. Two rotations in the same second create `audit.<ts>_001.jsonl` and so on, instead of overwriting.
 - A task that has a done marker but no terminal record (the runner stopped between the two) now gets its `task_complete`, `task_failed` or `task_cancelled` record at the next start. `running/<uuid>.json` is now removed after the completion is applied, so the restart can find the task; in rare cases a task whose record was already written can get a second one.
 - Codex output whose `model_not_found` code is inside an escaped JSON string (as codex 0.147.0 prints it) is now classified as `REJECTED` instead of unclassified.
 
