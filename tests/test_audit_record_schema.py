@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,6 +54,12 @@ EXPECTED_EVENT_TYPES = {
     "quota_report_skipped", "node_drain_started", "node_drain_resumed",
     "node_unreachable", "nodes_reload_failed", "dispatcher_dispatch_failed",
     "redispatch", "dispatcher_pause", "dispatcher_resume",
+}
+
+HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HASHED_EVENT_TYPES = {
+    "task_complete", "task_failed", "task_rejected", "task_dep_failed",
+    "task_empty_result", "task_cancelled", "task_skipped_by_upstream",
 }
 
 VALID = {
@@ -113,8 +120,10 @@ def _io_audit_writers(p: Path) -> None:
 
 
 def _hook_writers(p: Path) -> None:
-    hooks = AuditHooks(audit_path=p)
-    task = Task(uuid="u", command="echo")
+    (p.parent / "order.md").write_text("order\n", encoding="utf-8")
+    (p.parent / "result.md").write_text("result\n", encoding="utf-8")
+    hooks = AuditHooks(audit_path=p, cwd=p.parent)
+    task = Task(uuid="u", command="claude < order.md | tee result.md")
     m = _metrics()
     hooks.on_task_start("u", task)
     hooks.on_task_success("u", task, m)
@@ -187,3 +196,27 @@ def test_real_writer_records_validate(tmp_path, monkeypatch, validator):
     for rec in records:
         validator.validate(rec)
     assert {r["event_type"] for r in records} == EXPECTED_EVENT_TYPES
+    terminal = [r for r in records if r["event_type"] in HASHED_EVENT_TYPES and "order_sha256" in r]
+    assert {r["event_type"] for r in terminal} == HASHED_EVENT_TYPES
+    for rec in terminal:
+        assert HEX64.match(rec["order_sha256"])
+        if rec["event_type"] in {"task_dep_failed", "task_skipped_by_upstream"}:
+            assert rec["result_sha256"] == "unknown"
+        else:
+            assert HEX64.match(rec["result_sha256"])
+
+
+def test_old_terminal_line_without_digests_validates(validator):
+    old = {
+        "schema_version": 3, "event_type": "task_complete",
+        "timestamp": "2026-01-01T00:00:30+00:00", "uuid": "u", "status": "success",
+    }
+    assert validator.is_valid(old)
+
+
+@pytest.mark.parametrize("key", ["order_sha256", "result_sha256"])
+def test_digest_values(validator, key):
+    assert validator.is_valid({**VALID, key: "a" * 64})
+    assert validator.is_valid({**VALID, key: "unknown"})
+    assert not validator.is_valid({**VALID, key: "abc"})
+    assert not validator.is_valid({**VALID, key: "A" * 64})

@@ -307,6 +307,8 @@ def write_task_exit_audit(
     env_denied_count: int | None = None,
     stderr_path: str | None = None,
     token_count_version: int | None = None,
+    order_sha256: str | None = None,
+    result_sha256: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
     """Append one task lifecycle line to audit.jsonl.
@@ -338,6 +340,10 @@ def write_task_exit_audit(
         record["env_denied_count"] = denied
     if token_count_version is not None:
         record["token_count_version"] = token_count_version
+    if order_sha256 is not None:
+        record["order_sha256"] = order_sha256
+    if result_sha256 is not None:
+        record["result_sha256"] = result_sha256
 
     try:
         append_audit_record(audit_path, record)
@@ -504,6 +510,8 @@ def write_task_skipped_by_upstream_audit(
     source_uuid: str,
     reason: str,
     correlation_id: str | None = None,
+    order_sha256: str | None = None,
+    result_sha256: str | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
     """Append one task_skipped_by_upstream event for a task closed by an upstream skip.
@@ -522,6 +530,10 @@ def write_task_skipped_by_upstream_audit(
         "reason": reason,
         "correlation_id": correlation_id,
     }
+    if order_sha256 is not None:
+        record["order_sha256"] = order_sha256
+    if result_sha256 is not None:
+        record["result_sha256"] = result_sha256
     try:
         append_audit_record(audit_path, record)
     except OSError as e:

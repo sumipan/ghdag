@@ -26,11 +26,12 @@ class _RunRecorder:
         metrics_path: Path,
         *,
         tz_name: str | None,
+        cwd: str | Path | None = None,
     ) -> None:
         from ghdag.dag.audit_hooks import AuditHooks
         from ghdag.metrics.recorder import MetricsRecorder
 
-        self._audit = AuditHooks(audit_path=audit_path, tz_name=tz_name)
+        self._audit = AuditHooks(audit_path=audit_path, tz_name=tz_name, cwd=cwd)
         self._metrics = MetricsRecorder(metrics_path, tz_name=tz_name or "UTC")
 
     def on_task_start(self, uuid: str, task: Task) -> None:
@@ -212,6 +213,7 @@ def cmd_run(args) -> None:
             cast(Path, config.audit_path),
             runtime.state_dir / "metrics.jsonl",
             tz_name=config.timezone,
+            cwd=config.cwd,
         )
         recorder_hook = cast("DagHooks", recorder)
         if hook_modules:
@@ -227,7 +229,9 @@ def cmd_run(args) -> None:
     else:
         from ghdag.dag.audit_hooks import AuditHooks
 
-        hooks = AuditHooks(audit_path=config.audit_path, tz_name=config.timezone)
+        hooks = AuditHooks(
+            audit_path=config.audit_path, tz_name=config.timezone, cwd=config.cwd
+        )
     engine = DagEngine(config, hooks)
     if hooks is not None and hasattr(hooks, "set_engine"):
         hooks.set_engine(engine)
