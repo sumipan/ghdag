@@ -17,9 +17,9 @@ from pathlib import Path
 
 from ghdag.config.env import set_pending_env_denied_count
 from ghdag.config.project import resolve_settings
-from ghdag.core.result_text import is_empty_result_text
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
+from ghdag.core.result_text import is_empty_result_text
 from ghdag.core.stall_guard import (
     STALL_GUARD_INTERVAL_SEC,
     STALL_GUARD_STALL_SEC,
