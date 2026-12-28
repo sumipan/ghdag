@@ -13,7 +13,6 @@ import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.config.env import set_pending_env_denied_count
@@ -25,6 +24,7 @@ from ghdag.core.stall_guard import (
     STALL_GUARD_STALL_SEC,
     StallTracker,
 )
+from ghdag.core.timefmt import record_now
 from ghdag.core.vocabulary import (
     DONE_RESUME_UNAVAILABLE_PREFIX,
     DONE_UNKNOWN_FAILURE,
@@ -1267,7 +1267,7 @@ class TaskLauncher:
         Returns list of uuids that were successfully recorded.
         """
         recorded: list[str] = []
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = record_now()
         for uuid in list(self._running):
             path = self._running_path(uuid)
             try:
@@ -1317,7 +1317,7 @@ class TaskLauncher:
             "pid": raw_pid,
             "pgid": pgid,
             "engine": engine if isinstance(engine, str) else "",
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": record_now(),
             "has_resume": "resumed_session_id" in task.annotations,
         }
         if node is not None:
@@ -1339,7 +1339,7 @@ class TaskLauncher:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload: dict = {
             "engine": engine if isinstance(engine, str) else "",
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": record_now(),
             "has_resume": "resumed_session_id" in task.annotations,
         }
         if node is not None:

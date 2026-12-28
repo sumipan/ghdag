@@ -10,6 +10,12 @@ from pathlib import Path
 
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
+from ghdag.core.timefmt import (
+    FILE_STAMP_UTC_MICRO,
+    file_stamp,
+    record_now,
+    record_ts,
+)
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
     CircuitAction,
@@ -119,7 +125,7 @@ def _persist_failure_stderr(
         queue_dir = _state_dir(config)
         dest_dir = queue_dir / "stderr" / uuid
         dest_dir.mkdir(parents=True, exist_ok=True)
-        ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+        ts = file_stamp(datetime.now(timezone.utc), FILE_STAMP_UTC_MICRO)
         stem = f"{ts}-r{retry_depth}"
         dest_path = dest_dir / f"{stem}.log"
         suffix = 0
@@ -365,13 +371,13 @@ def _apply_completion_state(
                 "uuid": uuid,
                 "engines": list(decision.wait_quota.engines),
                 "after": (
-                    decision.wait_quota.after.isoformat()
+                    record_ts(decision.wait_quota.after)
                     if decision.wait_quota.after is not None
                     else None
                 ),
                 "wait_kind": "quota",
                 "reason": wait_reason,
-                "observed_at": finished_observed.isoformat(),
+                "observed_at": record_ts(finished_observed),
                 "correlation_id": uuid,
             },
         )
@@ -402,7 +408,7 @@ def _apply_completion_state(
                 "engines": list(decision.wait_slot.engines),
                 "wait_kind": "slot",
                 "reason": slot_reason,
-                "observed_at": finished_observed.isoformat(),
+                "observed_at": record_ts(finished_observed),
                 "correlation_id": uuid,
             },
         )
@@ -572,7 +578,7 @@ def _apply_completion_circuit(
                     "event_type": "circuit_breaker_tripped",
                     "trigger_uuid": uuid,
                     "consecutive_failures": services.circuit_breaker.consecutive_failures,
-                    "observed_at": datetime.now(timezone.utc).isoformat(),
+                    "observed_at": record_now(),
                 },
             )
     elif decision.circuit == CircuitAction.RESET:

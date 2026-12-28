@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from ghdag.core.timefmt import FILE_STAMP_ROTATE, file_stamp
+
 logger = logging.getLogger(__name__)
 
 _MAX_AUDIT_BYTES = 64 * 1024 * 1024
@@ -36,7 +38,7 @@ def _rotated_path(audit_path: Path, ts: str) -> Path:
 
 
 def _do_rotate(audit_path: Path) -> None:
-    ts = _now().strftime("%Y-%m-%dT%H-%M-%S")
+    ts = file_stamp(_now(), FILE_STAMP_ROTATE)
     audit_path.rename(_rotated_path(audit_path, ts))
 
 

@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import GhdagError
+from ghdag.core.timefmt import FILE_STAMP_UTC_Z, file_stamp
 from ghdag.status import read_step_records, to_recover_status
 
 logger = logging.getLogger(__name__)
@@ -224,7 +225,7 @@ def prev_result_path(result_path: Path, ts: str) -> Path:
 
 def prev_timestamp(now: datetime | None = None) -> str:
     """Return the UTC timestamp used in ``.prev-<ts>`` archive names."""
-    return (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    return file_stamp(now or datetime.now(timezone.utc), FILE_STAMP_UTC_Z)
 
 
 def format_recover_plan(plan: RecoverPlan) -> str:

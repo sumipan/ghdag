@@ -6,9 +6,10 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
+from ghdag.core.timefmt import record_epoch, record_ts
 from ghdag.io.atomic import atomic_write_json
 from ghdag.io.audit import append_audit_record
 
@@ -196,7 +197,7 @@ class NodeState:
 
 
 def _iso_utc(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+    return record_epoch(epoch)
 
 
 def _atomic_write_json(path: Path, payload: object) -> None:
@@ -296,7 +297,7 @@ def audit_node_drain_started(
             "event_type": "node_drain_started",
             "node": node,
             "reason": reason,
-            "observed_at": observed_at.isoformat(),
+            "observed_at": record_ts(observed_at),
             "correlation_id": f"node:{node}",
         },
     )
@@ -314,7 +315,7 @@ def audit_node_drain_resumed(
             "schema_version": 1,
             "event_type": "node_drain_resumed",
             "node": node,
-            "observed_at": observed_at.isoformat(),
+            "observed_at": record_ts(observed_at),
             "correlation_id": f"node:{node}",
         },
     )
@@ -356,7 +357,7 @@ def audit_nodes_reload_failed(
             "event_type": "nodes_reload_failed",
             "path": path,
             "error": error,
-            "observed_at": observed_at.isoformat(),
+            "observed_at": record_ts(observed_at),
             "correlation_id": "nodes:reload",
         },
     )

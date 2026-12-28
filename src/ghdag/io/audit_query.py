@@ -6,10 +6,11 @@ import json
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import cast
 
+from ghdag.core.timefmt import record_epoch
 from ghdag.io.done import read_done_content
 
 __all__ = [
@@ -498,9 +499,7 @@ def find_audit_gaps(
                 {
                     "uuid": lower,
                     "kind": "done_without_terminal",
-                    "observed_at": datetime.fromtimestamp(
-                        mtime, tz=timezone.utc
-                    ).isoformat(),
+                    "observed_at": record_epoch(mtime),
                     "done": body,
                 }
             )

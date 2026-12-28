@@ -10,12 +10,19 @@ import logging
 import socket
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone, tzinfo
+from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from ghdag.config.env import pending_env_denied_count
 from ghdag.core.models.metrics import FailureClass
+from ghdag.core.timefmt import (
+    FILE_STAMP_COMPACT,
+    file_stamp,
+    record_epoch,
+    record_now,
+    record_utc,
+    resolve_tz,
+)
 from ghdag.io._rotate import _MAX_AUDIT_BYTES, _do_rotate, _maybe_rotate
 from ghdag.io.atomic import append_jsonl, file_lock
 from ghdag.io.redact import redact_json_value
@@ -93,13 +100,6 @@ def _append_required(audit_path: Path, record: dict) -> None:
         ) from e
 
 
-def resolve_tz(tz_name: str | None) -> tzinfo:
-    """Resolve an IANA name to tzinfo, or machine local time when tz_name is None."""
-    if tz_name is None:
-        return datetime.now().astimezone().tzinfo  # type: ignore[return-value]
-    return ZoneInfo(tz_name)
-
-
 def file_ts(tz_name: str | None, now: datetime | None = None) -> str:
     """Format an aware or current instant as YYYYMMDDHHmmSS in the resolved timezone."""
     tz = resolve_tz(tz_name)
@@ -107,17 +107,17 @@ def file_ts(tz_name: str | None, now: datetime | None = None) -> str:
         dt = datetime.now(tz)
     else:
         dt = now.astimezone(tz)
-    return dt.strftime("%Y%m%d%H%M%S")
+    return file_stamp(dt, FILE_STAMP_COMPACT)
 
 
 def now_ts(tz_name: str | None = "UTC") -> str:
     """Return current time as ISO-8601 in the given IANA timezone."""
-    return datetime.now(resolve_tz(tz_name)).isoformat()
+    return record_now(resolve_tz(tz_name))
 
 
 def epoch_ts(epoch: float, tz_name: str | None = "UTC") -> str:
     """Return epoch seconds as ISO-8601 in the given IANA timezone."""
-    return datetime.fromtimestamp(epoch, tz=resolve_tz(tz_name)).isoformat()
+    return record_epoch(epoch, resolve_tz(tz_name))
 
 
 def _redact_audit_record(record: dict) -> dict:
@@ -145,8 +145,8 @@ def _utc_timestamp(record: dict) -> str:
     for key in ("timestamp", "observed_at"):
         dt = _aware_instant(record.get(key))
         if dt is not None:
-            return dt.astimezone(timezone.utc).isoformat()
-    return datetime.now(timezone.utc).isoformat()
+            return record_utc(dt)
+    return record_now()
 
 
 def _lookup_host() -> str:
