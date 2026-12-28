@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ghdag.config.env import set_pending_env_denied_count
 from ghdag.config.project import resolve_settings
+from ghdag.core.result_text import is_empty_result_text
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.core.stall_guard import (
@@ -33,7 +34,7 @@ from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import AuditWriteError, append_audit_record, now_ts
 from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.redact import init_redact_patterns, redact_text
-from ghdag.io.task_counts import read_counts, write_counts
+from ghdag.io.task_counts import read_counts, remove_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
 from ghdag.llm.engines import read_ps
 from ghdag.llm.quota_probe import (
@@ -404,6 +405,7 @@ class TaskLauncher:
             cleanup_control_files=self._cleanup_control_files,
             report_success=self._report_orphan_success,
             report_cancelled=self._report_orphan_cancelled,
+            complete_from_exit=self._complete_orphan_from_exit,
         )
 
     def _completion_services(self) -> CompletionApplyServices:
@@ -1327,6 +1329,88 @@ class TaskLauncher:
     def _pid_path(self, uuid: str) -> Path:
         return self._running_path(uuid).with_suffix(".pid")
 
+    def _exit_path(self, uuid: str) -> Path:
+        return self._running_path(uuid).with_suffix(".exit")
+
+    def _complete_orphan_from_exit(
+        self, uuid: str, task: Task, started_at: float, returncode: int
+    ) -> bool:
+        """Close a task whose process ended while no runner watched it.
+
+        Only shell tasks whose outcome does not depend on the lost stdout are
+        closed; return False to keep the relaunch / orphan behavior.
+        """
+        engine = task.engine
+        if engine is None:
+            engine, model = parse_engine_model(task.command)
+        else:
+            model = task.model
+        if engine in ENGINE_SPECS:
+            logger.info(
+                "adopt_orphans: engine task %s keeps restart behavior "
+                "(recorded exit code %d not used)",
+                uuid,
+                returncode,
+            )
+            return False
+        if returncode == 0 and task.result_path is not None:
+            if task.result_finalize == "stdout_only":
+                return False
+            try:
+                existing = Path(task.result_path).read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                return False
+            if is_empty_result_text(existing):
+                return False
+        exit_path = self._exit_path(uuid)
+        try:
+            finished_at = exit_path.stat().st_mtime
+        except OSError:
+            finished_at = time.time()
+        node: str | None = None
+        try:
+            data = json.loads(self._running_path(uuid).read_text(encoding="utf-8"))
+            if isinstance(data, dict) and isinstance(data.get("node"), str):
+                node = data["node"]
+        except (OSError, ValueError):
+            pass
+        if node is None:
+            record_lines = read_local_records(local_records_path(self._state_dir(), uuid))
+            if record_lines:
+                forward_task_records(
+                    record_lines,
+                    uuid=uuid,
+                    task=task,
+                    node=records_node_name(None, self._nodes),
+                    hooks=self._hooks,
+                    audit_path=self._audit_path,
+                    tz_name=self._config.timezone,
+                )
+        exit_ctx = ExitContext(
+            was_cancelled=False,
+            was_timeout=False,
+            finished_at=finished_at,
+            returncode=returncode,
+            stderr_text="",
+            stdout_data=b"",
+            stderr_bytes=b"",
+            task=task,
+            engine=engine,
+            model=model,
+            started_at=started_at,
+        )
+        try:
+            self._quota_gate.finish_run(task_uuid=uuid)
+        except ValueError:
+            logger.exception("Failed to update running registry for [%s]", uuid)
+        if self._handle_completed_process(uuid, exit_ctx, self._task_cwd(task)):
+            return True
+        self._cleanup_control_files(uuid)
+        remove_counts(self._state_dir(), uuid)
+        return True
+
     def _write_pending_running_file(
         self,
         uuid: str,
@@ -1368,6 +1452,11 @@ class TaskLauncher:
             pid_path.unlink(missing_ok=True)
         except OSError:
             logger.warning("Failed to remove stale pid file %s", pid_path, exc_info=True)
+        for stale in (self._exit_path(uuid), self._exit_path(uuid).with_suffix(".exit.tmp")):
+            try:
+                stale.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Failed to remove stale exit file %s", stale, exc_info=True)
         self._write_pending_running_file(uuid, task, engine, node=node)
         try:
             rt = self._spawn(
@@ -1412,6 +1501,8 @@ class TaskLauncher:
         for path in (
             self._running_path(uuid),
             self._pid_path(uuid),
+            self._exit_path(uuid),
+            self._exit_path(uuid).with_suffix(".exit.tmp"),
             self._cancel_path(uuid),
         ):
             try:

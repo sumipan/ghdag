@@ -3,7 +3,8 @@
 Contract (README "Runner restart"): queued work is not lost, a task is not
 completed twice, and a task that was running is adopted or relaunched once
 (so it runs at least once and at most twice). A task whose done marker was
-written is closed from the marker and not relaunched.
+written is closed from the marker and not relaunched. A task that ended while
+no runner was watching is closed from its recorded exit code and not run again.
 
 Repeat check (the tests must not depend on timing):
 
@@ -106,8 +107,13 @@ def pid_alive(pid: int) -> bool:
 
 
 class Harness:
-    def __init__(self, root: Path, count: int, blocking: bool) -> None:
+    def __init__(
+        self, root: Path, count: int, blocking: bool, final_exit: int | None = None
+    ) -> None:
         self.root = root
+        self.record_event = "task_failed" if final_exit else "task_complete"
+        self.record_status = "failure" if final_exit else "success"
+        self.expected = TaskOutcome.FAILED_EXIT if final_exit else TaskOutcome.SUCCESS
         self.max_records = 1
         self.queue = root / "q"
         self.queue.mkdir()
@@ -131,6 +137,8 @@ class Harness:
                 parts.append(f"touch {root}/started-{uuid}")
                 parts.append(f"while [ ! -e {root}/release ]; do sleep 0.05; done")
             parts.append(f"echo ok > {result}")
+            if final_exit is not None:
+                parts.append(f"exit {final_exit}")
             lines.append(
                 json.dumps(
                     {
@@ -191,7 +199,7 @@ class Harness:
                 rec = json.loads(line)
             except ValueError:
                 continue  # partly written line
-            if rec.get("uuid") == uuid and rec.get("event_type") == "task_complete" and rec.get("status") == "success":
+            if rec.get("uuid") == uuid and rec.get("event_type") == self.record_event and rec.get("status") == self.record_status:
                 n += 1
         return n
 
@@ -200,7 +208,7 @@ class Harness:
         if running.is_dir() and any(running.iterdir()):
             return False
         return all(
-            interpret_done(read_done_content(self.queue / "done", u)) == TaskOutcome.SUCCESS
+            interpret_done(read_done_content(self.queue / "done", u)) == self.expected
             and 1 <= self.success_records(u) <= self.max_records
             for u in self.uuids
         )
@@ -215,7 +223,7 @@ class Harness:
         done = sorted(p.name for p in (self.queue / "done").iterdir())
         assert done == sorted(self.uuids)
         for u in self.uuids:
-            assert interpret_done(read_done_content(self.queue / "done", u)) == TaskOutcome.SUCCESS
+            assert interpret_done(read_done_content(self.queue / "done", u)) == self.expected
             assert 1 <= self.success_records(u) <= self.max_records
             assert runs[0] <= len(self.runs(u)) <= runs[1], self.runs(u)
         running = self.queue / "running"
@@ -226,8 +234,10 @@ class Harness:
 def make_harness(tmp_path: Path) -> Iterator[Callable[..., Harness]]:
     made: list[Harness] = []
 
-    def make(count: int = 1, blocking: bool = False) -> Harness:
-        h = Harness(tmp_path, count, blocking)
+    def make(
+        count: int = 1, blocking: bool = False, final_exit: int | None = None
+    ) -> Harness:
+        h = Harness(tmp_path, count, blocking, final_exit)
         made.append(h)
         return h
 
@@ -285,7 +295,7 @@ def test_restart_after_kill_while_task_running_adopts_or_relaunches_it_at_most_t
     h.assert_final(runs=(1, 2))
 
 
-def test_restart_after_kill_before_done_marker_relaunches_task_once(make_harness) -> None:
+def test_restart_after_kill_before_done_marker_closes_task_from_recorded_exit_code(make_harness) -> None:
     h = make_harness()
     kill_and_restart(h, "before_marker")
     h.assert_final(runs=(1, 2))
@@ -323,8 +333,8 @@ def test_restart_after_kill_right_after_spawn_does_not_start_second_copy(
     assert wait_until(h.settled), "queue did not settle after restart"
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
-    # After release the adopted task exits without a done marker, so the
-    # restarted runner reruns it once (same as the adopt-while-running case).
+    # After release the adopted task exits without a done marker; the restarted
+    # runner closes it from the recorded exit code (no rerun).
     h.assert_final(runs=(1, 2))
 
 
@@ -339,4 +349,23 @@ def test_restart_after_kill_before_spawn_runs_task_once(make_harness, tmp_path: 
     assert wait_until(h.settled), "queue did not settle after restart"
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
+    h.assert_final(runs=(1, 1))
+
+
+@pytest.mark.parametrize("code", [1, 0])
+def test_task_ending_while_runner_is_down_is_closed_from_exit_code(
+    make_harness, tmp_path: Path, code: int
+) -> None:
+    h = make_harness(blocking=True, final_exit=code)
+    first = h.start("none")
+    started = tmp_path / f"started-{h.uuids[0]}"
+    assert wait_until(started.exists)
+    h.note_groups()
+    first.kill()
+    first.wait(timeout=GUARD)
+    (tmp_path / "release").touch()
+    assert h.pgids
+    assert wait_until(lambda: not any(pid_alive(p) for p in h.pgids)), "task still alive"
+    h.restart_and_settle()
+    assert len(h.runs(h.uuids[0])) == 1
     h.assert_final(runs=(1, 1))

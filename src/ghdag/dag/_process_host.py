@@ -447,13 +447,24 @@ def _with_pid_file(argv: Sequence[str], pid_file: Path) -> list[str]:
     """Wrap *argv* so the started process claims *pid_file* with its own pid.
 
     The redirect runs under noclobber, so an existing file makes the wrapper
-    exit with 75 instead of running the command.
+    exit with 75 instead of running the command.  The wrapper stays alive
+    until the command ends and records its exit status atomically in the
+    ``.exit`` file next to *pid_file*.
     """
+    script = (
+        'set -C; printf "%s\\n" "$$" > "$0" || exit 75; set +C\n'
+        'e=$1; shift\n'
+        '"$@"; rc=$?\n'
+        'printf "%s\\n" "$rc" > "$e.tmp" && mv -f "$e.tmp" "$e"\n'
+        'if [ "$rc" -gt 128 ]; then kill -"$((rc - 128))" "$$"; fi\n'
+        'exit "$rc"'
+    )
     return [
         "/bin/sh",
         "-c",
-        'set -C; printf "%s\\n" "$$" > "$0" || exit 75; exec "$@"',
+        script,
         str(pid_file),
+        str(pid_file.with_suffix(".exit")),
         *argv,
     ]
 

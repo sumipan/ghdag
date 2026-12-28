@@ -32,6 +32,7 @@ class Env:
         self.adopted: dict = {}
         self.failures: list = []
         self.cleaned: list[str] = []
+        self.exit_closed: list[tuple] = []
         self.host = LocalProcessHost()
         cfg = DagConfig(
             exec_jsonl_path=self.q / "exec.jsonl",
@@ -47,6 +48,7 @@ class Env:
             quota_gate_holder=[QuotaGate(self.q / "quota-gate.json")],
             report_failure=lambda *a: self.failures.append(a),
             cleanup_control_files=self.cleaned.append,
+            complete_from_exit=lambda *a: self.exit_closed.append(a) or True,
         )
 
     def task(self, exclusive: bool = False) -> Task:
@@ -76,8 +78,19 @@ class Env:
             if p.pid == pgid:
                 self.kill(p)
 
-    def running(self, pgid: int, interrupted: bool = False) -> Path:
+    def exit_file(self, text: str, suffix: str = ".exit") -> Path:
+        d = self.q / "running"
+        d.mkdir(exist_ok=True)
+        path = d / f"{UUID}{suffix}"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def running(
+        self, pgid: int, interrupted: bool = False, node: str | None = None
+    ) -> Path:
         data: dict = {"pgid": pgid, "started_at": datetime.now(timezone.utc).isoformat()}
+        if node is not None:
+            data["node"] = node
         if interrupted:
             data["interrupted_at"] = datetime.now(timezone.utc).isoformat()
         return self.running_raw(json.dumps(data))
@@ -326,3 +339,88 @@ def test_pending_without_pid_file_exclusive_is_orphaned(env: Env) -> None:
     path = _pending(env)
     env.adopt(env.task(exclusive=True))
     env.assert_orphaned(path)
+
+
+@pytest.mark.parametrize("exclusive", [False, True])
+def test_adopt_dead_group_with_exit_code_is_closed_from_it(env: Env, exclusive: bool) -> None:
+    path = env.running(env.spawn(alive=False))
+    env.exit_file("0\n")
+    assert env.adopt(env.task(exclusive=exclusive)) == []
+    assert [(c[0], c[3]) for c in env.exit_closed] == [(UUID, 0)]
+    assert env.counts() == TaskCounts()
+    assert env.failures == []
+    assert env.done() == set()
+    assert path.exists()  # the callback owns the cleanup
+
+
+@pytest.mark.parametrize("text", ["garbage", "256", "141", "", "-1", "1234"])
+def test_adopt_dead_group_with_unusable_exit_code_reruns(env: Env, text: str) -> None:
+    path = env.running(env.spawn(alive=False))
+    env.exit_file(text)
+    env.adopt(env.task())
+    assert env.exit_closed == []
+    env.assert_rerun_queued(path)
+
+
+@pytest.mark.parametrize("text", ["garbage", "256", "141", ""])
+def test_adopt_dead_exclusive_with_unusable_exit_code_orphans(env: Env, text: str) -> None:
+    path = env.running(env.spawn(alive=False))
+    env.exit_file(text)
+    env.adopt(env.task(exclusive=True))
+    assert env.exit_closed == []
+    env.assert_orphaned(path)
+
+
+def test_exit_code_255_is_unusable_on_ssh_node(env: Env) -> None:
+    path = env.running(env.spawn(alive=False), node="n1")
+    env.exit_file("255\n")
+    env.adopt(env.task())
+    assert env.exit_closed == []
+    env.assert_rerun_queued(path)
+
+
+def test_exit_code_255_is_used_without_node(env: Env) -> None:
+    env.running(env.spawn(alive=False))
+    env.exit_file("255\n")
+    env.adopt(env.task())
+    assert [c[3] for c in env.exit_closed] == [255]
+
+
+def test_interrupted_task_with_exit_code_is_rerun(env: Env) -> None:
+    path = env.running(env.spawn(alive=False), interrupted=True)
+    env.exit_file("0\n")
+    env.adopt(env.task())
+    assert env.exit_closed == []
+    env.assert_rerun_queued(path)
+
+
+def test_pending_with_dead_pid_and_exit_code_is_closed_from_it(env: Env) -> None:
+    pid = env.spawn(alive=False)
+    env.running_raw(json.dumps({"started_at": datetime.now(timezone.utc).isoformat()}))
+    (env.q / "running" / f"{UUID}.pid").write_text(f"{pid}\n")
+    env.exit_file("1\n")
+    env.adopt(env.task())
+    assert [c[3] for c in env.exit_closed] == [1]
+
+
+def test_reap_closes_adopted_task_from_exit_code(env: Env) -> None:
+    pgid = env.spawn()
+    env.running(pgid)
+    env.adopt(env.task())
+    env.kill_pgid(pgid)
+    env.wait_gone(pgid)
+    env.exit_file("0\n")
+    env.adopter.reap()
+    assert UUID not in env.adopted
+    assert [(c[0], c[3]) for c in env.exit_closed] == [(UUID, 0)]
+    assert env.counts() == TaskCounts()
+
+
+def test_rerun_removes_exit_files(env: Env) -> None:
+    path = env.running(env.spawn(alive=False))
+    exit_path = env.exit_file("garbage")
+    tmp_path = env.exit_file("0\n", ".exit.tmp")
+    env.adopt(env.task())
+    env.assert_rerun_queued(path)
+    assert not exit_path.exists()
+    assert not tmp_path.exists()

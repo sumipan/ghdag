@@ -135,7 +135,7 @@ ghdag run jobs/exec.jsonl   # long-running; stop with Ctrl-C (SIGINT) or SIGTERM
 | `audit.jsonl` | `AuditHooks`, `ghdag.io.audit`, git sinks | `ghdag audit-query`, `ghdag.io.read_audit_records`, Web UI | Who asked for a task, where it ran and how it ended, with correlation IDs and `stderr_path` ([Audit records](#audit-records)); rotated by size |
 | `metrics.jsonl`, `task-records/<uuid>.jsonl` | `ghdag run`; running tasks | people; the runner | One metrics record per finished task; records a running task appends, which the runner forwards to `audit.jsonl` and then removes |
 | `done/<uuid>` | the runner | dispatcher, `ghdag status`, `ghdag dag recover`, Web UI | [Done marker](#done-markers): `0` or a failure class |
-| `running/<uuid>.json`, `cancel/<uuid>` | the runner at launch; `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner, `ghdag status --running` | `started_at`, `pgid` (added once the process has started), optional `interrupted_at` and `interrupted_reruns`, removed when the task exits; `running/<uuid>.pid` holds the process id written by the task process itself; an empty cancel request |
+| `running/<uuid>.json`, `cancel/<uuid>` | the runner at launch; `ghdag dag cancel`, `ghdag.dag.request_cancel`, Web UI | the runner, `ghdag status --running` | `started_at`, `pgid` (added once the process has started), optional `interrupted_at` and `interrupted_reruns`, removed when the task exits; `running/<uuid>.pid` holds the process id written by the task process itself; `running/<uuid>.exit` holds the exit status of the command, written by the task wrapper when the command ends and removed when the task is closed; an empty cancel request |
 | `events/<uuid>.jsonl`, `stderr/<uuid>/` | the runner | Web UI progress, people | Engine stream events; redacted stderr of failed tasks ([details](#reviewing-task-runs)) |
 | `fanout-pending/`, `quota-waiting/`, `redo/`, `.sessions/` | the runner | the runner, `resume_from` steps | Children a fan-out parent waits for; engines a task waits on after `wait_quota`; [redo](#runner-lifecycle) state; engine session IDs |
 | `quota-gate.json`, `quota-gate.json.lock` | `QuotaGate`, `ghdag quota` | launch admission | [Quota state](#quota-state-quota-gatejson) and its lock file |
@@ -999,10 +999,12 @@ If any variable below is set, even to an empty string, every `ghdag` command sto
 | Corrupt or unreadable | `ORPHANED_ON_RESTART` | `ORPHANED_ON_RESTART` |
 | Launch recorded (no `pgid`), process not started | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
 | Process still alive | Adopt it; if `interrupted_at` was recorded at shutdown, stop it (SIGTERM, then SIGKILL after `kill_grace`, 10 s) and relaunch | Adopt (keep running) |
-| Process dead | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
+| Process dead, recorded exit code usable | Close with that outcome | Close with that outcome |
+| Process dead, no usable exit code | Relaunch | `ORPHANED_ON_RESTART` (not rerun) |
 
-- A relaunch reuses the task UUID once and sets `GHDAG_PREVIOUS_ATTEMPT=interrupted`; a task interrupted again is closed with `ORPHANED_ON_RESTART`. The new runner does not own the output or exit code of an adopted process; when that process exits, the same rules apply as for a dead one.
-- Non-exclusive commands may therefore run twice (at least once, at most twice). Make them tolerate a second run, and use `GHDAG_PREVIOUS_ATTEMPT` to handle leftovers.
+- A relaunch reuses the task UUID once and sets `GHDAG_PREVIOUS_ATTEMPT=interrupted`; a task interrupted again is closed with `ORPHANED_ON_RESTART`. The new runner does not own the output of an adopted process; when that process exits, the same rules apply as for a dead one, including the recorded exit code.
+- The exit code is not used (the task is relaunched or orphaned as in the last row) when `interrupted_at` was recorded at shutdown, for engine tasks (their outcome is decided from output that is lost), for shell tasks whose result was the captured stdout (no `result_path`-file with content), when the code is `141` (`SIGPIPE`, the output pipe died with the runner), and when it is `255` on an SSH node (a connection failure). Known limit: a shell task that does not die from `SIGPIPE` but exits non-zero because its output pipe closed with the runner (for example a program that catches `EPIPE`) is closed as failed instead of relaunched.
+- Without a usable exit code, non-exclusive commands may run twice (at least once, at most twice). Make them tolerate a second run, and use `GHDAG_PREVIOUS_ATTEMPT` to handle leftovers.
 
 ### Records
 

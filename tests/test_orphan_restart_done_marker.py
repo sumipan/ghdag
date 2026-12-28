@@ -210,18 +210,39 @@ def _run_to_exit(launcher, uuid: str) -> None:
     launcher.check_completions()
 
 
-def test_crash_before_marker_leaves_task_open_and_reruns(tmp_path: Path) -> None:
-    uuid = str(uuid_mod.uuid4())
-    task = Task(uuid=uuid, command="true")
+def _crash_before_marker(tmp_path: Path, task: Task):
     launcher, config = _launcher(tmp_path, _DyingHooks())
-    assert launcher.launch(uuid, task) is True
-    running = tmp_path / "running" / f"{uuid}.json"
+    assert launcher.launch(task.uuid, task) is True
+    running = tmp_path / "running" / f"{task.uuid}.json"
     assert running.is_file()
     with pytest.raises(_Died):
-        _run_to_exit(launcher, uuid)
+        _run_to_exit(launcher, task.uuid)
     # The terminal hook runs before the marker, so a crash there leaves no marker.
-    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert not (Path(config.exec_done_dir) / task.uuid).exists()
     assert running.is_file()
+    return config
+
+
+def test_crash_before_marker_closes_task_from_recorded_exit_code(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    task = Task(uuid=uuid, command="true")
+    config = _crash_before_marker(tmp_path, task)
+    assert (tmp_path / "running" / f"{uuid}.exit").read_text() == "0\n"
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert [u for u, _ in hooks.successes] == [uuid]
+    assert (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is False
+    assert list((tmp_path / "running").iterdir()) == []
+
+
+def test_crash_before_marker_without_exit_file_reruns(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    task = Task(uuid=uuid, command="true")
+    config = _crash_before_marker(tmp_path, task)
+    (tmp_path / "running" / f"{uuid}.exit").unlink()
 
     hooks = _RecordingHooks()
     launcher2, _ = _launcher(tmp_path, hooks)
@@ -229,6 +250,59 @@ def test_crash_before_marker_leaves_task_open_and_reruns(tmp_path: Path) -> None
     assert hooks.successes == []
     assert not (Path(config.exec_done_dir) / uuid).exists()
     assert read_counts(tmp_path, uuid).rerun_pending is True
+
+
+def test_engine_task_with_exit_code_is_relaunched(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    task = Task(uuid=uuid, command="true", engine="claude")
+    launcher, config = _launcher(tmp_path, _DyingHooks())
+    assert launcher.launch(uuid, task) is True
+    launcher._running[uuid].proc.wait()
+    (tmp_path / "running" / f"{uuid}.exit").write_text("0\n")
+    launcher._running.clear()
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert hooks.successes == []
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is True
+
+
+def test_shell_task_with_empty_result_file_is_relaunched(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    result = tmp_path / "result.txt"
+    task = Task(uuid=uuid, command="true", result_path=str(result))
+    launcher, config = _launcher(tmp_path, _DyingHooks())
+    assert launcher.launch(uuid, task) is True
+    launcher._running[uuid].proc.wait()
+    result.write_text("")
+    (tmp_path / "running" / f"{uuid}.exit").write_text("0\n")
+    launcher._running.clear()
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert hooks.successes == []
+    assert not (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is True
+
+
+def test_leftover_exit_file_is_removed_before_launch(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    task = Task(uuid=uuid, command="sleep 30")
+    launcher, _ = _launcher(tmp_path, _RecordingHooks())
+    running = tmp_path / "running"
+    running.mkdir(parents=True, exist_ok=True)
+    (running / f"{uuid}.exit").write_text("0\n")
+    (running / f"{uuid}.exit.tmp").write_text("0\n")
+    assert launcher.launch(uuid, task) is True
+    try:
+        assert not (running / f"{uuid}.exit").exists()
+        assert not (running / f"{uuid}.exit.tmp").exists()
+    finally:
+        launcher._process_host.kill_tree(launcher._running[uuid].proc)
+        launcher._running[uuid].proc.wait()
 
 
 def test_normal_completion_removes_running_file_and_records_once(tmp_path: Path) -> None:
@@ -239,4 +313,6 @@ def test_normal_completion_removes_running_file_and_records_once(tmp_path: Path)
     assert launcher.launch(uuid, task) is True
     _run_to_exit(launcher, uuid)
     assert not (tmp_path / "running" / f"{uuid}.json").exists()
+    assert not (tmp_path / "running" / f"{uuid}.exit").exists()
+    assert not (tmp_path / "running" / f"{uuid}.exit.tmp").exists()
     assert [u for u, _ in hooks.successes] == [uuid]

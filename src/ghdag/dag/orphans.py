@@ -58,6 +58,7 @@ class OrphanAdopter:
         cleanup_control_files: Callable[[str], None],
         report_success: Callable[[str, Task, TaskMetrics], None] | None = None,
         report_cancelled: Callable[[str, Task], None] | None = None,
+        complete_from_exit: Callable[[str, Task, float, int], bool] | None = None,
     ) -> None:
         self._config = config
         self._process_host = process_host
@@ -68,6 +69,7 @@ class OrphanAdopter:
         self._cleanup_control_files = cleanup_control_files
         self._report_success = report_success or (lambda *_a: None)
         self._report_cancelled = report_cancelled or (lambda *_a: None)
+        self._complete_from_exit = complete_from_exit
 
     def _state_dir(self) -> Path:
         return Path(self._config.exec_done_dir).parent
@@ -87,6 +89,8 @@ class OrphanAdopter:
                 raw_marker = read_done_content(Path(self._config.exec_done_dir), uuid)
                 if raw_marker is not None:
                     self._close_already_done(uuid, at.task, at.started_at, raw_marker)
+                elif self._close_from_exit_code(uuid, at.task, at.started_at, at.node):
+                    pass
                 elif at.task.annotations.get("_exclusive") == "true":
                     self._finish_orphan(uuid, at.task, at.started_at)
                 else:
@@ -210,6 +214,8 @@ class OrphanAdopter:
                 )
                 adopted_uuids.append(uuid)
                 logger.info("adopt_orphans: adopted live task %s (pgid=%s)", uuid, pgid)
+            elif self._close_from_exit_code(uuid, task, started_at, node_name):
+                continue
             elif task.annotations.get("_exclusive") == "true":
                 logger.info(
                     "adopt_orphans: task %s already dead (pgid=%s) — closing as orphan",
@@ -223,6 +229,41 @@ class OrphanAdopter:
 
     def _pid_path(self, uuid: str) -> Path:
         return self._state_dir() / "running" / f"{uuid}.pid"
+
+    def _exit_path(self, uuid: str) -> Path:
+        return self._running_path(uuid).with_suffix(".exit")
+
+    def _recorded_exit_code(self, uuid: str, node: str | None) -> int | None:
+        """Return the exit code recorded by the task wrapper, if usable."""
+        try:
+            text = self._exit_path(uuid).read_text(encoding="ascii").strip()
+        except (OSError, ValueError):
+            return None
+        if not (1 <= len(text) <= 3 and text.isascii() and text.isdigit()):
+            return None
+        code = int(text)
+        if code > 255:
+            return None
+        if code == 141:
+            return None
+        if code == 255 and node is not None:
+            return None
+        return code
+
+    def _close_from_exit_code(
+        self, uuid: str, task: Task, started_at: float, node: str | None,
+    ) -> bool:
+        if self._complete_from_exit is None:
+            return False
+        code = self._recorded_exit_code(uuid, node)
+        if code is None:
+            return False
+        closed = self._complete_from_exit(uuid, task, started_at, code)
+        if closed:
+            logger.info(
+                "adopt_orphans: task %s closed from recorded exit code %d", uuid, code,
+            )
+        return closed
 
     def _pending_pgid(self, uuid: str) -> int | None:
         """Resolve the process group of a launch recorded before the process started.
@@ -362,6 +403,8 @@ class OrphanAdopter:
             )
             running_path.unlink(missing_ok=True)
             running_path.with_suffix(".pid").unlink(missing_ok=True)
+            running_path.with_suffix(".exit").unlink(missing_ok=True)
+            running_path.with_suffix(".exit.tmp").unlink(missing_ok=True)
             try:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:

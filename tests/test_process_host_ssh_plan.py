@@ -574,3 +574,34 @@ def test_existing_pid_file_stops_command(tmp_path):
     assert proc.returncode == 75
     assert not marker.exists()
     assert pid_file.read_text() == "-"
+
+
+def _run_with_pid_file(tmp_path, command):
+    host = LocalProcessHost()
+    pid_file = tmp_path / "t.pid"
+    proc = host.start(
+        command, cwd=str(tmp_path), env=dict(os.environ),
+        capture_stdout=False, pid_file=pid_file,
+    )
+    proc.communicate(timeout=30)
+    return proc
+
+
+def test_wrapper_records_exit_code_and_keeps_return_code(tmp_path):
+    proc = _run_with_pid_file(tmp_path, "exit 3")
+    assert proc.returncode == 3
+    assert (tmp_path / "t.exit").read_text() == "3\n"
+    assert not (tmp_path / "t.exit.tmp").exists()
+
+
+def test_wrapper_keeps_negative_return_code_for_signal(tmp_path):
+    proc = _run_with_pid_file(tmp_path, "kill -TERM $$; sleep 5")
+    assert proc.returncode == -15
+    assert not (tmp_path / "t.exit.tmp").exists()
+
+
+def test_claimed_pid_file_leaves_no_exit_file(tmp_path):
+    (tmp_path / "t.pid").write_text("-")
+    proc = _run_with_pid_file(tmp_path, "exit 0")
+    assert proc.returncode == 75
+    assert not (tmp_path / "t.exit").exists()
