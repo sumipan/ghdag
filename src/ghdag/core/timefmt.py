@@ -5,20 +5,24 @@ Record form (ISO-8601), file name form and display form.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, tzinfo
+from datetime import date, datetime, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 __all__ = [
     "FILE_STAMP_COMPACT",
+    "FILE_STAMP_LOCAL_T",
     "FILE_STAMP_ROTATE",
     "FILE_STAMP_UTC_MICRO",
     "FILE_STAMP_UTC_Z",
     "display_ts",
     "file_stamp",
+    "record_date",
     "record_epoch",
+    "record_epoch_local",
     "record_now",
     "record_ts",
     "record_utc",
+    "record_utc_z",
     "resolve_tz",
 ]
 
@@ -26,8 +30,11 @@ FILE_STAMP_COMPACT = "%Y%m%d%H%M%S"
 FILE_STAMP_UTC_Z = "%Y%m%dT%H%M%SZ"
 FILE_STAMP_UTC_MICRO = "%Y%m%dT%H%M%S.%fZ"
 FILE_STAMP_ROTATE = "%Y-%m-%dT%H-%M-%S"
+FILE_STAMP_LOCAL_T = "%Y%m%dT%H%M%S"
 
-_FILE_STAMP_PATTERNS = frozenset({FILE_STAMP_COMPACT, FILE_STAMP_UTC_Z, FILE_STAMP_UTC_MICRO, FILE_STAMP_ROTATE})
+_FILE_STAMP_PATTERNS = frozenset(
+    {FILE_STAMP_COMPACT, FILE_STAMP_UTC_Z, FILE_STAMP_UTC_MICRO, FILE_STAMP_ROTATE, FILE_STAMP_LOCAL_T}
+)
 
 
 def resolve_tz(tz_name: str | None) -> tzinfo:
@@ -55,6 +62,21 @@ def record_epoch(epoch: float, tz: tzinfo = timezone.utc) -> str:
 def record_utc(dt: datetime) -> str:
     """ISO-8601 of an aware instant converted to UTC."""
     return dt.astimezone(timezone.utc).isoformat()
+
+
+def record_date(d: date) -> str:
+    """ISO-8601 date (YYYY-MM-DD)."""
+    return d.isoformat()
+
+
+def record_epoch_local(epoch: float) -> str:
+    """Epoch seconds in the machine local offset valid at that instant, as ISO-8601."""
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).astimezone().isoformat()
+
+
+def record_utc_z(dt: datetime) -> str:
+    """UTC, whole seconds, with a Z suffix."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def file_stamp(dt: datetime, pattern: str = FILE_STAMP_COMPACT) -> str:

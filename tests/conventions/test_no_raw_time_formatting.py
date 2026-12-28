@@ -2,7 +2,8 @@ import ast
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SCANNED_DIRS = [_ROOT / "src" / "ghdag" / "dag", _ROOT / "src" / "ghdag" / "io"]
+_SCANNED_DIRS = [_ROOT / "src" / "ghdag"]
+_OWNER = "src/ghdag/core/timefmt.py"
 _ATTRS = {"strftime", "isoformat"}
 
 # repo-relative path -> reason
@@ -26,11 +27,11 @@ def _calls(path: Path) -> list[str]:
     return raw_time_format_calls(path.read_text(encoding="utf-8"), str(path))
 
 
-def test_dag_and_io_use_timefmt_not_raw_formatting() -> None:
+def test_package_uses_timefmt_not_raw_formatting() -> None:
     violations: list[str] = []
     for path in _files():
         rel = path.relative_to(_ROOT).as_posix()
-        if rel in _EXCEPTIONS:
+        if rel == _OWNER or rel in _EXCEPTIONS:
             continue
         violations.extend(f"{rel}: {c}" for c in _calls(path))
     assert not violations, "use ghdag.core.timefmt instead of strftime / isoformat:\n" + "\n".join(violations)

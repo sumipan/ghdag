@@ -48,3 +48,22 @@ def test_display_ts():
 def test_resolve_tz():
     assert tf.resolve_tz("UTC") == ZoneInfo("UTC")
     assert audit.resolve_tz is tf.resolve_tz
+
+
+def test_record_date():
+    from datetime import date
+
+    assert tf.record_date(date(2026, 1, 2)) == "2026-01-02"
+
+
+def test_record_utc_z():
+    assert tf.record_utc_z(T9) == "2026-01-02T03:04:05Z"
+
+
+def test_record_epoch_local():
+    assert tf.record_epoch_local(0) == datetime.fromtimestamp(0, tz=timezone.utc).astimezone().isoformat()
+
+
+def test_file_stamp_local_t():
+    assert tf.file_stamp(T, tf.FILE_STAMP_LOCAL_T) == "20260102T030405"
+    assert "FILE_STAMP_LOCAL_T" in tf.__all__

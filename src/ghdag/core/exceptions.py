@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import sys
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
+
+from ghdag.core.timefmt import record_epoch, record_ts
 
 
 class GhdagError(Exception):
@@ -88,7 +90,7 @@ class RateLimitError(GitHubApiError):
     ) -> None:
         self.reset_at = reset_at
         if hint is None and reset_at is not None:
-            hint = datetime.fromtimestamp(reset_at, tz=UTC).isoformat()
+            hint = record_epoch(reset_at)
         super().__init__(message, status_code=status_code, code=code, hint=hint)
 
 
@@ -125,7 +127,7 @@ class EnginePausedError(GhdagError):
         self.reason = reason
         self.resume_at = resume_at
         if hint is None and resume_at is not None:
-            hint = resume_at.isoformat()
+            hint = record_ts(resume_at)
         super().__init__(message, hint=hint)
 
 

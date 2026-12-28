@@ -29,13 +29,14 @@ from ghdag.core.exceptions import (
     GitHubApiError,
 )
 from ghdag.core.ports.forge import ISSUE_CLOSE_REASONS
+from ghdag.core.timefmt import record_utc_z
 from ghdag.io.atomic import atomic_write_text, file_lock
 
 _LOCK_TIMEOUT_SECONDS = 30.0
 
 
 def _utcnow() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return record_utc_z(datetime.now(timezone.utc))
 
 
 class LocalForge:

@@ -5,10 +5,11 @@ from __future__ import annotations
 import json
 import time
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 from ghdag.config.project import resolve_settings
+from ghdag.core.timefmt import record_epoch_local
 from ghdag.io.audit_query import read_task_exit_events
 from ghdag.metrics.parsers import numeric_or_zero
 
@@ -50,7 +51,7 @@ def resolve_audit_path(repo_root: Path) -> Path:
 
 
 def _epoch_to_iso(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).astimezone().isoformat()
+    return record_epoch_local(epoch)
 
 
 def _parse_timestamp_epoch(ts_str: str | None) -> float | None:

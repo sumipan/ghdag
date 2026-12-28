@@ -9,7 +9,6 @@ import re
 import shlex
 import subprocess
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError, RateLimitError
@@ -21,6 +20,7 @@ from ghdag.core.models.workflow import (
     WorkflowConfig,
 )
 from ghdag.core.ports.forge import ForgePort
+from ghdag.core.timefmt import record_epoch
 from ghdag.io.audit import (
     AuditContext,
     append_audit_record,
@@ -73,7 +73,7 @@ _CONTEXT_HOOK_STDERR_TAIL = 500
 
 
 def _epoch_to_iso(ts: int) -> str:
-    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+    return record_epoch(ts)
 
 
 _CONTEXT_HOOK_HINT = "context_hook must exit 0 and print one flat JSON object"

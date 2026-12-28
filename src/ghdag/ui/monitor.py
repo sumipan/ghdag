@@ -12,6 +12,7 @@ from typing import Iterable, Optional, cast
 
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+from ghdag.core.timefmt import display_ts
 from ghdag.io import read_jsonl
 from ghdag.io.done import dep_succeeded, interpret_done, read_done_content
 from ghdag.metrics.parsers import parse_engine_model
@@ -136,7 +137,7 @@ def ts_display(cmd: str) -> str:
     t = max_ts_in_command(cmd)
     if t is None:
         return "\u2014"
-    return t.strftime("%Y-%m-%d %H:%M")
+    return display_ts(t)
 
 
 def task_state(

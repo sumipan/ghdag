@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
+from ghdag.core.timefmt import record_date
 from ghdag.metrics.parsers import numeric_or_zero
 
 _NUMERIC_FIELDS = (
@@ -91,9 +92,9 @@ def summarize(
                 continue
 
             day = parsed["timestamp"][:10]
-            if since is not None and day < since.isoformat():
+            if since is not None and day < record_date(since):
                 continue
-            if until is not None and day > until.isoformat():
+            if until is not None and day > record_date(until):
                 continue
 
             key = _group_key(parsed, group_by)

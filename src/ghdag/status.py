@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError
+from ghdag.core.timefmt import record_epoch
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -422,9 +423,7 @@ def _timing_from_audit(
             if ended is not None:
                 if ended.tzinfo is None:
                     ended = ended.replace(tzinfo=timezone.utc)
-                started_at = datetime.fromtimestamp(
-                    ended.timestamp() - elapsed_f, tz=timezone.utc,
-                ).isoformat()
+                started_at = record_epoch(ended.timestamp() - elapsed_f)
     return started_at, elapsed_f
 
 

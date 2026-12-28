@@ -10,6 +10,7 @@ from typing import Any, NamedTuple
 import yaml
 
 from ghdag.core.exceptions import ConfigError
+from ghdag.core.timefmt import record_date, record_ts
 from ghdag.core.vocabulary import REPLY_BLOCK_INFO, REPLY_STATUS_VALUES
 
 _FENCE_LINE_RE = re.compile(r"^```(\S*)?\s*$")
@@ -367,8 +368,10 @@ def _optional_bool(value: object) -> bool:
 
 def _after_str(value: object) -> str | None:
     # Unquoted ISO 8601 is loaded by yaml.safe_load as datetime/date; keep it as text.
-    if isinstance(value, (datetime, date)):
-        return value.isoformat()
+    if isinstance(value, datetime):
+        return record_ts(value)
+    if isinstance(value, date):
+        return record_date(value)
     return _optional_str(value)
 
 

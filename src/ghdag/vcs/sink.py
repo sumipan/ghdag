@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError, GhdagError
+from ghdag.core.timefmt import FILE_STAMP_LOCAL_T, file_stamp
 from ghdag.io.atomic import file_lock
 from ghdag.io.audit import append_audit_record, now_ts
 
@@ -535,7 +536,7 @@ class GitSink:
             )
         changed = self._git("diff", "--name-only", f"{upstream}...HEAD").stdout.split()
         inbox = self.repo_root / "inbox"
-        stamp = datetime.now().astimezone().strftime("%Y%m%dT%H%M%S")
+        stamp = file_stamp(datetime.now().astimezone(), FILE_STAMP_LOCAL_T)
         saved: list[Path] = []
         for rel in changed:
             show = subprocess.run(

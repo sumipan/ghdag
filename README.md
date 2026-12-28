@@ -1099,7 +1099,7 @@ Every Python module under `src/ghdag/`.
 | `core/reply_block.py` | Reply-block parsing (`ReplyBlockError`) |
 | `core/result_text.py` | What counts as an empty result, and for which engines it is a failure |
 | `core/stall_guard.py` | Stall detection for cursor tasks (`StallTracker`) |
-| `core/timefmt.py` | Turning a time into a string: record (ISO-8601), file name and display forms, and `resolve_tz` |
+| `core/timefmt.py` | Turning a time into a string: record (ISO-8601, ISO date and UTC `Z` whole-second), file name and display forms, and `resolve_tz` |
 | `core/vocabulary.py` | Done markers, queue file naming, reply-block and fan-out conventions |
 | `core/models/__init__.py` | Package marker |
 | `core/models/dag.py` | `Task`, `DagConfig` |

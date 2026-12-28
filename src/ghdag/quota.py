@@ -13,6 +13,7 @@ from typing import Any, Callable, Literal, NoReturn, cast
 from ghdag.config.env import ghdag_quota_view
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import QuotaWindow
+from ghdag.core.timefmt import record_now, record_utc
 from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import append_audit_record
 
@@ -926,7 +927,7 @@ class QuotaGate:
         try:
             append_audit_record(self._audit_path, {
                 **record,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": record_now(),
             })
         except OSError:
             return
@@ -962,7 +963,7 @@ def _aware_now(now: datetime | None) -> datetime:
 def _iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return value.astimezone(timezone.utc).isoformat()
+    return record_utc(value)
 
 
 def _parse_dt(raw: str, field_name: str) -> datetime:
@@ -1599,7 +1600,7 @@ def _audit_quota_report_skipped(
                 "line": line[:200],
                 "reason": reason,
                 "correlation_id": task_uuid,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": record_now(),
             },
         )
     except OSError:

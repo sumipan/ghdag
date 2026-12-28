@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import GhdagError
+from ghdag.core.timefmt import record_ts
 from ghdag.io import exec_jsonl
 from ghdag.io.done import load_done_from_dir
 from ghdag.llm.quota_probe import probe_quota_windows
@@ -136,7 +137,7 @@ def cmd_quota_probe(args) -> None:
         "engine": result.engine,
         "model": result.model,
         "recorded": True,
-        "observed_at": observed_at.isoformat(),
+        "observed_at": record_ts(observed_at),
         "returncode": result.returncode,
         "usage": _usage_to_json(usage),
     }
@@ -191,9 +192,9 @@ def cmd_quota_status(args) -> None:
             # Keep the pre-drain status contract while adding the explicit
             # quota_status name and drain/run counters.
             "status": quota_state.status if quota_state else "available",
-            "observed_at": quota_state.observed_at.isoformat() if quota_state else None,
+            "observed_at": record_ts(quota_state.observed_at) if quota_state else None,
             "resume_at": (
-                quota_state.resume_at.isoformat()
+                record_ts(quota_state.resume_at)
                 if quota_state and quota_state.resume_at
                 else None
             ),
@@ -248,12 +249,12 @@ def _usage_to_json(usage: EngineUsage | None) -> dict | None:
     if usage is None:
         return None
     return {
-        "observed_at": usage.observed_at.isoformat(),
+        "observed_at": record_ts(usage.observed_at),
         "windows": [
             {
                 "window_minutes": window.window_minutes,
                 "used_percent": window.used_percent,
-                "resets_at": window.resets_at.isoformat(),
+                "resets_at": record_ts(window.resets_at),
             }
             for window in usage.windows
         ],
@@ -266,8 +267,8 @@ def _report_to_dict(result) -> dict:
         "status": result.status,
         "applied": result.applied,
         "stale_ignored": result.stale_ignored,
-        "observed_at": result.observed_at.isoformat(),
-        "resume_at": result.resume_at.isoformat() if result.resume_at else None,
+        "observed_at": record_ts(result.observed_at),
+        "resume_at": record_ts(result.resume_at) if result.resume_at else None,
         "reason": result.reason,
     }
 

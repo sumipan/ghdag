@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ghdag.core.timefmt import record_now
 from ghdag.io.atomic import atomic_write_text
 
 
@@ -40,7 +41,7 @@ class SessionStore:
         payload: dict[str, object] = {
             "engine": engine,
             "session_id": session_id,
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": record_now(),
             "resumed": resumed,
         }
         if cwd is not None:
