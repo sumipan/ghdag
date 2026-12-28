@@ -1345,7 +1345,7 @@ class TaskLauncher:
             engine, model = parse_engine_model(task.command)
         else:
             model = task.model
-        if engine in ENGINE_SPECS:
+        if engine in ENGINE_SPECS and engine != "shell":
             logger.info(
                 "adopt_orphans: engine task %s keeps restart behavior "
                 "(recorded exit code %d not used)",

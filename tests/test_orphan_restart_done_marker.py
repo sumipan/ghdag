@@ -288,6 +288,44 @@ def test_shell_task_with_empty_result_file_is_relaunched(tmp_path: Path) -> None
     assert read_counts(tmp_path, uuid).rerun_pending is True
 
 
+def test_explicit_shell_engine_task_is_closed_from_exit_code_zero(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    result = tmp_path / "result.txt"
+    task = Task(uuid=uuid, command="true", engine="shell", result_path=str(result))
+    launcher, config = _launcher(tmp_path, _DyingHooks())
+    assert launcher.launch(uuid, task) is True
+    launcher._running[uuid].proc.wait()
+    result.write_text("output\n")
+    (tmp_path / "running" / f"{uuid}.exit").write_text("0\n")
+    launcher._running.clear()
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert [u for u, _ in hooks.successes] == [uuid]
+    assert (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is False
+
+
+def test_explicit_shell_engine_task_is_closed_from_nonzero_exit_code(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    result = tmp_path / "result.txt"
+    task = Task(uuid=uuid, command="true", engine="shell", result_path=str(result))
+    launcher, config = _launcher(tmp_path, _DyingHooks())
+    assert launcher.launch(uuid, task) is True
+    launcher._running[uuid].proc.wait()
+    (tmp_path / "running" / f"{uuid}.exit").write_text("3\n")
+    launcher._running.clear()
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert hooks.successes == []
+    assert (Path(config.exec_done_dir) / uuid).exists()
+    assert read_counts(tmp_path, uuid).rerun_pending is False
+    assert "EXIT_CODE: 3" in result.read_text()
+
+
 def test_leftover_exit_file_is_removed_before_launch(tmp_path: Path) -> None:
     uuid = str(uuid_mod.uuid4())
     task = Task(uuid=uuid, command="sleep 30")
