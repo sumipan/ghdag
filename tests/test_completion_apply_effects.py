@@ -503,3 +503,17 @@ def test_marked_shell_timeout_still_counts(env):
 def test_marked_llm_failure_still_counts(env):
     env.run(_marked(env, engine="claude", returncode=1))
     assert env.services.circuit_breaker.consecutive_failures == 1
+
+
+def test_claude_two_result_events_set_result_event_count(env):
+    stdout = "\n".join(
+        json.dumps({"type": "result", "result": t}) for t in ("one", "two")
+    ).encode()
+    env.run(env.ctx("fine\n", engine="claude", stdout=stdout))
+    metrics = env.hooks.calls[0][1][1]
+    assert metrics.result_event_count == 2
+
+
+def test_engine_without_counter_leaves_result_event_count_none(env):
+    env.run(env.ctx("fine\n"))
+    assert env.hooks.calls[0][1][1].result_event_count is None

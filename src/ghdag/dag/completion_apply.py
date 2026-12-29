@@ -252,6 +252,12 @@ def _build_completion_metrics(
     session_id = adapter.extract_session_id(
         exit_ctx.stdout_data, exit_ctx.stderr_bytes
     )
+    count_fn = getattr(adapter, "extract_result_event_count", None)
+    result_event_count = (
+        count_fn(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
+        if count_fn is not None
+        else None
+    )
     return TaskMetrics(
         uuid=uuid,
         engine=exit_ctx.engine,
@@ -273,6 +279,7 @@ def _build_completion_metrics(
         num_turns=usage.num_turns if usage else None,
         session_id=session_id,
         token_count_version=usage.token_count_version if usage else None,
+        result_event_count=result_event_count,
     )
 
 

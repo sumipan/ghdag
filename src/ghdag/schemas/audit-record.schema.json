@@ -90,6 +90,11 @@
       "type": "string",
       "pattern": "^([0-9a-f]{64}|unknown)$",
       "description": "SHA-256 of the result file when the terminal record was written, or unknown (no file, or the task never ran)."
+    },
+    "result_event_count": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Number of result events in the engine output. Written for claude on terminal task lines and llm_call lines; left out for other engines."
     }
   },
   "examples": [

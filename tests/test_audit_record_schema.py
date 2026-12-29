@@ -313,3 +313,27 @@ def test_requested_by_is_optional_property(validator):
     old = {k: v for k, v in example.items() if k != "requested_by"}
     assert validator.is_valid(old)
     assert validator.is_valid({**old, "requested_by": "alice"})
+
+
+def test_result_event_count_from_real_writers_validates(tmp_path, validator):
+    p = tmp_path / "audit.jsonl"
+    write_task_exit_audit(
+        p, event_type="task_complete", uuid="u", status="success",
+        result_event_count=2,
+    )
+    write_llm_audit_log(p, engine="claude", model="m", exit_code=0, result_event_count=2)
+    lines = _lines(p)
+    assert [r["result_event_count"] for r in lines] == [2, 2]
+    for rec in lines:
+        validator.validate(rec)
+
+
+@pytest.mark.parametrize("bad", [-1, "2"])
+def test_result_event_count_bad_value_is_refused(tmp_path, validator, bad):
+    p = tmp_path / "audit.jsonl"
+    write_task_exit_audit(
+        p, event_type="task_complete", uuid="u", status="success",
+        result_event_count=2,
+    )
+    rec = {**_lines(p)[0], "result_event_count": bad}
+    assert list(validator.iter_errors(rec))

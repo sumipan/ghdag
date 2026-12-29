@@ -77,3 +77,4 @@ class TaskMetrics:
     num_turns: int | None = None
     session_id: str | None = None
     token_count_version: int | None = None
+    result_event_count: int | None = None

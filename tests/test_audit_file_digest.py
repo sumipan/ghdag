@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -235,3 +236,18 @@ def test_redo_record_hashes_result_from_before_rewind(tmp_path):
     rec = [r for r in records(env.audit) if r["event_type"] == "task_rejected"][-1]
     assert rec["result_sha256"] == sha(b"rejected reply")
     assert not result.exists()
+
+
+def test_hook_writes_result_event_count_from_metrics(tmp_path, audit):
+    hooks = AuditHooks(audit_path=audit, cwd=tmp_path)
+    task = Task(uuid="u", command="claude -p < order.md | tee result.md")
+    m = replace(metrics(), result_event_count=2)
+    hooks.on_task_success("u", task, m)
+    assert last(audit)["result_event_count"] == 2
+
+
+def test_hook_leaves_out_result_event_count_when_none(tmp_path, audit):
+    hooks = AuditHooks(audit_path=audit, cwd=tmp_path)
+    task = Task(uuid="u", command="claude -p < order.md | tee result.md")
+    hooks.on_task_success("u", task, replace(metrics(), result_event_count=None))
+    assert "result_event_count" not in last(audit)

@@ -313,6 +313,7 @@ def write_llm_audit_log(
     correlation_id: str | None = None,
     timeout_sec: int | None = None,
     request_id: str | None = None,
+    result_event_count: int | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
     """Append one audit log line for the llm subcommand.
@@ -332,6 +333,8 @@ def write_llm_audit_log(
         "exit_code": exit_code,
         "timeout_sec": timeout_sec,
     }
+    if result_event_count is not None:
+        record["result_event_count"] = result_event_count
 
     try:
         append_audit_record(audit_path, record)
@@ -358,6 +361,7 @@ def write_task_exit_audit(
     env_denied_count: int | None = None,
     stderr_path: str | None = None,
     token_count_version: int | None = None,
+    result_event_count: int | None = None,
     order_sha256: str | None = None,
     result_sha256: str | None = None,
     tz_name: str | None = "UTC",
@@ -391,6 +395,8 @@ def write_task_exit_audit(
         record["env_denied_count"] = denied
     if token_count_version is not None:
         record["token_count_version"] = token_count_version
+    if result_event_count is not None:
+        record["result_event_count"] = result_event_count
     if order_sha256 is not None:
         record["order_sha256"] = order_sha256
     if result_sha256 is not None:
