@@ -299,3 +299,39 @@ def test_stream_mode_keeps_original_stream_and_returns_final_text(env):
     assert result.ok
     assert result.raw_stdout == raw
     assert result.body == "final text"
+
+
+LAUNCH_VAR = "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"
+
+
+def _env_dump_cli(env, spec) -> Path:
+    dump = env / f"{spec.name}.env"
+    out = env / f"{spec.name}.out"
+    out.write_text(fixture_stdout(spec))
+    write_fake_cli(env / "bin", spec.cli, f"/usr/bin/env > '{dump}'\n/bin/cat '{out}'")
+    return dump
+
+
+@pytest.mark.parametrize("resume", [None, "sess-1"])
+@pytest.mark.parametrize("parent", [None, "0"])
+def test_claude_launch_env_applied(env, monkeypatch, resume, parent):
+    claude = ENGINE_SPECS["claude"]
+    if parent is None:
+        monkeypatch.delenv(LAUNCH_VAR, raising=False)
+    else:
+        monkeypatch.setenv(LAUNCH_VAR, parent)
+    dump = _env_dump_cli(env, claude)
+    call("hi", route=route_of(claude), cwd=env / "work", timeout=5, resume_session_id=resume)
+    assert f"{LAUNCH_VAR}=1" in dump.read_text().splitlines()
+
+
+@pytest.mark.parametrize("name", ["cursor", "codex"])
+def test_other_engines_do_not_get_launch_env(env, monkeypatch, name):
+    monkeypatch.delenv(LAUNCH_VAR, raising=False)
+    spec = ENGINE_SPECS[name]
+    if not (FIXTURES / name / "success.txt").is_file():
+        pytest.skip("no fixture")
+    dump = _env_dump_cli(env, spec)
+    result = call("hi", route=route_of(spec), cwd=env / "work", timeout=5)
+    assert LAUNCH_VAR not in dump.read_text()
+    assert result.result_event_count is None

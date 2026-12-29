@@ -381,3 +381,14 @@ def test_argv_engine_plain_order_path_unchanged():
         render_exec_command(SHELL, order_path="/tmp/order.md", model=None)
         == "bash -o pipefail /tmp/order.md"
     )
+
+
+@pytest.mark.parametrize("listed", [(), ("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",)])
+def test_container_passes_claude_launch_env_name_once(listed):
+    perm = Permission(sandbox="container", container_image="img:1", container_env=listed)
+    cmd = render(CLAUDE, permission=perm)
+    t = argv(cmd)
+    pairs = [(a, b) for a, b in zip(t, t[1:]) if a == "-e"]
+    assert pairs.count(("-e", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS")) == 1
+    assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1" not in cmd
+    assert perm.container_env == listed

@@ -21,7 +21,13 @@ from typing import cast
 from ghdag.config.project import resolve_settings
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.command import build_llm_cmd
-from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, warn_if_unverified
+from ghdag.core.engine_spec import (
+    ENGINE_SPECS,
+    EngineSpec,
+    InputMode,
+    engine_launch_env,
+    warn_if_unverified,
+)
 from ghdag.core.exceptions import ConfigError, EngineCapabilityError, LLMParseError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError
@@ -296,6 +302,7 @@ class LLMResult:
     attempts: int = 1
     quota_reported: bool = False
     additional_tags: dict[str, str] = field(default_factory=dict)
+    result_event_count: int | None = None
 
     @property
     def ok(self) -> bool:
@@ -386,6 +393,10 @@ def _complete_result(
         failure_class = adapter.classify_failure(
             run.returncode, stdout_bytes, stderr_bytes
         )
+    count_fn = getattr(adapter, "extract_result_event_count", None)
+    result_event_count = (
+        count_fn(stdout_bytes, stderr_bytes) if count_fn is not None else None
+    )
     error = adapter.extract_error(stdout_bytes, stderr_bytes)
     if error is not None:
         return LLMResult(
@@ -401,6 +412,7 @@ def _complete_result(
             usage=adapter.extract_token_usage(stdout_bytes, stderr_bytes),
             engine_used=engine,
             model_used=model,
+            result_event_count=result_event_count,
         )
     extracted = adapter.extract_result_text(stdout_bytes, stderr_bytes).decode("utf-8")
     if permission.output_format == "json" and run.raw_stdout is not None:
@@ -421,6 +433,7 @@ def _complete_result(
         usage=usage,
         engine_used=engine,
         model_used=model,
+        result_event_count=result_event_count,
     )
 
 
@@ -435,7 +448,7 @@ def _resolve_permission(
 
 
 def extract_stream_result(stdout: str) -> str:
-    """Extract the final result text from stream-json JSONL (shared with claude_json)."""
+    """Extract the joined result text of all result events from stream-json JSONL (shared with claude_json)."""
     from ghdag.llm.adapters.claude_json import extract_stream_result as _impl
 
     return _impl(stdout)
@@ -690,6 +703,9 @@ def _call_once(
             logger.warning(
                 "%s isolation skipped (auth.json missing at %s)", engine, auth_path
             )
+    launch_env = engine_launch_env(engine)
+    if launch_env:
+        run_kwargs["env"] = {**run_kwargs.get("env", os.environ), **launch_env}
     try:
         if spec is not None and spec.stall_guard:
             result = _run_with_stall_guard(cmd, run_kwargs)

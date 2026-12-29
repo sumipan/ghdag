@@ -109,6 +109,7 @@ def cmd_llm(args) -> None:
             correlation_id=args.correlation_id,
             timeout_sec=args.timeout,
             request_id=args.request_id,
+            result_event_count=result.result_event_count,
         )
         if result.latency_ms > 0:
             write_llm_inference_audit(

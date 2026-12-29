@@ -60,6 +60,7 @@ class EngineSpec:
     ignored_permission_attrs: frozenset[str] = frozenset()
     bypass_permission_mode: bool = False
     quota_probe_model: str | None = None
+    launch_env: tuple[tuple[str, str], ...] = ()  # (name, value) set for every process started for the engine
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:
@@ -94,6 +95,7 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         output_adapter="ghdag.llm.adapters.claude_json:ClaudeJsonAdapter",
         permission_flag_builder="ghdag.core.command:_build_claude_flags",
         quota_probe_model="claude-haiku-4-5-20251001",
+        launch_env=(("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1"),),
     ),
     "cursor": EngineSpec(
         name="cursor", cli="cursor-agent",
@@ -155,3 +157,18 @@ ENGINE_SPECS: dict[str, EngineSpec] = {
         bypass_permission_mode=True,
     ),
 }
+
+
+def engine_launch_env(engine: str | None) -> dict[str, str]:
+    """Environment variables set for every process started for ``engine``."""
+    if engine is None:
+        return {}
+    spec = ENGINE_SPECS.get(engine)
+    if spec is None:
+        return {}
+    return dict(spec.launch_env)
+
+
+def launch_env_names() -> frozenset[str]:
+    """Names of ``launch_env`` variables over all registered engines."""
+    return frozenset(name for spec in ENGINE_SPECS.values() for name, _ in spec.launch_env)

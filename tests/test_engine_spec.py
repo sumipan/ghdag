@@ -30,3 +30,11 @@ def test_models_file_restricts(tmp_path, monkeypatch) -> None:
 ])
 def test_unknown_model_output_is_rejected(adapter, stdout: bytes, stderr: bytes, expected: FailureClass) -> None:
     assert adapter.classify_failure(1, stdout, stderr) is expected
+def test_launch_env_field_and_lookup() -> None:
+    from ghdag.core.engine_spec import engine_launch_env, launch_env_names
+    assert {f.name: f.default for f in dataclasses.fields(EngineSpec)}["launch_env"] == ()
+    assert ENGINE_SPECS["claude"].launch_env == (("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "1"),)
+    assert engine_launch_env("claude") == {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+    assert engine_launch_env(None) == {} and engine_launch_env("nope") == {}
+    assert engine_launch_env("cursor") == {} and engine_launch_env("codex") == {}
+    assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" in launch_env_names()

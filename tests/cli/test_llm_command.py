@@ -92,3 +92,22 @@ def test_list_json_output(argv, key, capsys):
     main(["llm", *argv, "--json"])
     data = json.loads(capsys.readouterr().out)
     assert isinstance(data[key], list)
+
+
+def test_llm_call_line_carries_result_event_count(bin_dir, tmp_path):
+    claude = ENGINE_SPECS["claude"]
+    out = tmp_path / "two.out"
+    out.write_text(
+        '{"type":"result","subtype":"success","result":"one","session_id":"s"}\n'
+        '{"type":"result","subtype":"success","result":"two","session_id":"s"}\n'
+    )
+    cli = bin_dir / claude.cli
+    cli.write_text(f"#!/bin/sh\n/bin/cat > /dev/null\n/bin/cat '{out}'\n")
+    cli.chmod(0o755)
+    audit = tmp_path / "audit.jsonl"
+    with pytest.raises(SystemExit) as ei:
+        main(["llm", "hello", "--engine", "claude", "--audit-path", str(audit)])
+    assert ei.value.code == 0
+    records = [json.loads(line) for line in audit.read_text().splitlines()]
+    calls = [r for r in records if "llm_call" in json.dumps(r)]
+    assert any(r.get("result_event_count") == 2 for r in calls)

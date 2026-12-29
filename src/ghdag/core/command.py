@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import re
 import shlex
@@ -11,7 +12,13 @@ from typing import Protocol, cast
 
 from ghdag.core.capabilities import TEXT_ONLY, Permission
 from ghdag.core.container import container_prefix
-from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec, InputMode, PromptFlag
+from ghdag.core.engine_spec import (
+    ENGINE_SPECS,
+    EngineSpec,
+    InputMode,
+    PromptFlag,
+    engine_launch_env,
+)
 from ghdag.core.exceptions import ConfigError, GhdagError
 
 __all__ = [
@@ -353,7 +360,17 @@ def render_exec_command(
                 hint="container sandbox is only supported for stdin-based engines",
             )
         assert permission is not None
-        parts = [*container_prefix(permission), spec.cli]
+        extra = tuple(
+            n for n in engine_launch_env(spec.name) if n not in permission.container_env
+        )
+        container_perm = (
+            dataclasses.replace(
+                permission, container_env=(*permission.container_env, *extra)
+            )
+            if extra
+            else permission
+        )
+        parts = [*container_prefix(container_perm), spec.cli]
     else:
         parts = [spec.cli]
     parts.extend(pre_args)
