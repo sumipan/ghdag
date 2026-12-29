@@ -160,7 +160,7 @@ These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), excep
 
 ### Reply block
 
-A step can end its result with a fenced YAML block whose info string is `ghdag`. If there are several, only the last closed one counts. It is read only when the process exits `0` and the engine output reports no error.
+A step can end its result with a fenced YAML block whose info string is `ghdag`. If there are several, only the last closed one counts. For claude, every reply of the run is joined first (in printed order, a blank line between, empty replies left out), so the last closed block in the joined text counts and its `status` is used: a block in a later reply wins over one in an earlier reply, and a block in the first reply is found when later replies have none. It is read only when the process exits `0` and the engine output reports no error.
 
 ````text
 ```ghdag
@@ -252,6 +252,7 @@ Some work, such as replacing the runner's own code, must not overlap with any ot
 ### Engine output and failure classification
 
 - For claude, cursor and codex tasks with a result path, stdout is read line by line into `events/<uuid>.jsonl`, with secrets redacted.
+- For claude, token usage, session id and error come from the last reply of the run.
 - A failed run whose last non-empty output line ends with `?` (or a language pack suffix) is `INTERACTIVE_PROMPT`: permanent, never retried.
 - `command not found`, `No such file or directory` or `permission denied` for the engine's CLI, or exit `127`, is `ENGINE_ENVIRONMENT_ERROR`. Auth wording (`unauthorized`, `not logged in`, `invalid api key`, ...) is `AUTH`.
 - `QUOTA_EXHAUSTED` pauses the engine in the quota gate until the reported reset time, or for a fixed 18000 seconds (5 hours) when none is given. For cursor `RetriableError:`, `[resource_exhausted]` is a rate limit and other codes are capacity errors; both are retryable engine errors, so they are relaunched while the retry count is below `max_retry` (see "Retry and circuit breaker"); they do not pause the engine.
@@ -277,6 +278,7 @@ Every record has `event_type`, `schema_version` and `timestamp` (UTC). ghdag als
 | Which files belong to the run? | the same terminal records | `order_sha256`, `result_sha256` |
 
 - `requested_by` is given by the caller, and ghdag does not verify it. It is `unknown` when the caller gives none.
+- `result_event_count` (an integer, 0 or more) is on terminal task lines (`task_complete`, `task_failed`, `task_rejected`, `task_empty_result`) and on `llm_call` lines for claude: the number of result events in the engine output. It is left out for other engines.
 - The two hashes are full SHA-256 digests taken when the terminal record is written. After a repair turn or a redo, `order_sha256` is the hash of the original order. A hash is `unknown` when the file cannot be read; `result_sha256` is also `unknown` for `task_dep_failed` and `task_skipped_by_upstream`, whose task never ran.
 
 ### Checking the audit log
@@ -586,6 +588,8 @@ Files and git:
 | `shell` | `bash -o pipefail` | none (pass any model name; runs the order file as a script, no LLM call) |
 
 claude, codex and cursor receive the prompt on stdin; `shell` gets the order path on argv. Any non-empty model ID is passed to the engine CLI, and an unknown model reported by the CLI is classified `REJECTED` (not retried). To restrict models, add [`models.yml`](#models-file-modelsyml). The engine CLI must be on `PATH` (a missing binary is `ENGINE_ENVIRONMENT_ERROR`).
+
+Background commands are turned off for claude: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` (from `EngineSpec.launch_env`) is set in `call`, local tasks, tasks on nodes and the container sandbox. The engine value overrides a value from the parent environment, also after `task_env_deny` and `env_passthrough`. To opt out, register a replaced spec from an `engine_modules` module: `register_engine(replace(ENGINE_SPECS["claude"], launch_env=()))`.
 
 `Permission` (a frozen dataclass) says what an engine may do: `permission_mode="default"`, `output_format="text"` (or `"json"`), `allowed_tools=()`, `disallowed_tools=()`, `stream=False`, `sandbox="off"` (or `"readonly"` / `"container"`), `resume=False`, `web_search=False`, and the container fields `container_image=""`, `container_readonly=False`, `container_mounts=()`, `container_env=()`, `docker_bin="docker"`. Workflow YAML names a preset in `permission`; steps without one get `text_only`. Python code that builds `StepConfig` may pass a `Permission` instead of a name.
 

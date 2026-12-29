@@ -194,6 +194,18 @@ def test_build_ssh_argv_structure(node):
     assert "ghdag-wrap: started" in words[2]
 
 
+def test_build_ssh_argv_exports_engine_env_before_command(node):
+    env = {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}
+    words = shlex.split(build_ssh_argv(node, "u", "true", None, engine_env=env)[-1])
+    assert words[-1] == "export CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1; true"
+
+
+def test_build_ssh_argv_without_engine_env_is_unchanged(node):
+    base = build_ssh_argv(node, "u", "true", None)
+    assert build_ssh_argv(node, "u", "true", None, engine_env=None) == base
+    assert build_ssh_argv(node, "u", "true", None, engine_env={}) == base
+
+
 def test_build_ssh_argv_no_previous_attempt_is_empty_word(node):
     words = shlex.split(build_ssh_argv(node, "u", "true", None)[-1])
     assert words[-3:] == ["u", "", "true"]

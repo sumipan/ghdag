@@ -17,7 +17,7 @@ from pathlib import Path
 
 from ghdag.config.env import set_pending_env_denied_count
 from ghdag.config.project import resolve_settings
-from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, warn_if_unverified
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, engine_launch_env, warn_if_unverified
 from ghdag.core.models.metrics import FailureClass, TaskMetrics, TokenUsage
 from ghdag.core.result_text import is_empty_result_text
 from ghdag.core.stall_guard import (
@@ -205,6 +205,8 @@ def _build_task_env(
     task: Task,
     previous_attempt: str | None = None,
     redo_env: Mapping[str, str] | None = None,
+    *,
+    engine: str | None = None,
 ) -> tuple[dict[str, str], int]:
     env = strip_redo_env(os.environ.copy())
     env[ENV_TASK_UUID] = uuid
@@ -223,6 +225,7 @@ def _build_task_env(
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt
     if redo_env:
         env.update(redo_env)
+    env.update(engine_launch_env(engine))
     return env, denied_count
 
 
@@ -231,6 +234,8 @@ def _task_env(
     task: Task,
     previous_attempt: str | None = None,
     redo_env: Mapping[str, str] | None = None,
+    *,
+    engine: str | None = None,
 ) -> dict[str, str]:
     """Environment for a launched task: the parent's plus the task identity.
 
@@ -240,7 +245,7 @@ def _task_env(
     gets ``GHDAG_REDO_ATTEMPT`` / ``GHDAG_REDO_REASON_PATH`` /
     ``GHDAG_REDO_PREVIOUS_RESULT`` (``redo_env``); other launches get none.
     """
-    env, denied_count = _build_task_env(uuid, task, previous_attempt, redo_env)
+    env, denied_count = _build_task_env(uuid, task, previous_attempt, redo_env, engine=engine)
     set_pending_env_denied_count(denied_count)
     return env
 
@@ -487,7 +492,7 @@ class TaskLauncher:
         if redo_env is None:
             info = self.redo.launch_info(uuid)
             redo_env = info.env() if info is not None else None
-        env = _task_env(uuid, task, previous_attempt, redo_env)
+        env = _task_env(uuid, task, previous_attempt, redo_env, engine=engine)
         if host is None:
             records_path = local_records_path(self._state_dir(), uuid)
             records_path.parent.mkdir(parents=True, exist_ok=True)

@@ -136,6 +136,45 @@ def test_env_policy_denies_matching_variables_except_passthrough(
     assert _done(config, uuid) == DONE_SUCCESS
 
 
+def _fake_cli_env_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str) -> Path:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    out = tmp_path / f"{name}-env.txt"
+    cli = bin_dir / name
+    cli.write_text(f"#!/bin/sh\nenv > {out}\n", encoding="utf-8")
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", raising=False)
+    return out
+
+
+def test_claude_task_gets_launch_env_even_when_denied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write_settings(tmp_path, monkeypatch, "task_env_deny:\n  - 'CLAUDE_*'\n")
+    out = _fake_cli_env_test(tmp_path, monkeypatch, "claude")
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", "0")
+    launcher, _config = _make(tmp_path)
+    uuid, task = _task("claude -p x", engine="claude")
+    assert launcher.launch(uuid, task) is True
+    _wait_file(out, launcher)
+    assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1" in out.read_text().splitlines()
+
+
+def test_shell_task_has_no_launch_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", raising=False)
+    launcher, _config = _make(tmp_path)
+    out = tmp_path / "env.txt"
+    uuid, task = _task(f"sh -c 'env > {out}'", engine="shell")
+    assert launcher.launch(uuid, task) is True
+    _wait_file(out, launcher)
+    names = {line.split("=", 1)[0] for line in out.read_text().splitlines()}
+    assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" not in names
+
+
 def test_per_task_timeout_overrides_config_default(tmp_path: Path) -> None:
     launcher, config = _make(tmp_path, task_timeout=3600.0, kill_grace=2.0)
     uuid, task = _task("sleep 30", annotations={"timeout_sec": "0.2"})

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+from ghdag.core.engine_spec import ENGINE_SPECS, InputMode, launch_env_names
 from ghdag.core.exceptions import ConfigError
 from ghdag.dag._nodes import NodeSpec
 
@@ -101,6 +101,18 @@ def _redo_env_prefix(redo_env: Mapping[str, str]) -> str:
             parts.append(f'{key}="$PWD"/{shlex.quote(value)}')
         else:
             parts.append(f"{key}={shlex.quote(value)}")
+    if not parts:
+        return ""
+    return f"export {' '.join(parts)}; "
+
+
+def _engine_env_prefix(engine_env: Mapping[str, str]) -> str:
+    """Shell ``export`` for engine launch variables (identifier names only)."""
+    parts = [
+        f"{key}={shlex.quote(engine_env[key])}"
+        for key in sorted(engine_env)
+        if key.isidentifier()
+    ]
     if not parts:
         return ""
     return f"export {' '.join(parts)}; "
@@ -393,12 +405,16 @@ def build_ssh_argv(
     command: str,
     previous_attempt: str | None,
     redo_env: Mapping[str, str] | None = None,
+    engine_env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Build argv for ``ssh`` to run *command* on *node*.
 
-    ``redo_env`` (``GHDAG_REDO_*``) is exported to the task command on the node.
+    ``redo_env`` (``GHDAG_REDO_*``) and ``engine_env`` (engine launch
+    variables) are exported to the task command on the node.
     """
     wrapper = build_wrapper_script()
+    if engine_env:
+        command = _engine_env_prefix(engine_env) + command
     if redo_env:
         command = _redo_env_prefix(redo_env) + command
     remote_parts = [
@@ -589,7 +605,10 @@ class SshProcessHost:
         uuid = env[ENV_TASK_UUID]
         previous_attempt = env.get("GHDAG_PREVIOUS_ATTEMPT")
         redo_env = {k: v for k, v in env.items() if k.startswith(_REDO_ENV_PREFIX)}
-        argv = build_ssh_argv(self._node, uuid, body, previous_attempt, redo_env)
+        engine_env = {k: env[k] for k in launch_env_names() if k in env}
+        argv = build_ssh_argv(
+            self._node, uuid, body, previous_attempt, redo_env, engine_env=engine_env
+        )
         stdin_opened = None
         if stdin_path is not None:
             base = Path(cwd) if cwd else Path()
