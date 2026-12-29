@@ -14,8 +14,8 @@ import pytest
 
 from ghdag.core.models.workflow import ORDER_TEMPLATE_VARIABLES, DispatchResult
 from ghdag.forge.local import LocalForge
-from ghdag.pipeline.order import TemplateOrderBuilder
 from ghdag.pipeline.llm_pipeline import build_order_builders
+from ghdag.pipeline.order import TemplateOrderBuilder
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.dispatcher import WorkflowDispatcher
 from ghdag.workflow.loader import load_workflows
