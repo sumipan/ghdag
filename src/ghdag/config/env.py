@@ -71,7 +71,7 @@ def reject_moved_env() -> None:
         f"ghdag no longer reads these environment variables: {moved}",
         code="ENV_MOVED",
         hint=(
-            "unset these variables in the environment that starts ghdag "
+            "unset these variables in the environment that launches the tool "
             "and write the settings under .ghdag/"
         ),
     )
