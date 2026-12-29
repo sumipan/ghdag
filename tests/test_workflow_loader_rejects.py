@@ -331,3 +331,47 @@ def test_redo_is_parsed_into_redo_config(tmp_path):
          "redo": {"from": "a", "max": 2}}
     cfg = load_mutated(tmp_path, with_steps(A, copy.deepcopy(b)))
     assert cfg.handlers["h"].steps[1].redo == RedoConfig(from_step="a", max=2)
+
+
+def _with_hook(hook):
+    return lambda d: d["handlers"]["h"].update(context_hook=hook)
+
+
+@pytest.mark.parametrize(
+    ("hook", "shown", "hint_word"),
+    [
+        ("python3 ${workflow_dir}/hooks/context.py", "${workflow_dir}", "GHDAG_WORKFLOW_DIR"),
+        ("python3 h.py ${issue_number}", "${issue_number}", "last argument"),
+        ("python3 $workflow_dir/h.py", "${workflow_dir}", "GHDAG_WORKFLOW_DIR"),
+        ("python3 ${workflow_dir:-x}/h.py", "${workflow_dir}", "GHDAG_WORKFLOW_DIR"),
+        ('python3 "${workflow_dir}/h.py"', "${workflow_dir}", "GHDAG_WORKFLOW_DIR"),
+        ("python3 ${a_result_filename}", "${a_result_filename}", "compute it in the hook"),
+    ],
+)
+def test_context_hook_template_variable_is_rejected(tmp_path, hook, shown, hint_word):
+    with pytest.raises(ValidationError) as exc:
+        load_mutated(tmp_path, _with_hook(hook))
+    assert exc.value.code == "CONTEXT_HOOK_TEMPLATE_VARIABLE"
+    assert "'h'" in exc.value.message
+    assert shown in exc.value.message
+    assert hint_word in exc.value.hint
+
+
+@pytest.mark.parametrize(
+    "hook",
+    [
+        "python3 ${GHDAG_WORKFLOW_DIR}/h.py",
+        "python3 $GHDAG_WORKFLOW_DIR/h.py",
+        "python3 ${HOME}/h.py",
+        "python3 $workflow_dirx/h.py",
+        "python3 '${workflow_dir}'",
+        "python3 \\$workflow_dir",
+        "python3 $$workflow_dir",
+        "workflow_dir=/x; python3 $workflow_dir/h.py",
+        "export workflow_dir=/x; python3 $workflow_dir/h.py",
+        "python3 ${zz_result_filename}",
+    ],
+)
+def test_context_hook_without_template_variable_loads(tmp_path, hook):
+    cfg = load_mutated(tmp_path, _with_hook(hook))
+    assert cfg.handlers["h"].context_hook == hook

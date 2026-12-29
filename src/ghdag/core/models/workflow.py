@@ -21,6 +21,22 @@ WORKFLOW_KEYS = frozenset(
 )
 TRIGGER_KEYS = frozenset({"label", "handler"})
 HANDLER_KEYS = frozenset({"steps", "on_trigger", "type", "context_hook"})
+# Names ghdag itself puts into the order template context (the README table in
+# "Order templates and `context_hook`" lists them). Per step in `depends`, the context
+# also has `<id>` + each suffix of ORDER_TEMPLATE_STEP_SUFFIXES.
+ORDER_TEMPLATE_VARIABLES = frozenset(
+    {
+        "issue_number",
+        "workflow_name",
+        "handler_name",
+        "workflow_dir",
+        "ts",
+        "order_uuid",
+        "result_uuid",
+        "result_filename",
+    }
+)
+ORDER_TEMPLATE_STEP_SUFFIXES = ("_result_filename", "_result_content")
 ON_TRIGGER_KEYS = frozenset({"issue_context"})
 STEP_KEYS = frozenset(
     {

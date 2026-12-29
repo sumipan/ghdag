@@ -209,7 +209,7 @@ With `redo: {from: <step id>, max: <n>}` on a check step, a `rejected` reply run
 - Earlier results of the same dispatch do not exist at enqueue. Read them from `jobs/${<id>_result_filename}` when the step runs.
 - The Issue text is not in the variables. `on_trigger: {issue_context: true}` writes the title, body and comments to `issue-<number>-design.md` in the queue directory.
 
-`context_hook` runs as the shell command `<context_hook> <issue number>` before enqueue. It runs in the working directory of the ghdag process, with `GHDAG_WORKFLOW_DIR` set to `template_dir`. It must exit `0` within 30 seconds and print one JSON object, or nothing.
+`context_hook` runs as the shell command `<context_hook> <issue number>` before enqueue. It runs in the working directory of the ghdag process, with `GHDAG_WORKFLOW_DIR` set to `template_dir`. It must exit `0` within 30 seconds and print one JSON object, or nothing. The variables of the table above are not expanded in `context_hook`; use `$GHDAG_WORKFLOW_DIR` and the last argument (the issue number).
 
 - Values are converted with Python `str()`: `true` becomes `True`, and `null` becomes `None`. Print a flat object of strings, numbers and booleans (schema `context-hook-output`).
 - If the hook fails, nothing is enqueued, the label stays, and `audit.jsonl` gets a `dispatcher_dispatch_failed` line. `ghdag watch` tries again at the next poll.
@@ -232,7 +232,7 @@ A `reset` handler has no steps. It removes the `exec.jsonl` lines of that workfl
 
 ### What `ghdag validate` does not check
 
-`ghdag validate` checks the YAML and its keys, engines, permission presets, dependencies and redo ranges. It also checks that every template file exists, and that a template which uses `<id>_result_filename` of an earlier step lists that step in `depends`. It does not check:
+`ghdag validate` checks the YAML and its keys, engines, permission presets, dependencies and redo ranges. It also checks that every template file exists, and that a template which uses `<id>_result_filename` of an earlier step lists that step in `depends`. It also refuses a `context_hook` that uses an order template variable from the table in [Order templates and `context_hook`](#order-templates-and-context_hook) (`CONTEXT_HOOK_TEMPLATE_VARIABLE`); use `$GHDAG_WORKFLOW_DIR` instead of `${workflow_dir}`, and read the issue number from the last argument instead of `${issue_number}`. It does not check:
 
 - the other template variables; an undefined one is found at enqueue, or at run time with `render: live`
 - the `context_hook` command; if it is not on `PATH`, only a warning is logged
@@ -758,7 +758,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `GITHUB_CLI_JQ_MISSING`, `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli` got a `--jq` query the built-in evaluator cannot run and no `jq` binary exists; `github_cli api` path is not a typed route and the forge has no `api_request` |
 | `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` got 404; other lookup failures carry the code of the underlying `GitHubApiError` |
 | `WORKFLOW_FILE_MISPLACED`, `WORKFLOW_YAML_PARSE`, `WORKFLOW_UNKNOWN_KEY`, `WORKFLOW_NAME_DUPLICATE`, `TRIGGER_HANDLER_UNDEFINED` | `ValidationError` | 3 | A workflow YAML file sits directly in the workflows directory; a file is not valid YAML or UTF-8; a key is not allowed (the message lists the path); two files define one workflow name; a trigger names an undefined handler |
-| `STEP_ENGINE_UNKNOWN`, `STEP_MODEL_REQUIRED`, `STEP_TEMPLATE_REQUIRED`, `STEP_ROUTE_INVALID`, `STEP_RESULT_CONTENT_SAME_HANDLER` | `ValidationError` | 3 | A step's `engine` is unknown; `model` is missing on a non-`shell` step; `template` is missing; `route` is malformed or combined with `engine` / `model` / `render: live`; a template reads the result content of a prior step of the same handler |
+| `STEP_ENGINE_UNKNOWN`, `STEP_MODEL_REQUIRED`, `STEP_TEMPLATE_REQUIRED`, `STEP_ROUTE_INVALID`, `STEP_RESULT_CONTENT_SAME_HANDLER`, `CONTEXT_HOOK_TEMPLATE_VARIABLE` | `ValidationError` | 3 | A step's `engine` is unknown; `model` is missing on a non-`shell` step; `template` is missing; `route` is malformed or combined with `engine` / `model` / `render: live`; a template reads the result content of a prior step of the same handler; `context_hook` uses an order template variable |
 | `STEP_PERMISSION_UNKNOWN` | `ValidationError`, `ConfigError` | 3 | `permission` is not a preset name |
 | `STEP_DEPENDENCY_UNKNOWN`, `STEP_DEPENDENCY_CYCLE` | `DependencyError`, `ConfigError` | 3 | `depends` names an unknown step, or has a cycle |
 | `STEP_RESUME_FROM_INVALID`, `STEP_REDO_INVALID` | `ValidationError`, `DependencyError` | 3 | `resume_from` is unknown or uses a different engine; `redo` is malformed, its `from` is not an ancestor step, a side-branch step depends on a step in the range without depending on the check step, or two ranges overlap without one containing the other |

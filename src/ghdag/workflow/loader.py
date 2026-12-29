@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import string
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from ghdag.core.models.workflow import (
     HANDLER_KEYS,
     NONTERMINAL_CLOSED_KEYS,
     ON_TRIGGER_KEYS,
+    ORDER_TEMPLATE_STEP_SUFFIXES,
+    ORDER_TEMPLATE_VARIABLES,
     REDO_KEYS,
     STEP_KEYS,
     TRIGGER_KEYS,
@@ -721,6 +724,63 @@ def _validate(data: dict, filename: str) -> None:
 _RESULT_VAR_RE = re.compile(r"\$\{(\w+)_result_(filename|content)\}")
 
 
+_CONTEXT_HOOK_HINTS = {
+    "workflow_dir": "use $GHDAG_WORKFLOW_DIR, which ghdag sets for the hook",
+    "issue_number": "ghdag appends the issue number as the last argument of the command; read it there",
+}
+_WORD_CHARS = frozenset(string.ascii_letters + string.digits + "_")
+
+
+def _context_hook_template_names(hook: str, step_ids: Iterable[str]) -> list[str]:
+    """Order template variables that the shell would expand to an empty string."""
+    step_names = {f"{sid}{suffix}" for sid in step_ids for suffix in ORDER_TEMPLATE_STEP_SUFFIXES}
+    known = ORDER_TEMPLATE_VARIABLES | step_names
+    n = len(hook)
+
+    def read_name(start: int) -> str:
+        end = start
+        while end < n and hook[end] in _WORD_CHARS:
+            end += 1
+        return hook[start:end]
+
+    found: list[str] = []
+    assigned: set[str] = set()
+    quote = ""
+    i = 0
+    word_start = True
+    while i < n:
+        c = hook[i]
+        if quote == "'":
+            if c == "'":
+                quote = ""
+            i += 1
+            continue
+        if c == "\\":
+            i += 2
+            word_start = False
+            continue
+        if c == "'" and not quote:
+            quote = "'"
+        elif c == '"':
+            quote = "" if quote == '"' else '"'
+        elif c == "$":
+            if i + 1 < n and hook[i + 1] == "$":
+                i += 2
+                word_start = False
+                continue
+            j = i + 2 if i + 1 < n and hook[i + 1] == "{" else i + 1
+            name = read_name(j)
+            if name and not name[0].isdigit() and name in known and name not in found:
+                found.append(name)
+        elif word_start and not quote and c in _WORD_CHARS:
+            name = read_name(i)
+            if i + len(name) < n and hook[i + len(name)] == "=":
+                assigned.add(name)
+        word_start = c.isspace() or c in ";&|(" if not quote else False
+        i += 1
+    return [name for name in found if name not in assigned]
+
+
 def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = None) -> None:
     """Check template file existence, context_hook executability, and depends resolution."""
     template_dir = Path(config.template_dir) if config.template_dir else (
@@ -728,6 +788,23 @@ def _validate_references(config: WorkflowConfig, *, workflow_dir: Path | None = 
     )
     for handler_name, handler in config.handlers.items():
         if handler.context_hook:
+            used = _context_hook_template_names(
+                handler.context_hook, [st.id for st in handler.steps if st.id]
+            )
+            if used:
+                shown = ", ".join("${" + u + "}" for u in used)
+                hints = "; ".join(
+                    _CONTEXT_HOOK_HINTS.get(
+                        u, "${" + u + "} is not available to context_hook; compute it in the hook"
+                    )
+                    for u in used
+                )
+                raise ValidationError(
+                    f"handler '{handler_name}' context_hook uses order template "
+                    f"variable(s) {shown}; ghdag does not expand them in context_hook",
+                    code="CONTEXT_HOOK_TEMPLATE_VARIABLE",
+                    hint=hints,
+                )
             tokens = shlex.split(handler.context_hook)
             cmd = tokens[0] if tokens else handler.context_hook
             if shutil.which(cmd) is None:

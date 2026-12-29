@@ -12,8 +12,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from ghdag.core.models.workflow import DispatchResult
+from ghdag.core.models.workflow import ORDER_TEMPLATE_VARIABLES, DispatchResult
 from ghdag.forge.local import LocalForge
+from ghdag.pipeline.order import TemplateOrderBuilder
 from ghdag.pipeline.llm_pipeline import build_order_builders
 from ghdag.pipeline.task_queue import TaskQueue
 from ghdag.workflow.dispatcher import WorkflowDispatcher
@@ -321,6 +322,21 @@ def test_run_two_iterations_picks_up_late_issue_after_resume(env):
     env.disp.run(max_iterations=2)
     assert keys(env) == [f"wf:h:{n}"]
     assert len(events(env, "dispatcher_resume")) == 1
+
+
+def test_order_template_context_keys_match_constant(env, monkeypatch):
+    seen = []
+    original = TemplateOrderBuilder.build_order
+
+    def spy(self, step_id, context):
+        seen.append(dict(context))
+        return original(self, step_id, context)
+
+    monkeypatch.setattr(TemplateOrderBuilder, "build_order", spy)
+    make_issue(env, "p:a-ready")
+    env.disp.run(max_iterations=1)
+    assert len(seen) == 1
+    assert set(seen[0]) == ORDER_TEMPLATE_VARIABLES
 
 
 # 9
