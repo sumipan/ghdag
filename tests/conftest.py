@@ -4,10 +4,19 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+
+from ghdag.config.env import MOVED_ENV
+
+# Scrub moved variables at import time: test modules that import ghdag.llm call
+# resolve_settings() during collection, before any fixture runs. Tests that check
+# the refusal set a variable with monkeypatch inside the test.
+for _name in MOVED_ENV:
+    os.environ.pop(_name, None)
 
 
 @pytest.fixture(autouse=True)
@@ -24,15 +33,6 @@ def _restore_root_logging() -> Iterator[None]:
     yield
     root.handlers[:] = saved_handlers
     root.setLevel(saved_level)
-
-
-@pytest.fixture(autouse=True)
-def _clear_moved_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Drop every moved variable so a developer shell cannot fail unrelated tests."""
-    from ghdag.config.env import MOVED_ENV
-
-    for name in MOVED_ENV:
-        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture
