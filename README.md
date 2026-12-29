@@ -754,7 +754,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 |---|---|---|---|
 | `FORGE_UNKNOWN` | `ConfigError` | 3 | `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
 | `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `forge: local` without `forge_root` in `.ghdag/config.yml` |
-| `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository: no `repo` argument, no `repositories` in `.ghdag/config.yml` and no repositories environment variable |
+| `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository: no `repo` argument and no `repositories` in `.ghdag/config.yml` |
 | `FORGE_REPO_INVALID`, `FORGE_CLOSE_REASON_INVALID`, `LOCAL_FORGE_NUMBER_INVALID` | `ConfigError` | 3 | A repository is not `owner/repo`; an Issue close reason is not allowed; a `LocalForge` number is below 1 |
 | `GITHUB_NODE_ID_MISSING` | `GitHubGraphQLError` | 4 | `GitHubClient.pr_ready` found a PR without `node_id` |
 | `GITHUB_CLI_JQ_MISSING`, `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli` got a `--jq` query the built-in evaluator cannot run and no `jq` binary exists; `github_cli api` path is not a typed route and the forge has no `api_request` |
