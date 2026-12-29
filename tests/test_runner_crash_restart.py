@@ -213,9 +213,16 @@ class Harness:
             for u in self.uuids
         )
 
+    def unsettled_report(self, log: Path | None) -> str:
+        running = self.queue / "running"
+        names = sorted(p.name for p in running.iterdir()) if running.is_dir() else "missing"
+        text = log.read_text(errors="replace") if log is not None and log.is_file() else "no log"
+        return f"queue did not settle after restart; running/: {names}; restart log:\n{text}"
+
     def restart_and_settle(self) -> None:
-        second = self.start("none")
-        assert wait_until(self.settled), "queue did not settle after restart"
+        log = self.root / "restart.log"
+        second = self.start("none", log=log)
+        assert wait_until(self.settled), self.unsettled_report(log)
         second.send_signal(signal.SIGTERM)
         second.wait(timeout=GUARD)
 
@@ -287,9 +294,10 @@ def test_restart_after_kill_while_task_running_adopts_or_relaunches_it_at_most_t
     h.note_groups()
     first.kill()
     first.wait(timeout=GUARD)
-    second = h.start("none")
+    log = tmp_path / "restart.log"
+    second = h.start("none", log=log)
     (tmp_path / "release").touch()
-    assert wait_until(h.settled), "queue did not settle after restart"
+    assert wait_until(h.settled), h.unsettled_report(log)
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
     h.assert_final(runs=(1, 2))
@@ -330,7 +338,7 @@ def test_restart_after_kill_right_after_spawn_does_not_start_second_copy(
     ), "restarted runner did not adopt the running task"
     assert len(pids_file.read_text().split()) == 1
     (tmp_path / "release").touch()
-    assert wait_until(h.settled), "queue did not settle after restart"
+    assert wait_until(h.settled), h.unsettled_report(log)
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
     # After release the adopted task exits without a done marker; the restarted
@@ -344,9 +352,10 @@ def test_restart_after_kill_before_spawn_runs_task_once(make_harness, tmp_path: 
     first.wait(timeout=GUARD)
     assert first.returncode == -signal.SIGKILL
     h.note_groups()
-    second = h.start("none")
+    log = tmp_path / "restart.log"
+    second = h.start("none", log=log)
     (tmp_path / "release").touch()
-    assert wait_until(h.settled), "queue did not settle after restart"
+    assert wait_until(h.settled), h.unsettled_report(log)
     second.send_signal(signal.SIGTERM)
     second.wait(timeout=GUARD)
     h.assert_final(runs=(1, 1))
@@ -368,4 +377,15 @@ def test_task_ending_while_runner_is_down_is_closed_from_exit_code(
     assert wait_until(lambda: not any(pid_alive(p) for p in h.pgids)), "task still alive"
     h.restart_and_settle()
     assert len(h.runs(h.uuids[0])) == 1
+    h.assert_final(runs=(1, 1))
+
+
+def test_leftover_running_temp_without_record_is_removed_and_task_runs_once(
+    make_harness,
+) -> None:
+    h = make_harness()
+    running = h.queue / "running"
+    running.mkdir()
+    (running / f".{h.uuids[0]}.json.abcd1234.tmp").write_bytes(b"")
+    h.restart_and_settle()
     h.assert_final(runs=(1, 1))

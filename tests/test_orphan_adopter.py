@@ -424,3 +424,61 @@ def test_rerun_removes_exit_files(env: Env) -> None:
     env.assert_rerun_queued(path)
     assert not exit_path.exists()
     assert not tmp_path.exists()
+
+
+def _temp(env: Env, name: str) -> Path:
+    d = env.q / "running"
+    d.mkdir(exist_ok=True)
+    path = d / name
+    path.write_bytes(b"")
+    return path
+
+
+def test_leftover_temp_without_record_is_removed(env: Env) -> None:
+    tmp = _temp(env, f".{UUID}.json.abcd1234.tmp")
+    assert env.adopt(env.task()) == []
+    assert not tmp.exists()
+    assert env.done() == set()
+    assert env.failures == []
+    assert env.counts() == TaskCounts()
+
+
+def test_leftover_temp_next_to_dead_record_is_removed_and_rerun_queued(env: Env) -> None:
+    tmp = _temp(env, f".{UUID}.json.abcd1234.tmp")
+    path = env.running(env.spawn(alive=False))
+    env.adopt(env.task())
+    assert not tmp.exists()
+    env.assert_rerun_queued(path)
+
+
+def test_non_matching_files_are_kept(env: Env) -> None:
+    keep = [
+        _temp(env, f"{UUID}.exit.tmp"),
+        _temp(env, f".{UUID}.pid.abcd1234.tmp"),
+        _temp(env, f".{UUID}.json.tmp"),
+        _temp(env, "notes.tmp"),
+    ]
+    live = env.running(env.spawn(alive=True))
+    assert env.adopt(env.task()) == [UUID]
+    for p in [*keep, live]:
+        assert p.exists()
+
+
+def test_leftover_removal_failure_is_logged_and_adopt_continues(
+    env: Env, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    name = f".{UUID}.json.abcd1234.tmp"
+    _temp(env, name)
+    path = env.running(env.spawn(alive=False))
+    real_unlink = Path.unlink
+
+    def fake_unlink(self, *a, **kw):
+        if self.name == name:
+            raise OSError("denied")
+        return real_unlink(self, *a, **kw)
+
+    monkeypatch.setattr(Path, "unlink", fake_unlink)
+    with caplog.at_level("WARNING", logger="ghdag.dag.orphans"):
+        env.adopt(env.task())
+    assert "cannot remove leftover temp file" in caplog.text
+    env.assert_rerun_queued(path)

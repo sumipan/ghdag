@@ -16,6 +16,7 @@ from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
 from ghdag.dag.models import DagConfig, Task
+from ghdag.io.atomic import atomic_temp_target
 from ghdag.io.done import (
     TaskOutcome,
     done_failure_class,
@@ -101,6 +102,34 @@ class OrphanAdopter:
                         self._running_path(uuid),
                     )
 
+    def _remove_leftover_temps(self, running_dir: Path) -> None:
+        """Remove ``.<uuid>.json.<random>.tmp`` files left by a runner killed during a write."""
+        try:
+            entries = list(running_dir.iterdir())
+        except OSError:
+            logger.warning(
+                "adopt_orphans: cannot list %s for leftover temp files; remove them by hand",
+                running_dir,
+                exc_info=True,
+            )
+            return
+        for entry in entries:
+            target = atomic_temp_target(entry.name)
+            if target is None or target.startswith(".") or Path(target).suffix != ".json":
+                continue
+            try:
+                if not entry.is_file():
+                    continue
+                entry.unlink(missing_ok=True)
+            except OSError:
+                logger.warning(
+                    "adopt_orphans: cannot remove leftover temp file %s; remove it by hand",
+                    entry,
+                    exc_info=True,
+                )
+                continue
+            logger.info("adopt_orphans: removed leftover temp file %s", entry)
+
     def adopt(self, tasks: Mapping[str, Task]) -> list[str]:
         queue_dir = self._state_dir()
         done_uuids = {u.lower() for u in load_done_from_dir(self._config.exec_done_dir)}
@@ -110,6 +139,7 @@ class OrphanAdopter:
         running_dir = queue_dir / "running"
         if not running_dir.is_dir():
             return []
+        self._remove_leftover_temps(running_dir)
         adopted_uuids: list[str] = []
         for path in running_dir.glob("*.json"):
             uuid = path.stem

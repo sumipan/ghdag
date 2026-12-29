@@ -7,6 +7,7 @@ import fcntl
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 from collections.abc import Iterator
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "append_jsonl",
+    "atomic_temp_target",
     "atomic_write_bytes",
     "atomic_write_json",
     "atomic_write_text",
@@ -25,13 +27,31 @@ __all__ = [
     "read_jsonl",
 ]
 
+_TEMP_SUFFIX = ".tmp"
+_TEMP_NAME_RE = re.compile(r"\.(?P<target>[^/]+)\.(?P<random>[^./]+)\.tmp\Z")
+
+
+def _temp_prefix(target_name: str) -> str:
+    return f".{target_name}."
+
+
+def atomic_temp_target(name: str) -> str | None:
+    """Return the target file name a leftover atomic-write temp file was made for.
+
+    ``name`` is a bare file name. A writer killed between creating its temp file and
+    the rename leaves ``.<target>.<random>.tmp`` next to the target. Returns
+    ``<target>`` for such a name and ``None`` for any other name.
+    """
+    match = _TEMP_NAME_RE.fullmatch(name)
+    return match.group("target") if match else None
+
 
 def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
     target = Path(path)
     fd, tmp = tempfile.mkstemp(
         dir=target.parent,
-        prefix=f".{target.name}.",
-        suffix=".tmp",
+        prefix=_temp_prefix(target.name),
+        suffix=_TEMP_SUFFIX,
     )
     try:
         with os.fdopen(fd, "wb") as f:

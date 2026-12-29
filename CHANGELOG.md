@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A runner killed while writing `running/<uuid>.json` left an empty `.<uuid>.json.<random>.tmp` file in `running/` for good. The restarted runner now removes such files when it adopts orphans; other files in `running/` are not touched.
+
 ## 0.170.0 - 2026-12-29
 
 ### Added

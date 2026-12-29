@@ -15,6 +15,7 @@ import ghdag.io
 import pytest
 from ghdag.io.atomic import (
     append_jsonl,
+    atomic_temp_target,
     atomic_write_bytes,
     atomic_write_json,
     atomic_write_text,
@@ -388,3 +389,42 @@ def test_file_lock_negative_timeout(tmp_path: Path) -> None:
             pass
     assert ei.value.code == "FILE_LOCK_TIMEOUT_NEGATIVE"
     assert not lock.exists()
+
+
+def test_atomic_temp_target_round_trip_with_real_writer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uuid as uuid_mod
+
+    import ghdag.io.atomic as atomic_mod
+
+    name = f"{uuid_mod.uuid4()}.json"
+    recorded: list[str] = []
+
+    def fake_replace(src, dst):
+        recorded.append(os.fspath(src))
+        raise OSError("boom")
+
+    monkeypatch.setattr(atomic_mod.os, "replace", fake_replace)
+    with pytest.raises(OSError):
+        atomic_write_text(tmp_path / name, "{}")
+    assert atomic_temp_target(Path(recorded[0]).name) == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["11111111-1111-1111-1111-111111111111.json", "abc.exit.tmp", "notes.tmp", ""],
+)
+def test_atomic_temp_target_returns_none_for_other_names(name: str) -> None:
+    assert atomic_temp_target(name) is None
+
+
+def test_atomic_temp_target_without_json_target() -> None:
+    assert atomic_temp_target(".abc.json.tmp") == "abc"
+
+
+def test_atomic_temp_target_is_module_level_only() -> None:
+    import ghdag.io.atomic as atomic_mod
+
+    assert "atomic_temp_target" in atomic_mod.__all__
+    assert "atomic_temp_target" not in ghdag.io.__all__

@@ -238,6 +238,20 @@ def test_crash_before_marker_closes_task_from_recorded_exit_code(tmp_path: Path)
     assert list((tmp_path / "running").iterdir()) == []
 
 
+def test_leftover_temp_file_is_removed_and_task_closed_once(tmp_path: Path) -> None:
+    uuid = str(uuid_mod.uuid4())
+    task = Task(uuid=uuid, command="true")
+    config = _crash_before_marker(tmp_path, task)
+    (tmp_path / "running" / f".{uuid}.json.abcd1234.tmp").write_bytes(b"")
+
+    hooks = _RecordingHooks()
+    launcher2, _ = _launcher(tmp_path, hooks)
+    launcher2.adopt_orphans({uuid: task})
+    assert [u for u, _ in hooks.successes] == [uuid]
+    assert (Path(config.exec_done_dir) / uuid).exists()
+    assert list((tmp_path / "running").iterdir()) == []
+
+
 def test_crash_before_marker_without_exit_file_reruns(tmp_path: Path) -> None:
     uuid = str(uuid_mod.uuid4())
     task = Task(uuid=uuid, command="true")
