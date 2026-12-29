@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.170.0 - 2026-12-29
+
 ### Added
 
 - `result_event_count` on the terminal task records (`task_complete`, `task_failed`, `task_rejected`, `task_empty_result`) and on `llm_call` records in `audit.jsonl`: the number of result events in the claude output of the run. It is left out for other engines. `EngineSpec` has the field `launch_env` (name and value pairs set in the environment of every process started for the engine), with `engine_launch_env()` and `launch_env_names()`.
@@ -16,6 +18,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The bundled schema `audit-record` describes one line of `audit.jsonl` (`ghdag schema show audit-record`). It requires `event_type`, `schema_version` and a UTC `timestamp`, and accepts unknown keys and event types.
 - Every record in `audit.jsonl` now has `host`, `os_user` and `ghdag_version` (`unknown` when a value cannot be read). A `host` set by the caller is kept. Old lines without them are still read as before.
 - `ghdag audit-query --check-gaps` lists tasks whose `audit.jsonl` records are incomplete (a start older than 60 seconds with no closing record that is no longer running, or a done marker with no terminal record). It prints a JSON array and exits with 1 if it is not empty. `--state-dir` sets the queue directory.
+- tests: check guided ghdag commands exist and code five bare raises
+- mcp: bundle ghdag-mcp skill and return server instructions pointing to it
+- audit: give every audit record an event_type and schema_version
+- audit: write every audit timestamp in UTC
+- audit-query: add --check-gaps to find missing audit records
+- audit: record the node a task was spawned on
+- schemas: publish the audit-record schema for audit.jsonl lines
+- audit: add host, os_user and ghdag_version to every audit record
+- audit: add order_sha256 and result_sha256 to terminal task records
+- audit: record requested_by on task_enqueued records
+- dag: relaunch a task after a retryable engine error below max_retry
+- cli: print one JSON value with --json for cleanup, dag cancel, llm lists and audit-query
+- dag: drain running tasks when the circuit breaker trips
+- dag: keep one-off shell tasks from ghdag_enqueue out of the circuit breaker
+- **Breaking:** audit: check event_type and schema_version when writing audit records
+- dag: close tasks from the exit code recorded by the task wrapper after a runner restart
+- workflow: refuse order template variables in context_hook
+- llm: join all claude result texts and count result events
+- audit: write result_event_count on terminal task and llm_call lines
+- engines: set launch env for claude and record result_event_count in llm_call
+- dag: apply engine launch env to local and SSH node tasks
 
 ### Changed
 
@@ -30,6 +53,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ghdag cleanup`, `ghdag dag cancel`, `ghdag llm --list-engines` / `--list-models` and `ghdag audit-query --correlation-id` now print one JSON value on stdout with `--json`: `cleanup` an object with the `CleanupResult` fields plus `dry_run`, `dag cancel` `{"uuid", "cancel_requested"}`, `llm --list-engines` `{"engines"}`, `llm --list-models` `{"engine", "models"}`, and `audit-query` an array of events (`[]` when none match). Output without `--json` is unchanged.
 - Every record in `audit.jsonl` now has a `timestamp` in UTC (`+00:00`). Before, `timestamp` followed `tz_name` / the configured `timezone` (or machine local time) depending on the writer, and `node_drain_started`, `node_drain_resumed`, `nodes_reload_failed`, both `task_waiting` records, `circuit_breaker_tripped` and `node_unreachable` had no `timestamp`. `tz_name` is still accepted but no longer affects audit records. Code that compares `timestamp` as text across old and new lines has to parse it.
 - The enqueue record in `audit.jsonl` now has `event_type: "task_enqueued"`, and the `github_rate_limit`, `vcs_commit`, `vcs_skipped`, `vcs_conflict`, `md_write` and `md_promote` records now have `schema_version: 1`; no key was removed or renamed.
+- core: remove unused names with no callers
+- testing: state that there is no coverage floor in T12
+- dag: correct the repeat-check claim for the runner crash restart test
+- readme: correct repo-root and engine-error retry descriptions
+- readme: correct audit-query, schema, --json, timezone and stall guard descriptions
+- readme: describe relaunch below max_retry after retryable engine errors
+- io: state the enqueue record order and its leftover in append
+- readme: describe audit records, gap check and required lifecycle writes
+- readme: fix Engines anchor link
+- readme: explain reply block, redo range, templates, labels and completion order
+- readme: correct completion table for retried engine errors
+- core: add timefmt as the single owner of time-to-string formatting
+- core: route all time formatting through timefmt
 
 ### Fixed
 
@@ -41,6 +77,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Concurrent writers no longer lose or misplace `audit.jsonl` records during rotation. The size check, the rotation and the append run under one lock on `audit.jsonl.lock`. Two rotations in the same second create `audit.<ts>_001.jsonl` and so on, instead of overwriting.
 - A task that has a done marker but no terminal record (the runner stopped between the two) now gets its `task_complete`, `task_failed` or `task_cancelled` record at the next start. `running/<uuid>.json` is now removed after the completion is applied, so the restart can find the task; in rare cases a task whose record was already written can get a second one.
 - Codex output whose `model_not_found` code is inside an escaped JSON string (as codex 0.147.0 prints it) is now classified as `REJECTED` instead of unclassified.
+- ci: launch pytest console script and collect full suite in affected tests stage
+- tests: collect every ghdag command in a chunk and strip trailing punctuation
+- llm: classify codex escaped model_not_found as REJECTED and add codex CLI fixtures
+- tests: fall back to ps when /proc is unavailable in alive helper
+- files: write md_append atomically and remove the dead recovery path
+- dag: write the missing terminal record at restart from the done marker
+- dag: pass a Path to read_done_content for type safety
+- audit-query: drop gap candidates relaunched between log reads
+- schemas: copy writer key sets into audit-record examples
+- audit: replace empty or non-str origin values and return a dict from _origin_fields
+- audit: lock rotation and append together and never overwrite rotated files
+- audit: type file digest helper result as a TypedDict
+- vcs: rebase in a temporary linked work tree instead of autostashing
+- dag: record the launch before the task process starts so a restart finds it
+- dag: narrow the optional pgid before adopting or terminating a live orphan
+- audit: raise on a failed required audit write and close tasks only after their record
+- audit: make AuditWriteError an OSError and stop only on audit failures
+- audit: keep result unlink before the hook, restore command in finally, real-file tests
+- exec-jsonl: skip JSON lines that are not objects in readers, rewriters, validate and repair
+- cli: report unreadable input files in metrics, audit-query and status as coded errors
+- dag: close explicit shell-engine tasks from the recorded exit code after a restart
 
 ### Removed
 
