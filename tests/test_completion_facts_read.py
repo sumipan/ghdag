@@ -223,3 +223,15 @@ def test_observe_exit_skips_session_on_failure(tmp_path):
     gate = QuotaGate(tmp_path / "quota.json", audit_path=tmp_path / "audit.jsonl")
     observe_exit("u1", ctx, quota_gate=gate, session_store=store, cwd=None)
     assert store.lookup("u1") is None
+
+
+def test_two_result_events_are_joined_and_first_reply_block_judges(tmp_path):
+    first = f"I could not finish.\n{FENCE}ghdag\nstatus: failed\ncode: E1\n{FENCE}"
+    second = "One more remark."
+    stdout = "\n".join(
+        json.dumps({"type": "result", "result": text}) for text in (first, second)
+    ).encode()
+    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    facts, _ = read_completion_facts(ctx)
+    assert (tmp_path / "result.md").read_text() == f"{first}\n\n{second}"
+    assert facts.pipeline_status == "E1_FAILED"

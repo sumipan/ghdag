@@ -56,7 +56,8 @@ def default_language(tmp_path, monkeypatch):
 def test_last_result_line_wins_and_single_json_is_accepted():
     out = jl({"type": "result", "result": "first"}, {"type": "result", "result": "last"})
     assert parse_claude_result_payload(out)["result"] == "last"
-    assert adapter.extract_result_text(out, b"") == b"last"
+    assert adapter.extract_result_text(out, b"") == b"first\n\nlast"
+    assert extract_stream_result(out.decode()) == "first\n\nlast"
     assert adapter.extract_result_text(b'{"result": "R"}', b"") == b"R"
 
 
@@ -89,9 +90,43 @@ def test_success_fixture_parses():
 
 def test_extract_stream_result_returns_last_result_or_raises():
     out = jl("noise", {"type": "result", "result": "a"}, {"type": "result", "result": {"k": 1}})
-    assert extract_stream_result(out.decode()) == '{"k": 1}'
+    assert extract_stream_result(out.decode()) == 'a\n\n{"k": 1}'
     with pytest.raises(LLMParseError):
         extract_stream_result("no result here")
+
+
+def test_empty_texts_are_left_out_of_joined_text():
+    out = jl({"type": "result", "result": "answer"}, {"type": "result", "result": ""})
+    assert extract_stream_result(out.decode()) == "answer"
+    assert adapter.extract_result_text(out, b"") == b"answer"
+    assert adapter.extract_result_event_count(out, b"") == 2
+    out = jl({"type": "result", "result": ""}, {"type": "result", "result": "  "}, {"type": "result"})
+    assert extract_stream_result(out.decode()) == ""
+    assert adapter.extract_result_text(out, b"") == b""
+
+
+def test_result_event_count():
+    one = {"type": "result", "result": "x"}
+    assert adapter.extract_result_event_count(b"", b"") == 0
+    assert adapter.extract_result_event_count(jl("noise", one), b"") == 1
+    assert adapter.extract_result_event_count(jl(one, one), b"") == 2
+    assert adapter.extract_result_event_count(b'{"result": "R"}', b"") == 0
+    assert adapter.extract_result_event_count(b"\xff\xfe", b"") == 0
+
+
+def test_usage_session_and_error_come_from_last_event():
+    out = jl(
+        {"type": "result", "result": "a", "session_id": "s1",
+         "usage": {"input_tokens": 1, "output_tokens": 1}},
+        {"type": "result", "result": "b", "session_id": "s2", "is_error": True,
+         "usage": {"input_tokens": 70, "output_tokens": 30}},
+    )
+    assert parse_claude_result_payload(out)["session_id"] == "s2"
+    assert adapter.extract_session_id(out, b"") == "s2"
+    usage = adapter.extract_token_usage(out, b"")
+    assert usage is not None and usage.token_count == 100
+    error = adapter.extract_error(out, b"")
+    assert error is not None and error.message == "b"
 
 
 # --- errors ---

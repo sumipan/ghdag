@@ -1,4 +1,4 @@
-"""Extract the body text and TokenUsage from claude --output-format json / stream-json stdout."""
+"""Extract the joined result text and TokenUsage from claude --output-format json / stream-json stdout."""
 
 from __future__ import annotations
 
@@ -22,13 +22,10 @@ _UNIFIED_WINDOW_MINUTES: dict[str, int] = {
 }
 
 
-def extract_stream_result(stdout: str) -> str:
-    """Extract the final result text from stream-json JSONL output.
-
-    Shared by result-file writing on the DAG path and stream validation in call().
-    """
-    last_result: str | None = None
-    for line in stdout.splitlines():
+def _result_events(text: str) -> list[dict]:
+    """Return the ``{"type": "result"}`` events of a JSONL text, in printed order."""
+    events: list[dict] = []
+    for line in text.splitlines():
         line = line.strip()
         if not line:
             continue
@@ -37,19 +34,48 @@ def extract_stream_result(stdout: str) -> str:
         except json.JSONDecodeError:
             continue
         if isinstance(obj, dict) and obj.get("type") == "result":
-            result = obj.get("result", "")
-            last_result = result if isinstance(result, str) else json.dumps(result)
-    if last_result is None:
+            events.append(obj)
+    return events
+
+
+def _event_text(event: dict) -> str:
+    result = event.get("result")
+    if result is None:
+        return ""
+    return result if isinstance(result, str) else json.dumps(result)
+
+
+def _join_result_texts(events: list[dict]) -> str:
+    """Join the texts of result events with a blank line, leaving out empty ones.
+
+    If every text is empty, the text of the last event is returned.
+    """
+    texts = [_event_text(e) for e in events]
+    kept = [t for t in texts if t.strip()]
+    if not kept:
+        return texts[-1]
+    return "\n\n".join(kept)
+
+
+def extract_stream_result(stdout: str) -> str:
+    """Extract the joined result text from stream-json JSONL output.
+
+    All result events are joined in printed order (see ``_join_result_texts``).
+    Shared by result-file writing on the DAG path and stream validation in call().
+    """
+    events = _result_events(stdout)
+    if not events:
         raise LLMParseError(
             raw=stdout, reason="no result line in stream-json output"
         )
-    return last_result
+    return _join_result_texts(events)
 
 
 def parse_claude_result_payload(stdout: bytes) -> dict | None:
     """Return the final result object (dict) from a single JSON or stream-json JSONL.
 
-    For JSONL, the last ``{"type":"result"}`` line takes precedence.
+    For JSONL, the last ``{"type":"result"}`` line takes precedence. This is the
+    payload used for usage, session id and error, not for the reply text.
     The legacy ``--output-format json`` single object (including without type) is also accepted.
     """
     if not stdout:
@@ -90,6 +116,13 @@ class ClaudeJsonAdapter:
     def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
         if not stdout:
             return stdout
+        try:
+            text = stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            return stdout
+        events = _result_events(text)
+        if events:
+            return _join_result_texts(events).encode("utf-8")
         data = parse_claude_result_payload(stdout)
         if data is None:
             return stdout
@@ -97,6 +130,16 @@ class ClaudeJsonAdapter:
         if isinstance(result, str):
             return result.encode("utf-8")
         return json.dumps(result).encode("utf-8")
+
+    def extract_result_event_count(self, stdout: bytes, stderr: bytes) -> int:
+        """Number of result events in stdout (0 for empty, non-UTF-8 or legacy output)."""
+        if not stdout:
+            return 0
+        try:
+            text = stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            return 0
+        return len(_result_events(text))
 
     def extract_token_usage(self, stdout: bytes, stderr: bytes) -> TokenUsage | None:
         data = parse_claude_result_payload(stdout)
