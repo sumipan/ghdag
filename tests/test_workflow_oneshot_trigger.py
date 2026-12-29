@@ -121,9 +121,9 @@ def test_context_hook_resolves_from_cwd(env):
     assert (env.tmp / "hook-ran").exists()
 
 
-def test_cli_parity(env, monkeypatch, capsys):
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(env.tmp / "forge"))
+def test_cli_parity(env, monkeypatch, capsys, local_forge_config):
+    monkeypatch.chdir(env.tmp)
+    local_forge_config(env.tmp, env.tmp / "forge")
     argv = [
         "trigger", str(env.n), "--handler", "h",
         "--workflows-dir", str(env.dir), "--exec-jsonl", str(env.exec),
@@ -140,9 +140,9 @@ def test_cli_parity(env, monkeypatch, capsys):
     assert out[1] == "  reason: already dispatched"
 
 
-def test_cli_json(env, monkeypatch, capsys):
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(env.tmp / "forge"))
+def test_cli_json(env, monkeypatch, capsys, local_forge_config):
+    monkeypatch.chdir(env.tmp)
+    local_forge_config(env.tmp, env.tmp / "forge")
     argv = [
         "trigger", str(env.n), "--handler", "h", "--json",
         "--workflows-dir", str(env.dir), "--exec-jsonl", str(env.exec),

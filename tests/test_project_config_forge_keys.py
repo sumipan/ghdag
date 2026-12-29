@@ -1,6 +1,6 @@
 import pytest
 
-from ghdag.config.project import load_project_config
+from ghdag.config.project import load_project_config, resolve_settings
 from ghdag.core.exceptions import ConfigError, GhdagError
 from ghdag.forge import LocalForge, _forge_kind, get_forge
 from ghdag.github_client import GitHubClient, _resolve_repos, create_github_clients
@@ -14,8 +14,6 @@ def _cfg(tmp_path, text: str) -> None:
 
 def test_local_forge_from_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_FORGE", raising=False)
-    monkeypatch.delenv("GHDAG_FORGE_ROOT", raising=False)
     root = tmp_path / "forge-data"
     root.mkdir()
     _cfg(tmp_path, f"forge: local\nforge_root: {root}\n")
@@ -25,7 +23,6 @@ def test_local_forge_from_config(tmp_path, monkeypatch):
 
 def test_repositories_from_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GITHUB_REPOSITORIES", raising=False)
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
     _cfg(tmp_path, "repositories: [own/a, own/b]\n")
     clients = create_github_clients(token="tok")
@@ -33,20 +30,37 @@ def test_repositories_from_config(tmp_path, monkeypatch):
     assert GitHubClient(token="tok").repo == "own/a"
 
 
-def test_env_wins_over_config(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("variable", "key"),
+    [
+        ("GHDAG_FORGE", "forge"),
+        ("GHDAG_FORGE_ROOT", "forge_root"),
+        ("GITHUB_REPOSITORIES", "repositories"),
+    ],
+)
+def test_variable_is_refused(tmp_path, monkeypatch, variable, key):
     monkeypatch.chdir(tmp_path)
-    _cfg(tmp_path, "forge: local\nrepositories: [own/a]\n")
-    monkeypatch.setenv("GHDAG_FORGE", "github")
-    monkeypatch.setenv("GITHUB_REPOSITORIES", "own/x")
+    root = tmp_path / "forge-data"
+    root.mkdir()
+    _cfg(tmp_path, f"forge: local\nforge_root: {root}\nrepositories: [own/a]\n")
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
-    assert isinstance(get_forge(), GitHubClient)
-    assert [c.repo for c in create_github_clients(token="tok")] == ["own/x"]
+    monkeypatch.setenv(variable, "own/x")
+    calls = (
+        resolve_settings,
+        get_forge,
+        lambda: GitHubClient(token="tok", repo="own/b", etag_cache_path=tmp_path / "c"),
+    )
+    for call in calls:
+        with pytest.raises(ConfigError) as ei:
+            call()
+        assert ei.value.code == "ENV_MOVED"
+        assert variable in str(ei.value) and key in str(ei.value)
+        if variable == "GITHUB_REPOSITORIES":
+            assert "ghdag" in str(ei.value)
 
 
 def test_defaults_without_env_or_config(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    for v in ("GHDAG_FORGE", "GHDAG_FORGE_ROOT", "GITHUB_REPOSITORIES"):
-        monkeypatch.delenv(v, raising=False)
     assert _forge_kind() == "github"
     with pytest.raises(EnvironmentError):
         _resolve_repos()
@@ -67,7 +81,6 @@ def test_config_type_and_invalid(tmp_path, monkeypatch):
 
 def test_forge_unknown_and_unknown_key(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GHDAG_FORGE", raising=False)
     _cfg(tmp_path, "forge: gitlab\n")
     with pytest.raises(ConfigError) as ei:
         get_forge()
@@ -80,7 +93,6 @@ def test_forge_unknown_and_unknown_key(tmp_path, monkeypatch):
 
 def test_github_client_without_repos(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GITHUB_REPOSITORIES", raising=False)
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
     with pytest.raises(GhdagError):
         GitHubClient(token="tok")

@@ -13,17 +13,16 @@ from ghdag.forge.local import LocalForge
 
 @pytest.fixture
 def no_auth(tmp_path, monkeypatch):
-    for k in ("GITHUB_TOKEN", "GH_TOKEN", "GHDAG_FORGE"):
+    for k in ("GITHUB_TOKEN", "GH_TOKEN"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
 
 @pytest.fixture
-def local(tmp_path, monkeypatch):
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(tmp_path))
-    return tmp_path
+def local(tmp_path, monkeypatch, local_forge_config):
+    monkeypatch.chdir(tmp_path)
+    return local_forge_config(tmp_path, tmp_path)
 
 
 def _err(capsys) -> list[str]:

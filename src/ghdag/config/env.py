@@ -20,12 +20,9 @@ _pending_env_denied_count: contextvars.ContextVar[int] = contextvars.ContextVar(
 
 __all__ = [
     "github_token",
-    "github_repositories_raw",
     "RuntimePaths",
     "resolve_runtime_paths",
     "resolve_pipeline_state_dir",
-    "ghdag_forge",
-    "ghdag_forge_root",
     "ghdag_quota_view",
     "ghdag_task_records",
     "codex_home",
@@ -47,6 +44,12 @@ MOVED_ENV: dict[str, str] = {
     "GHDAG_TASK_ENV_DENY": "task_env_deny in .ghdag/config.yml",
     "GHDAG_ETAG_CACHE": "etag_cache in .ghdag/config.yml",
     "GHDAG_AUDIT_PATH": "audit_path in .ghdag/config.yml",
+    "GHDAG_FORGE": "forge in .ghdag/config.yml",
+    "GHDAG_FORGE_ROOT": "forge_root in .ghdag/config.yml",
+    "GITHUB_REPOSITORIES": (
+        "repositories in .ghdag/config.yml (list of owner/repo); ghdag refuses this "
+        "variable even when another tool sets it, so unset it where ghdag runs"
+    ),
     "GHDAG_STATE_DIR": (
         "removed; state lives next to exec.jsonl, pass --pipeline-state-dir "
         "(watch, trigger, status, mcp, dag recover) or --state-dir "
@@ -65,20 +68,18 @@ def reject_moved_env() -> None:
         return
     moved = "; ".join(f"{name} -> {MOVED_ENV[name]}" for name in found)
     raise ConfigError(
-        f"environment variables moved: {moved}",
+        f"ghdag no longer reads these environment variables: {moved}",
         code="ENV_MOVED",
-        hint="unset these environment variables and write the settings under .ghdag/",
+        hint=(
+            "unset these variables in the environment that starts the command "
+            "and write the settings under .ghdag/"
+        ),
     )
 
 
 def github_token() -> str | None:
     """Return ``GITHUB_TOKEN``, falling back to ``GH_TOKEN``."""
     return os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-
-
-def github_repositories_raw() -> str:
-    """Return raw ``GITHUB_REPOSITORIES`` (comma-separated ``owner/repo`` list)."""
-    return os.environ.get("GITHUB_REPOSITORIES", "")
 
 
 @dataclass(frozen=True)
@@ -138,16 +139,6 @@ def set_pending_env_denied_count(count: int) -> None:
 
 def pending_env_denied_count() -> int:
     return _pending_env_denied_count.get()
-
-
-def ghdag_forge() -> str | None:
-    """Return raw ``GHDAG_FORGE`` if set."""
-    return os.environ.get("GHDAG_FORGE")
-
-
-def ghdag_forge_root() -> str | None:
-    """Return raw ``GHDAG_FORGE_ROOT`` if set."""
-    return os.environ.get("GHDAG_FORGE_ROOT")
 
 
 def ghdag_quota_view() -> str | None:

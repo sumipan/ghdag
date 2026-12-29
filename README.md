@@ -56,16 +56,16 @@ GitHub access uses the standard library (`urllib`). ghdag needs neither `request
 
 ## Quick Start
 
-This script needs no token. It uses `GHDAG_FORGE=local` with a throwaway git checkout as the forge, defines a one-step shell workflow, creates a labelled Issue, enqueues it with `ghdag watch --once`, and lets a background `ghdag run` execute it. Set `GHDAG_QUICKSTART_WORKDIR` to choose the working directory.
+This script needs no token. It uses a local forge (`forge: local` in `.ghdag/config.yml`) with a throwaway git checkout as the forge, defines a one-step shell workflow, creates a labelled Issue, enqueues it with `ghdag watch --once`, and lets a background `ghdag run` execute it. Set `GHDAG_QUICKSTART_WORKDIR` to choose the working directory.
 
 <!-- ghdag-localforge-quick-start -->
 ```bash
 set -euo pipefail
-unset GITHUB_TOKEN GH_TOKEN GITHUB_REPOSITORIES
+unset GITHUB_TOKEN GH_TOKEN GITHUB_REPOSITORIES GHDAG_FORGE GHDAG_FORGE_ROOT
 ROOT="${GHDAG_QUICKSTART_WORKDIR:-$(mktemp -d)}"
 cd "$ROOT"
-export GHDAG_FORGE=local
-export GHDAG_FORGE_ROOT="$ROOT"
+mkdir -p .ghdag
+printf 'forge: local\nforge_root: "%s"\n' "$ROOT" > .ghdag/config.yml
 
 git init -q
 git config user.email "quickstart@example.com"
@@ -238,7 +238,7 @@ A `reset` handler has no steps. It removes the `exec.jsonl` lines of that workfl
 - the `context_hook` command; if it is not on `PATH`, only a warning is logged
 - whether a model is allowed by [`models.yml`](#models-file-modelsyml)
 
-To test a workflow without using quota, replace the LLM steps with `shell` steps that print fixed text, and set `GHDAG_FORGE=local`.
+To test a workflow without using quota, replace the LLM steps with `shell` steps that print fixed text, and set `forge: local` (with `forge_root`) in `.ghdag/config.yml`.
 
 `ghdag watch` reloads changed workflow files. If a changed file is invalid, the last valid version stays in use. `watch` takes its interval from `--interval-sec` (default `30`), not from `polling_interval`.
 
@@ -294,7 +294,7 @@ Done markers older than the oldest audit record are not reported, and neither ar
 
 ### Project settings (`.ghdag/`)
 
-Project settings live in files under `.ghdag/` in the **working directory of the process** (not searched upward; a missing file means the built-in default; `ui` and `mcp` change the working directory to `--repo-root` first and then read `.ghdag/` there). `ghdag run` starts tasks in the parent of the directory that holds `exec.jsonl`, so a `ghdag` command run inside a task reads the `.ghdag/` of that directory. Paths are resolved against the working directory and `~` is expanded. Precedence: explicit CLI options and API arguments, then the [environment variables](#environment-variables) (only `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES` have a `config.yml` counterpart), then `.ghdag/`, then the built-in defaults.
+Project settings live in files under `.ghdag/` in the **working directory of the process** (not searched upward; a missing file means the built-in default; `ui` and `mcp` change the working directory to `--repo-root` first and then read `.ghdag/` there). `ghdag run` starts tasks in the parent of the directory that holds `exec.jsonl`, so a `ghdag` command run inside a task reads the `.ghdag/` of that directory. Paths are resolved against the working directory and `~` is expanded. Precedence: explicit CLI options and API arguments, then `.ghdag/`, then the built-in defaults.
 
 `config.yml` keys (schema `project-config`); the other files are `models.yml`, `language.yml`, `redact.txt` and `vcs.yml` (formats below):
 
@@ -305,8 +305,8 @@ Project settings live in files under `.ghdag/` in the **working directory of the
 | `etag_cache` | path | in-memory only | **Directory** of the persistent GitHub ETag cache; a file there is replaced by a directory |
 | `audit_path` | path | `jobs/audit.jsonl` (Web UI, `audit-query`); none for `ghdag llm` | Audit log read or written by the Web UI, `audit-query`, `llm`, git sinks and `md_write` |
 | `models`, `language`, `redact`, `vcs` | path | `.ghdag/models.yml`, `language.yml`, `redact.txt`, `vcs.yml` | Keep that file elsewhere |
-| `forge`, `forge_root` | string, path | `github`, none | Issue backend `github` or `local` and the data directory of `LocalForge`; variables `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` |
-| `repositories` | list of `owner/repo` | `[]` | GitHub repositories, the first is the default; variable `GITHUB_REPOSITORIES` |
+| `forge`, `forge_root` | string, path | `github`, none | Issue backend `github` or `local` and the data directory of `LocalForge` |
+| `repositories` | list of `owner/repo` | `[]` | GitHub repositories, the first is the default |
 
 ```yaml
 # .ghdag/config.yml
@@ -321,8 +321,6 @@ Invalid settings raise `ConfigError` (exit code 3); the codes are in the [Error 
 | Variable | Default | Read by | Meaning |
 |---|---|---|---|
 | `GITHUB_TOKEN`, `GH_TOKEN` | none | `config.env.github_token` | GitHub token (`GH_TOKEN` is the fallback); required by the GitHub forge |
-| `GITHUB_REPOSITORIES` | `""` | `config.env.github_repositories_raw` | Comma-separated `owner/repo` list; the first is the default and `ghdag watch` polls all of them |
-| `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` | `github`, none | `config.env.ghdag_forge`, `config.env.ghdag_forge_root` | Forge backend `github` or `local`; data root of `LocalForge` (required for `local`) |
 | `CODEX_HOME` | `~/.codex` | `config.env.codex_home` | Directory of the codex configuration |
 | `GHDAG_QUOTA_VIEW`, `GHDAG_TASK_RECORDS` | none | `config.env.ghdag_quota_view`, `config.env.ghdag_task_records` | Set by the runner for the task; not a user setting |
 
@@ -754,8 +752,8 @@ Codes that a class does not carry as its default. The exception is the type rais
 
 | Code(s) | Exception | Exit | Raised when |
 |---|---|---|---|
-| `FORGE_UNKNOWN` | `ConfigError` | 3 | The `forge` setting (`.ghdag/config.yml` or its environment variable) is neither `github` nor `local` |
-| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `local` backend without `forge_root` (or its environment variable) |
+| `FORGE_UNKNOWN` | `ConfigError` | 3 | `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
+| `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `forge: local` without `forge_root` in `.ghdag/config.yml` |
 | `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository: no `repo` argument, no `repositories` in `.ghdag/config.yml` and no repositories environment variable |
 | `FORGE_REPO_INVALID`, `FORGE_CLOSE_REASON_INVALID`, `LOCAL_FORGE_NUMBER_INVALID` | `ConfigError` | 3 | A repository is not `owner/repo`; an Issue close reason is not allowed; a `LocalForge` number is below 1 |
 | `GITHUB_NODE_ID_MISSING` | `GitHubGraphQLError` | 4 | `GitHubClient.pr_ready` found a PR without `node_id` |
@@ -891,7 +889,7 @@ Domain failures return `isError: true` with a `GhdagError.to_dict()` body, other
 
 ### GitHub client and forges
 
-`get_forge()` reads `GHDAG_FORGE`, or `forge` in `.ghdag/config.yml`. `github` (default) gives `GitHubClient` and needs a token and `GITHUB_REPOSITORIES` or `repositories`. `local` gives `LocalForge`: Issues and PRs are JSON files under `<root>/.forge/` of a git checkout named by `GHDAG_FORGE_ROOT` or `forge_root`. Any other value raises `ConfigError`.
+`get_forge()` reads `forge` in `.ghdag/config.yml`. `github` (default) gives `GitHubClient` and needs a token and `repositories`. `local` gives `LocalForge`: Issues and PRs are JSON files under `<root>/.forge/` of a git checkout named by `forge_root`. Any other value raises `ConfigError`.
 
 - `GitHubClient` uses `urllib` for REST and GraphQL, takes its token from the argument, `GITHUB_TOKEN` or `GH_TOKEN`, and follows `Link: rel="next"` pagination.
 - With `etag_cache_path` or `etag_cache` it keeps one file per ETag entry, shared across processes and pruned oldest-first above 256 MiB.
@@ -944,7 +942,7 @@ The `POST` endpoints require `Content-Type: application/json` and reject cross-s
 | Handler context | workflow `context_hook` | Shell command that prints a JSON object (schema `context-hook-output`) merged into template variables before enqueue |
 | Order text | `OrderBuilder` (`ghdag.pipeline`) on `TaskQueue` | `build_order(step_id, context) -> str`; swaps or extends how step templates become order files |
 | Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter implements `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error` and `classify_failure` |
-| Issue backend | `ForgePort` (`ghdag.forge`); `GHDAG_FORGE` or `forge` in `.ghdag/config.yml` | `GitHubClient` (`github`, default) and `LocalForge` (`local`, with `GHDAG_FORGE_ROOT` or `forge_root`) implement it |
+| Issue backend | `ForgePort` (`ghdag.forge`); `forge` in `.ghdag/config.yml` | `GitHubClient` (`github`, default) and `LocalForge` (`local`, with `forge_root`) implement it |
 | UI strings and state labels | `.ghdag/language.yml` | YAML language pack loaded at process start |
 | Capacity / pause | `ghdag quota drain` / `ghdag quota resume` | Stop or allow new launches per engine without stopping the runner |
 
@@ -954,7 +952,7 @@ The `POST` endpoints require `Content-Type: application/json` and reject cross-s
 |---|---|
 | `error[ENV_MOVED]` on every command | Unset the variable named in the message and write the setting as shown in [Moved environment variables](#moved-environment-variables) |
 | `error[RUNNER_LOCKED]` from `ghdag run` | Another runner holds `<queue dir>/.ghdag.lock`; stop it, or point this runner at its own queue directory |
-| `error[FORGE_REPO_MISSING]` | Set `repositories` in `.ghdag/config.yml`, the `GITHUB_REPOSITORIES` variable (`owner/repo`, comma-separated), or pass `repo` |
+| `error[FORGE_REPO_MISSING]` | Set `repositories` in `.ghdag/config.yml` or pass `repo` |
 | `error[GITHUB_AUTH]`, `error[GITHUB_RATE_LIMIT]` | Export `GITHUB_TOKEN` (or `GH_TOKEN`) with access to the repository; for a rate limit, wait until `reset_at` or use another token |
 | `error[ENGINE_MODEL_INVALID]` or `error[MODEL_NOT_ALLOWED]` | Run `ghdag llm --list-models`; use a listed model, or edit `.ghdag/models.yml` |
 | `error[WORKFLOW_FILE_MISPLACED]` | Move `<dir>/<name>.yml` to `<dir>/<name>/workflow.yml`, then run `ghdag validate <dir>` |
@@ -980,6 +978,9 @@ If any variable below is set, even to an empty string, every `ghdag` command sto
 | `GHDAG_TASK_ENV_DENY` | `task_env_deny` in `.ghdag/config.yml` |
 | `GHDAG_ETAG_CACHE` | `etag_cache` in `.ghdag/config.yml` |
 | `GHDAG_AUDIT_PATH` | `audit_path` in `.ghdag/config.yml` |
+| `GHDAG_FORGE` | `forge` in `.ghdag/config.yml` |
+| `GHDAG_FORGE_ROOT` | `forge_root` in `.ghdag/config.yml` |
+| `GITHUB_REPOSITORIES` | `repositories` in `.ghdag/config.yml` (list of `owner/repo`); ghdag refuses this variable even when another tool sets it, so unset it where ghdag runs |
 | `GHDAG_STATE_DIR` | No `.ghdag/` setting; state lives next to `exec.jsonl`. Pass `--pipeline-state-dir` (`watch`, `trigger`, `status`, `mcp`, `dag recover`) or `--state-dir` (`dag cancel`, `quota`, `node`) |
 | `GHDAG_EXEC_JSONL` | `ghdag status --exec-jsonl` (default `jobs/exec.jsonl`) |
 | `GHDAG_RUN_RECORDER` | `ghdag run --no-recorder` |

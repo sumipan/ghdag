@@ -65,22 +65,22 @@ def test_usage_errors(argv, capsys):
     assert _first(capsys)[0].startswith("error[CLI_USAGE]:")
 
 
-def _forge(tmp_path, monkeypatch, labels):
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(tmp_path))
+def _forge(tmp_path, monkeypatch, labels, local_forge_config):
+    monkeypatch.chdir(tmp_path)
+    local_forge_config(tmp_path, tmp_path)
     return LocalForge(tmp_path)
 
 
-def test_transition_refused(tmp_path, monkeypatch, capsys):
-    forge = _forge(tmp_path, monkeypatch, [])
+def test_transition_refused(tmp_path, monkeypatch, capsys, local_forge_config):
+    forge = _forge(tmp_path, monkeypatch, [], local_forge_config)
     n = forge.issue_create("t", "b")
     f = _wf(tmp_path, VALID)
     assert state_machine.main(["transition", "--workflow", f, str(n), "b"]) == 1
     assert _first(capsys)[0].startswith("error[TRANSITION_REFUSED]:")
 
 
-def test_transition_ok(tmp_path, monkeypatch, capsys):
-    forge = _forge(tmp_path, monkeypatch, ["a"])
+def test_transition_ok(tmp_path, monkeypatch, capsys, local_forge_config):
+    forge = _forge(tmp_path, monkeypatch, ["a"], local_forge_config)
     n = forge.issue_create("t", "b", labels=["a"])
     f = _wf(tmp_path, VALID)
     assert state_machine.main(["transition", "--workflow", f, str(n), "b"]) == 0

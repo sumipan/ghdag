@@ -16,7 +16,7 @@ from ghdag.workflow.state_machine import TransitionRefusedError
 def _no_repo(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("GITHUB_TOKEN", "x")
-    for var in ("GITHUB_REPOSITORIES", "GHDAG_FORGE", "GH_TOKEN"):
+    for var in ("GH_TOKEN",):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -70,9 +70,9 @@ def test_workflow_directory(tmp_path, capsys):
     assert "Traceback" not in err
 
 
-def test_transition_refused_error(tmp_path, monkeypatch):
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(tmp_path))
+def test_transition_refused_error(tmp_path, monkeypatch, local_forge_config):
+    monkeypatch.chdir(tmp_path)
+    local_forge_config(tmp_path, tmp_path)
     n = LocalForge(tmp_path).issue_create("t", "b")
     with pytest.raises(TransitionRefusedError) as info:
         state_machine.transition(n, "b", {"a": ["b"]})

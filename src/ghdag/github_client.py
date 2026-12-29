@@ -24,8 +24,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from ghdag.config.env import github_repositories_raw, github_token
-from ghdag.config.project import load_project_config, resolve_settings
+from ghdag.config.env import github_token, reject_moved_env
+from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import (
     AuthError,
     ConfigError,
@@ -125,11 +125,8 @@ def _resolve_token(token: str | None = None) -> str:
     return value
 
 
-def _repositories_raw() -> str:
-    raw = github_repositories_raw()
-    if raw and raw.strip():
-        return raw
-    return ",".join(load_project_config().repositories)
+def _configured_repositories() -> tuple[str, ...]:
+    return resolve_settings().repositories
 
 
 class RepositoryNotConfiguredError(GhdagError, OSError):
@@ -140,22 +137,16 @@ class RepositoryNotConfiguredError(GhdagError, OSError):
 
 
 def _resolve_repos() -> list[tuple[str, str]]:
-    """Resolve GITHUB_REPOSITORIES or ``repositories`` in config (comma-separated owner/repo list)."""
-    raw = _repositories_raw()
+    """Resolve ``repositories`` in ``.ghdag/config.yml`` (list of owner/repo)."""
     repos: list[tuple[str, str]] = []
-    for part in raw.split(","):
-        part = part.strip()
-        if not part or "/" not in part:
-            continue
-        owner, repo = (s.strip() for s in part.split("/", 1))
+    for entry in _configured_repositories():
+        owner, repo = (s.strip() for s in entry.split("/", 1))
         if owner and repo:
             repos.append((owner, repo))
     if not repos:
         raise RepositoryNotConfiguredError(
-            "GITHUB_REPOSITORIES or repositories in .ghdag/config.yml is required "
-            "(comma-separated 'owner/repo' list)",
-            hint="set GITHUB_REPOSITORIES=owner/repo[,owner/repo...] "
-            "or add repositories to .ghdag/config.yml",
+            "repositories in .ghdag/config.yml is required (a list of 'owner/repo')",
+            hint="add repositories: [owner/repo] to .ghdag/config.yml",
         )
     return repos
 
@@ -172,6 +163,7 @@ def _parse_link_next(link_header: str | None) -> str | None:
 
 
 def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
+    reject_moved_env()
     if repo:
         repo = repo.strip()
         if "/" not in repo:
@@ -183,22 +175,19 @@ def _resolve_repo(repo: str | None = None) -> tuple[str, str]:
         owner, name = (p.strip() for p in repo.split("/", 1))
         return owner, name
 
-    raw = _repositories_raw().strip()
-    if raw:
-        first = raw.split(",")[0].strip()
-        if "/" in first:
-            owner, name = (p.strip() for p in first.split("/", 1))
-            if owner and name:
-                return owner, name
+    configured = _configured_repositories()
+    if configured:
+        owner, name = (p.strip() for p in configured[0].split("/", 1))
+        if owner and name:
+            return owner, name
 
     raise GhdagError(
-        "GITHUB_REPOSITORIES is not set, repositories is not set in .ghdag/config.yml, "
-        "and no repo was specified. Pass repo='owner/repo' or set GITHUB_REPOSITORIES "
-        "or repositories.",
+        "No repository: repositories is not set in .ghdag/config.yml "
+        "and no repo was specified.",
         code="FORGE_REPO_MISSING",
         hint=(
-            "set GITHUB_REPOSITORIES=owner/repo, add repositories to "
-            ".ghdag/config.yml, or pass repo='owner/repo'"
+            "add repositories: [owner/repo] to .ghdag/config.yml, "
+            "or pass repo='owner/repo'"
         ),
     )
 
@@ -1340,7 +1329,7 @@ def create_github_clients(
     token: str | None = None,
     rate_limit_max_wait_sec: int | None = None,
 ) -> list[ForgePort]:
-    """Create a list of clients, one per repository in GITHUB_REPOSITORIES."""
+    """Create a list of clients, one per entry of ``repositories`` in ``.ghdag/config.yml``."""
     token_value = _resolve_token(token)
     return [
         GitHubClient(

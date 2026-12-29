@@ -81,7 +81,7 @@ def write_wf(
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    for name in ("GHDAG_FORGE", "GHDAG_FORGE_ROOT", "GHDAG_QUOTA_VIEW"):
+    for name in ("GHDAG_QUOTA_VIEW",):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "queue").mkdir()
     wf_path = write_wf(tmp_path)

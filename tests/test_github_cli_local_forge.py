@@ -11,20 +11,17 @@ from ghdag.github_cli import cli_main
 
 
 @pytest.fixture
-def forge_root(tmp_path, monkeypatch):
+def forge_root(tmp_path, monkeypatch, local_forge_config):
     monkeypatch.chdir(tmp_path)
     for k in (
         "GITHUB_TOKEN",
         "GH_TOKEN",
-        "GITHUB_REPOSITORIES",
         "GIT_DIR",
         "GIT_WORK_TREE",
         "GIT_INDEX_FILE",
     ):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.setenv("GHDAG_FORGE_ROOT", str(tmp_path))
-    return tmp_path
+    return local_forge_config(tmp_path, tmp_path)
 
 
 @pytest.fixture

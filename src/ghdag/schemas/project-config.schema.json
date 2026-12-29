@@ -58,12 +58,12 @@
     "forge": {
       "type": "string",
       "enum": ["github", "local"],
-      "description": "Forge backend (github or local). GHDAG_FORGE wins when set."
+      "description": "Forge backend (github or local)."
     },
     "forge_root": {
       "type": "string",
       "minLength": 1,
-      "description": "Data directory for LocalForge. GHDAG_FORGE_ROOT wins when set."
+      "description": "Data directory for LocalForge."
     },
     "repositories": {
       "type": "array",
@@ -71,7 +71,7 @@
         "type": "string",
         "pattern": "^[^/\\s]+/[^/\\s]+$"
       },
-      "description": "GitHub repositories as owner/repo strings. GITHUB_REPOSITORIES wins when set."
+      "description": "GitHub repositories as owner/repo strings."
     }
   },
   "examples": [

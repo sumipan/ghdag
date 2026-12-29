@@ -11,6 +11,17 @@ from ghdag.github_client import _resolve_repo, _resolve_token
 from ghdag.pipeline.task_queue import _validate_step_cwd
 
 
+def _write_config(tmp_path, text):
+    (tmp_path / ".ghdag").mkdir(exist_ok=True)
+    (tmp_path / ".ghdag" / "config.yml").write_text(text, encoding="utf-8")
+
+
+def _assert_no_variable_names(*texts):
+    for text in texts:
+        for name in ("GHDAG_FORGE", "GHDAG_FORGE_ROOT", "GITHUB_REPOSITORIES"):
+            assert name not in text
+
+
 def test_token_hint(monkeypatch, tmp_path):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
@@ -36,7 +47,6 @@ def test_token_hint_has_no_secret(monkeypatch, tmp_path):
 
 def test_repo_missing(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("GITHUB_REPOSITORIES", raising=False)
     with pytest.raises(GhdagError) as ei:
         _resolve_repo()
     exc = ei.value
@@ -44,32 +54,33 @@ def test_repo_missing(monkeypatch, tmp_path):
     assert exc.code == "FORGE_REPO_MISSING"
     assert exc.exit_code == 1
     assert str(exc) == (
-        "GITHUB_REPOSITORIES is not set, repositories is not set in .ghdag/config.yml, "
-        "and no repo was specified. Pass repo='owner/repo' or set GITHUB_REPOSITORIES "
-        "or repositories."
+        "No repository: repositories is not set in .ghdag/config.yml "
+        "and no repo was specified."
     )
-    assert exc.hint
+    assert "repositories" in exc.hint
+    _assert_no_variable_names(str(exc), exc.hint)
 
 
 def test_forge_unknown(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GHDAG_FORGE", "gitlab")
+    _write_config(tmp_path, "forge: gitlab\n")
     with pytest.raises(ConfigError) as ei:
         _forge_kind()
     assert ei.value.code == "FORGE_UNKNOWN"
     assert ei.value.exit_code == 3
-    assert ei.value.hint
+    assert "forge" in ei.value.hint
+    _assert_no_variable_names(str(ei.value), ei.value.hint)
 
 
 def test_local_forge_root_missing(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("GHDAG_FORGE", "local")
-    monkeypatch.delenv("GHDAG_FORGE_ROOT", raising=False)
+    _write_config(tmp_path, "forge: local\n")
     with pytest.raises(ConfigError) as ei:
         _local_forge()
     assert ei.value.code == "FORGE_ROOT_MISSING"
     assert ei.value.exit_code == 3
-    assert ei.value.hint
+    assert "forge_root" in ei.value.hint
+    _assert_no_variable_names(str(ei.value), ei.value.hint)
 
 
 def test_hooks_import_failed():

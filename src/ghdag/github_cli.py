@@ -2,7 +2,7 @@
 
 Layer 1: GitHubClient — re-exported from ghdag.github_client.
 Layer 2: CLI — gh-compatible subcommands for workflow templates.
-Forge backend is selected via :func:`get_forge` (``GHDAG_FORGE``).
+Forge backend is selected via :func:`get_forge` (``forge`` in ``.ghdag/config.yml``).
 """
 
 from __future__ import annotations
@@ -638,7 +638,7 @@ def _cli_api(client: ForgePort, args: list[str]) -> int:
                 f"Unsupported api path for forge without api_request: {ns.path!r}",
                 code="GITHUB_CLI_API_UNSUPPORTED",
                 hint=(
-                    "use GHDAG_FORGE=github, or one of the typed routes "
+                    "set forge: github in .ghdag/config.yml, or use one of the typed routes "
                     "(milestones, issues, issues/<n>, issues/<n>/timeline, "
                     "pulls, pulls/<n>, the repository root)"
                 ),
