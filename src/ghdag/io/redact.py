@@ -1,4 +1,5 @@
-"""Secret redaction for audit and task event JSONL."""
+"""Secret redaction for audit records, task events, stderr artifacts and files
+ghdag writes from task output (result file, final-text file)."""
 
 from __future__ import annotations
 
@@ -89,6 +90,14 @@ def redact_text(text: str) -> RedactResult:
     if total == 0:
         return RedactResult(text=text, count=0)
     return RedactResult(text=current, count=total)
+
+
+def redact_bytes(data: bytes) -> bytes:
+    """Redact secrets in UTF-8 bytes. Returns ``data`` itself when nothing matches."""
+    result = redact_text(data.decode("utf-8", errors="surrogateescape"))
+    if result.count == 0:
+        return data
+    return result.text.encode("utf-8", errors="surrogateescape")
 
 
 def redact_json_value(value: Any) -> tuple[Any, int]:

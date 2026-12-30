@@ -38,6 +38,7 @@ from ghdag.dag.fanout import FanoutError, parse_fanout_spec
 from ghdag.dag.launch_gates import _effective_cwd
 from ghdag.dag.models import Task
 from ghdag.io.atomic import atomic_write_bytes
+from ghdag.io.redact import redact_bytes
 from ghdag.llm.adapters import extract_final_text, get_output_adapter
 from ghdag.llm.adapters.failure_classification import last_nonempty_line
 from ghdag.llm.engines import list_engines
@@ -69,7 +70,7 @@ def _sync_canonical_final_artifact(
         return
     final_bytes = extract_final_text(adapter, stdout, stderr)
     if final_bytes is not None:
-        _atomic_write_bytes(final_path, final_bytes)
+        _atomic_write_bytes(final_path, redact_bytes(final_bytes))
     elif final_path.exists():
         final_path.unlink()
 
@@ -200,7 +201,7 @@ def read_completion_facts(
                 existing = rp.read_text(encoding="utf-8", errors="replace")
                 preserve_existing = not is_empty_result_text(existing)
             if policy == "stdout_only" or not preserve_existing:
-                _atomic_write_bytes(rp, transformed)
+                _atomic_write_bytes(rp, redact_bytes(transformed))
                 _sync_canonical_final_artifact(
                     rp,
                     adapter,

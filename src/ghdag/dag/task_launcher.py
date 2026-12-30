@@ -1145,6 +1145,7 @@ class TaskLauncher:
                 failure_output = adapter.extract_result_text(
                     exit_ctx.stdout_data, exit_ctx.stderr_bytes
                 ).decode("utf-8", errors="replace")
+                failure_output = redact_text(failure_output).text
                 if failure_output and not failure_output.endswith("\n"):
                     failure_output += "\n"
                 failure_output += f"EXIT_CODE: {exit_ctx.returncode}\n"

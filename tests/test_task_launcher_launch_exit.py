@@ -203,10 +203,6 @@ def test_stream_reader_redacts_secret_in_events(tmp_path: Path) -> None:
     assert "[REDACTED:" in events
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="stream reader writes the raw line to the in-memory buffer before redacting",
-)
 def test_stream_reader_redacts_secret_in_result(tmp_path: Path) -> None:
     init_redact_patterns(None)
     launcher, _config = _make(tmp_path)
@@ -221,6 +217,20 @@ def test_stream_reader_redacts_secret_in_result(tmp_path: Path) -> None:
     _drain(launcher)
     assert launcher.running_count == 0
     assert not result.exists() or secret not in result.read_text(encoding="utf-8")
+
+
+def test_streaming_engine_reply_secret_is_redacted_in_result(tmp_path: Path) -> None:
+    init_redact_patterns(None)
+    launcher, _config = _make(tmp_path)
+    secret = "ghp_" + "a1B2c3D4e5" * 3 + "xyz012"
+    result = tmp_path / "result.txt"
+    line = json.dumps({"type": "result", "result": f"before {secret} after"})
+    script = tmp_path / "emit.sh"
+    script.write_text(f"#!/bin/sh\ncat <<'EOF'\n{line}\nEOF\n", encoding="utf-8")
+    uuid, task = _task(f"sh {script}", engine="claude", result_path=str(result))
+    assert launcher.launch(uuid, task) is True
+    _drain(launcher)
+    assert result.read_text(encoding="utf-8") == "before [REDACTED:ghp] after"
 
 
 def test_terminate_all_stops_every_running_task_by_signal(tmp_path: Path) -> None:

@@ -335,7 +335,7 @@ The runner drops the variables that match `task_env_deny` (`GHDAG_*` included) u
 | `GHDAG_QUOTA_VIEW`, `GHDAG_TASK_RECORDS` | Tasks sent to an [execution node](#execution-nodes); tasks run on the runner machine | Path of the quota snapshot passed to the node; path of the task's metrics records file |
 | `GHDAG_REDO_ATTEMPT`, `GHDAG_REDO_REASON_PATH`, `GHDAG_REDO_PREVIOUS_RESULT` | Tasks of a step rerun by `redo` | Attempt number; paths of the rejection reason and of the previous result (when present) |
 
-Secrets are redacted in `audit.jsonl`, `events/<uuid>.jsonl` and stderr artifacts. Patterns in `.ghdag/redact.txt` (`name<TAB>regex` or a regex per line; `#` comments) **replace** the built-in ones; matches become `[REDACTED:<name>]`.
+Secrets are redacted in `audit.jsonl`, `events/<uuid>.jsonl`, stderr artifacts, and the result files and final-text files ghdag writes from task output. Result files a task writes itself are kept as they are. Patterns in `.ghdag/redact.txt` (`name<TAB>regex` or a regex per line; `#` comments) **replace** the built-in ones; matches become `[REDACTED:<name>]`.
 
 ### Workflow YAML
 
@@ -1162,7 +1162,7 @@ Every Python module under `src/ghdag/`.
 | `io/done.py` | Done-marker I/O, `interpret_done` / `TaskOutcome` and `done_failure_class` |
 | `io/exec_jsonl.py` | `exec.jsonl` read / append / validate / repair (`DuplicateTaskError`) |
 | `io/queue.py` | `QueueTaskStore`: queue directory scan and result lookup |
-| `io/redact.py` | Secret redaction for audit records and task events |
+| `io/redact.py` | Secret redaction for audit records, task events, stderr artifacts and result files |
 | `io/redo_state.py` | Redo state files, attempt numbers and protected uuids |
 | `io/task_counts.py` | `TaskCounts`: per-task repair, interrupted-rerun and engine-retry (`engine_retries`) counters (`task-counts/<uuid>.json`) |
 | `llm/__init__.py` | One-shot engine call API |

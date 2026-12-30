@@ -115,6 +115,21 @@ def test_shell_failure_writes_output_and_exit_code(tmp_path: Path) -> None:
     assert result.read_text() == "out\nEXIT_CODE: 3\n"
 
 
+def test_shell_failure_redacts_secret_and_keeps_exit_code(tmp_path: Path) -> None:
+    launcher, config = _make(tmp_path)
+    result = tmp_path / "res.txt"
+    secret = "ghp_" + "a1B2c3D4e5" * 3 + "xyz012"
+    uuid, task = _task(
+        f"echo token={secret}; exit 3", engine="shell", result_path=str(result)
+    )
+    assert launcher.launch(uuid, task) is True
+    _drain(launcher)
+    text = result.read_text()
+    assert secret not in text
+    assert "[REDACTED:ghp]" in text
+    assert text.splitlines()[-1] == "EXIT_CODE: 3"
+
+
 def test_shell_failure_result_write_error_keeps_exit_code(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

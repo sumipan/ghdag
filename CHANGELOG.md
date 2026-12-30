@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Secrets in task stdout are now redacted in the result file, the final-text file, the failed shell task result and the engine error summary written by ghdag.
+
 ## 0.171.0 - 2026-12-30
 
 ### Changed

@@ -235,7 +235,7 @@ def _apply_result_action(
     if decision.result_action == ResultActionKind.WRITE_ENGINE_ERROR:
         if task.result_path is not None and decision.engine_error_summary:
             Path(task.result_path).write_text(
-                decision.engine_error_summary, encoding="utf-8"
+                redact_text(decision.engine_error_summary).text, encoding="utf-8"
             )
 
 

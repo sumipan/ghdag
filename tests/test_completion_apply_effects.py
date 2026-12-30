@@ -517,3 +517,17 @@ def test_claude_two_result_events_set_result_event_count(env):
 def test_engine_without_counter_leaves_result_event_count_none(env):
     env.run(env.ctx("fine\n"))
     assert env.hooks.calls[0][1][1].result_event_count is None
+
+
+def test_engine_error_result_file_has_no_secret(env):
+    secret = "ghp_" + "a1B2c3D4e5" * 3 + "xyz012"
+    stdout = json.dumps(
+        {"type": "result", "is_error": True, "result": f"overloaded {secret}"}
+    ).encode()
+    ctx = env.ctx("partial\n", engine="claude", returncode=1, stdout=stdout)
+    facts, path = read_completion_facts(ctx)
+    facts = replace(facts, retry=1)
+    env.run(ctx, facts=facts, path=path)
+    text = (env.tmp / "result.md").read_text()
+    assert secret not in text
+    assert "[REDACTED:ghp]" in text

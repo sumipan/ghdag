@@ -235,3 +235,60 @@ def test_two_result_events_are_joined_and_first_reply_block_judges(tmp_path):
     facts, _ = read_completion_facts(ctx)
     assert (tmp_path / "result.md").read_text() == f"{first}\n\n{second}"
     assert facts.pipeline_status == "E1_FAILED"
+
+
+SECRET = "ghp_" + "a1B2c3D4e5" * 3 + "xyz012"
+
+
+def _reply_stdout(text: str, **extra) -> bytes:
+    return json.dumps(
+        {"type": "result", "subtype": "success", "result": text, **extra}
+    ).encode()
+
+
+def test_result_file_redacts_secret_and_final_text_file_too(tmp_path):
+    stdout = _reply_stdout(f"key {SECRET} end")
+    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    read_completion_facts(ctx)
+    assert (tmp_path / "result.md").read_text() == "key [REDACTED:ghp] end"
+    for p in tmp_path.iterdir():
+        assert SECRET not in p.read_bytes().decode("utf-8", errors="replace")
+
+
+def test_result_file_equals_extracted_text_without_secret(tmp_path):
+    from ghdag.llm.adapters import get_output_adapter
+
+    stdout = b'{"type": "result", "result": "ok \xc3\xa9"}\n'
+    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    read_completion_facts(ctx)
+    adapter = get_output_adapter("claude")
+    expected = adapter.extract_result_text(stdout, b"")
+    assert (tmp_path / "result.md").read_bytes() == expected
+
+
+def test_extraction_from_raw_stdout_ignores_redaction(tmp_path):
+    from ghdag.llm.adapters import get_output_adapter
+
+    stdout = _reply_stdout(
+        f"key {SECRET}",
+        session_id="sess-9",
+        usage={"input_tokens": 3, "output_tokens": 4},
+    )
+    adapter = get_output_adapter("claude")
+    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    store = SessionStore(tmp_path / "sessions")
+    gate = QuotaGate(tmp_path / "quota.json", audit_path=tmp_path / "audit.jsonl")
+    observe_exit("u1", ctx, quota_gate=gate, session_store=store, cwd=str(tmp_path))
+    assert store.lookup("u1").session_id == adapter.extract_session_id(stdout, b"")
+    assert adapter.extract_session_id(stdout, b"") == "sess-9"
+    assert adapter.extract_token_usage(stdout, b"") is not None
+
+
+def test_engine_error_message_is_read_from_raw_stdout(tmp_path):
+    stdout = json.dumps(
+        {"type": "result", "is_error": True, "result": f"overloaded {SECRET}"}
+    ).encode()
+    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    facts, _ = read_completion_facts(ctx)
+    assert facts.engine_error is not None
+    assert facts.engine_error.message == f"overloaded {SECRET}"
