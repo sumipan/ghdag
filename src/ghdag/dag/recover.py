@@ -155,6 +155,8 @@ def execute_recover(
             logger.warning(msg)
 
     for uuid in plan.rerun_uuids:
+        if uuid in running:
+            continue
         info = next(s for s in plan.steps if s.uuid == uuid)
         order_path = _resolve_order_path(info, queue_path)
         if order_path is None or not order_path.is_file():
@@ -172,7 +174,7 @@ def execute_recover(
 
         result_src: str | None = None
         result_dst: str | None = None
-        if not keep_results and info.result_path is not None and uuid not in running:
+        if not keep_results and info.result_path is not None:
             rp = Path(info.result_path)
             if not rp.is_absolute():
                 rp = cwd / rp

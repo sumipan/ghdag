@@ -175,15 +175,25 @@ def test_execute_running_step_warns_and_keeps_result(env: Env) -> None:
     assert env.result("b").read_text(encoding="utf-8") == "rb"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="execute_recover removes the done marker of a running step and counts it as recovered",
-)
 def test_execute_running_step_keeps_marker_and_not_counted(env: Env) -> None:
     plan = env.plan()
     res = env.execute(plan, running_uuids={U["b"]})
     assert env.marker("b").exists()
     assert res.recovered == len(plan.rerun_uuids) - 1
+
+
+def test_execute_running_step_keeps_result_and_resets_others(env: Env) -> None:
+    env.result("b").write_text("rb", encoding="utf-8")
+    env.result("d").write_text("rd", encoding="utf-8")
+    res = env.execute(env.plan(), running_uuids={U["b"]})
+    assert env.result("b").read_text(encoding="utf-8") == "rb"
+    assert not list(env.result("b").parent.glob("result-b.txt.prev-*"))
+    assert env.marker("b").exists()
+    assert any("is running" in w for w in res.warnings)
+    assert not env.marker("d").exists()
+    assert not env.result("d").exists()
+    assert Path(f"{env.result('d')}.prev-{TS}").read_text(encoding="utf-8") == "rd"
+    assert res.recovered == 2
 
 
 def test_execute_dry_run_changes_nothing(env: Env) -> None:

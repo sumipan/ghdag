@@ -45,16 +45,30 @@ def test_reply_fence_after_generic_text_fence_is_read() -> None:
     assert block is not None and block.status == "ok"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a reply fence nested in a generic fence unbalances depth tracking, "
-    "so a later top-level reply fence is lost",
-)
 def test_top_level_reply_fence_after_nested_one_is_read() -> None:
     text = _fenced(_fenced("status: failed\ncode: NESTED"), info="markdown") + _fenced(
         "status: ok"
     )
     block = parse_reply_block(text)
+    assert block is not None and block.status == "ok"
+
+
+def test_reply_fence_after_generic_fence_with_unclosed_inner_opener_is_read() -> None:
+    text = (
+        TICKS + "markdown\n" + TICKS + "python\nx = 1\n" + TICKS + "\n"
+    ) + _fenced("status: ok\ncode: AFTER")
+    block = parse_reply_block(text)
+    assert block is not None and block.code == "AFTER"
+    remainder, split = split_reply_block(text)
+    assert split is not None and split.code == "AFTER"
+    assert REPLY_BLOCK_INFO not in remainder
+
+
+def test_split_remainder_keeps_generic_fence_with_nested_reply() -> None:
+    outer = _fenced(_fenced("status: failed\ncode: NESTED"), info="markdown")
+    text = outer + _fenced("status: ok")
+    remainder, block = split_reply_block(text)
+    assert remainder == outer
     assert block is not None and block.status == "ok"
 
 

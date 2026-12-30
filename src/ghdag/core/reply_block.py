@@ -67,7 +67,24 @@ class _ClosedGhdagFence(NamedTuple):
 
 
 def _last_closed_ghdag_fence(lines: list[str]) -> tuple[_ClosedGhdagFence | None, bool]:
-    """Return the last closed top-level ghdag fence and whether a trailing fence is open."""
+    """Return the last closed top-level ghdag fence and whether a trailing fence is open.
+
+    Fences quoted inside a generic fence are examples. The balanced scan treats an
+    info-string fence line inside a generic fence as a nested opener. If that leaves
+    a generic fence unclosed at the end, the inner line was not an opener and the
+    flat scan is used instead.
+    """
+    closed, open_, depth = _scan_fences(lines, balanced=True)
+    if depth == 0:
+        return closed, open_
+    closed, open_, _ = _scan_fences(lines, balanced=False)
+    return closed, open_
+
+
+def _scan_fences(
+    lines: list[str], *, balanced: bool
+) -> tuple[_ClosedGhdagFence | None, bool, int]:
+    """Scan fences; return (last closed ghdag fence, trailing open, generic depth at end)."""
     generic_depth = 0
     in_ghdag = False
     ghdag_start = 0
@@ -101,6 +118,8 @@ def _last_closed_ghdag_fence(lines: list[str]) -> tuple[_ClosedGhdagFence | None
         if generic_depth > 0:
             if info == "":
                 generic_depth -= 1
+            elif balanced:
+                generic_depth += 1
             continue
 
         if info == REPLY_BLOCK_INFO:
@@ -110,7 +129,7 @@ def _last_closed_ghdag_fence(lines: list[str]) -> tuple[_ClosedGhdagFence | None
         else:
             generic_depth += 1
 
-    return last_closed, in_ghdag
+    return last_closed, in_ghdag, generic_depth
 
 
 def find_reply_block(text: str) -> str | None:

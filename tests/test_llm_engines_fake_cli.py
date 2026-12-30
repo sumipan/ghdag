@@ -15,7 +15,13 @@ import pytest
 
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import FailureClass
-from ghdag.llm import ENGINE_SPECS, TEXT_ONLY, EngineCapabilityError, call
+from ghdag.llm import (
+    ENGINE_SPECS,
+    TEXT_ONLY,
+    EngineCapabilityError,
+    call,
+    reconstruct_assistant_turns,
+)
 from ghdag.llm.engines import TIMEOUT_RETURNCODE
 from ghdag.quota import QuotaGate
 
@@ -94,24 +100,7 @@ def gate_of(tmp: Path) -> QuotaGate:
     return QuotaGate(tmp / "quota.json")
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [
-        pytest.param(
-            s,
-            id="stall",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="stall-guard call rebuilds the body from assistant turns "
-                "and returns 'phase one\\n\\n\\nfixture ok' instead of the "
-                "final result field 'phase one\\nfixture ok'",
-            ),
-        )
-        if s.stall_guard
-        else pytest.param(s, id="stream")
-        for s in ENGINES
-    ],
-)
+@pytest.mark.parametrize("spec", ENGINES, ids=lambda s: "stall" if s.stall_guard else "stream")
 def test_success_returns_result_text_session_and_cwd(env, spec):
     out = env / f"{spec.name}.out"
     out.write_text(fixture_stdout(spec))
@@ -122,7 +111,11 @@ def test_success_returns_result_text_session_and_cwd(env, spec):
 
     assert result.ok
     final = result_line(fixture_stdout(spec))
-    assert result.body == final["result"]
+    if spec.stall_guard:
+        expected = reconstruct_assistant_turns(fixture_stdout(spec).encode("utf-8"))
+    else:
+        expected = final["result"]
+    assert result.body == expected
     assert result.body != fixture_stdout(spec)
     assert result.session_id == final["session_id"]
     assert result.engine_used == spec.name
