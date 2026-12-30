@@ -60,3 +60,83 @@ def test_valid_file_reaches_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(DagEngine, "run", lambda self, *a, **k: calls.append(1))
     main(["run", str(path), "--no-recorder"])
     assert len(calls) == 1
+
+
+def _marker_task(tmp_path, extra=b""):
+    marker = tmp_path / "marker"
+    path = tmp_path / "jobs" / "exec.jsonl"
+    path.parent.mkdir()
+    line = f'{{"uuid":"t1","command":"touch {marker}","depends":[]}}\n'
+    path.write_bytes(line.encode() + extra)
+    return path, marker
+
+
+def _run_case(tmp_path, capsys, argv_extra, extra=b""):
+    path, marker = _marker_task(tmp_path, extra)
+    with pytest.raises(SystemExit) as exc_info:
+        main(["run", str(path), *argv_extra])
+    out = capsys.readouterr()
+    assert not marker.exists()
+    assert "Traceback" not in out.out + out.err
+    return exc_info.value.code, out
+
+
+@pytest.mark.parametrize(
+    "argv_extra",
+    [
+        ["--max-concurrency", "0"],
+        ["--max-concurrency", "-1"],
+        ["--interval-sec", "-1"],
+        ["--interval-sec", "nan"],
+        ["--task-timeout", "0"],
+        ["--task-timeout", "inf"],
+    ],
+)
+@pytest.mark.parametrize("as_json", [False, True])
+def test_range_errors(tmp_path, capsys, argv_extra, as_json):
+    import json
+
+    argv = argv_extra + (["--json"] if as_json else [])
+    code, out = _run_case(tmp_path, capsys, argv)
+    assert code == 2
+    if as_json:
+        err = json.loads(out.out)["error"]
+        assert err["code"] == "CLI_USAGE"
+        assert err["hint"]
+    else:
+        lines = out.err.splitlines()
+        line = next(ln for ln in lines if ln.startswith("error[CLI_USAGE]:"))
+        assert argv_extra[0] in line and argv_extra[1] in line
+        assert any(ln.strip().startswith("hint:") for ln in lines)
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_non_utf8(tmp_path, capsys, as_json):
+    import json
+
+    code, out = _run_case(tmp_path, capsys, ["--json"] if as_json else [], b"\xff\n")
+    assert code == 1
+    if as_json:
+        err = json.loads(out.out)["error"]
+        assert err["code"] == "EXEC_JSONL_UNREADABLE"
+        assert err["hint"]
+    else:
+        assert out.err.startswith("error[EXEC_JSONL_UNREADABLE]:")
+        assert "exec.jsonl" in out.err
+        hint = next(ln for ln in out.err.splitlines() if ln.strip().startswith("hint:"))
+        assert "UTF-8" in hint
+
+
+def test_run_option_bounds_and_defaults():
+    from ghdag.cli.main import _build_parser
+
+    parser = _build_parser()
+    args = parser.parse_args(["run", "x"])
+    assert args.max_concurrency is None
+    assert args.interval == 1.0
+    assert args.task_timeout is None
+    args = parser.parse_args(
+        ["run", "x", "--max-concurrency", "1", "--interval-sec", "0.01",
+         "--task-timeout", "0.01"]
+    )
+    assert (args.max_concurrency, args.interval, args.task_timeout) == (1, 0.01, 0.01)

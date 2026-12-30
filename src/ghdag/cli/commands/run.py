@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import GhdagError
 
@@ -184,13 +185,21 @@ def cmd_run(args) -> None:
             hint="pass the path of an exec.jsonl file, not a directory or special file",
         )
     try:
-        with open(args.exec_jsonl, "rb"):
-            pass
+        with open(args.exec_jsonl, "rb") as fh:
+            raw = fh.read()
     except OSError as exc:
         raise GhdagError(
             f"cannot open {args.exec_jsonl}: {exc.strerror or exc}",
             code="EXEC_JSONL_UNREADABLE",
             hint="check that the file is readable by the user running ghdag run",
+        ) from exc
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GhdagError(
+            f"{args.exec_jsonl} is not valid UTF-8: {exc.reason} at byte {exc.start}",
+            code="EXEC_JSONL_UNREADABLE",
+            hint="re-save the file as UTF-8 text (one JSON object per line)",
         ) from exc
 
     from ghdag.dag.engine import DagEngine
@@ -295,7 +304,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     run_parser.add_argument("exec_jsonl", help="Path to exec.jsonl file")
     run_parser.add_argument(
         "--interval-sec",
-        type=float,
+        type=number_at_least(float, 0.01),
         default=1.0,
         dest="interval",
         metavar="SEC",
@@ -303,7 +312,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     run_parser.add_argument(
         "--task-timeout",
-        type=float,
+        type=number_at_least(float, 0.01),
         default=None,
         dest="task_timeout",
         metavar="SEC",
@@ -328,7 +337,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     run_parser.add_argument(
         "--max-concurrency",
-        type=int,
+        type=number_at_least(int, 1),
         default=None,
         metavar="N",
         help="Maximum number of concurrent tasks (default: unlimited)",
