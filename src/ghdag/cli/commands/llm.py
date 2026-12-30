@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.config.project import resolve_settings
 from ghdag.core.exceptions import CliUsageError
 
@@ -150,7 +151,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     llm_parser.add_argument(
         "--timeout-sec",
-        type=int,
+        type=number_at_least(int, 1),
         default=None,
         dest="timeout",
         metavar="SEC",

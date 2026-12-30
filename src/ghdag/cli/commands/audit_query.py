@@ -6,6 +6,7 @@ import argparse
 import sys
 from typing import cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
 
 
@@ -153,14 +154,14 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     audit_query_parser.add_argument(
         "--window-sec",
-        type=float,
+        type=number_at_least(float, 0.01),
         default=600.0,
         dest="window_sec",
         help="Burst detection window in seconds (default: 600)",
     )
     audit_query_parser.add_argument(
         "--threshold",
-        type=int,
+        type=number_at_least(int, 1),
         default=10,
         help="Burst detection threshold (default: 10)",
     )

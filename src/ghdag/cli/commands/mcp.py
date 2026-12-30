@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 
 from ghdag.config.env import resolve_pipeline_state_dir, resolve_runtime_paths
-from ghdag.core.exceptions import ConfigError
+from ghdag.core.exceptions import CliUsageError, ConfigError
 from ghdag.mcp import McpServer
 from ghdag.mcp.tools import McpRuntime, McpToolRegistry
 from ghdag.pipeline.order import InlineOrderBuilder
@@ -62,6 +62,12 @@ def _normalize_read_paths(paths: list[str] | None) -> frozenset[str]:
 def cmd_mcp(args) -> None:
     """Run the MCP JSON-RPC server on stdin/stdout."""
     repo_root = Path(args.repo_root).resolve()
+    if not repo_root.is_dir():
+        raise CliUsageError(
+            f"directory not found: {repo_root}",
+            code="MCP_REPO_ROOT_NOT_FOUND",
+            hint="pass --repo-root PATH pointing to an existing directory",
+        )
     exec_jsonl = Path(args.exec_jsonl)
     if not exec_jsonl.is_absolute():
         exec_jsonl = (repo_root / exec_jsonl).resolve()

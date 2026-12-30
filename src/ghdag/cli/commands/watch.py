@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 from typing import cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.core.exceptions import CliUsageError
 
@@ -81,7 +82,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     watch_parser.add_argument("workflows_dir", help="Path to workflows YAML directory")
     watch_parser.add_argument(
         "--interval-sec",
-        type=float,
+        type=number_at_least(float, 0.01),
         default=30.0,
         dest="interval",
         metavar="SEC",

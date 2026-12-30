@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.core.exceptions import CliUsageError
 
 
@@ -55,7 +56,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     ui_parser.add_argument(
         "--interval-sec",
-        type=float,
+        type=number_at_least(float, 0.01),
         default=3.0,
         dest="interval",
         metavar="SEC",
@@ -63,7 +64,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     ui_parser.add_argument(
         "--max-visible",
-        type=int,
+        type=number_at_least(int, 1),
         default=30,
         metavar="N",
         help="Maximum number of tasks to display (default: 30)",

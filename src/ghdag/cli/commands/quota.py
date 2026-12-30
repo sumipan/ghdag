@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.config.env import resolve_runtime_paths
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.timefmt import record_ts
@@ -443,7 +444,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     quota_probe.add_argument(
         "--timeout",
-        type=int,
+        type=number_at_least(int, 1),
         default=120,
         metavar="SEC",
         help="Probe timeout in seconds (default: 120)",

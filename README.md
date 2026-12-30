@@ -449,16 +449,16 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 
 | Command | Arguments (defaults) |
 |---|---|
-| `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`); `--task-timeout SEC` (no limit); `--max-concurrency N` (unlimited); `--quota-state-path PATH` (`<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default); `--no-recorder` (do not install the built-in audit / metrics recorder that is used when `--hooks` is omitted) |
-| `watch` | `workflows_dir`; `--interval-sec SEC` (`30`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--pipeline-state-dir PATH` (`<exec.jsonl parent's parent>/.pipeline-state`) |
+| `run` | `exec_jsonl`; `--interval-sec SEC` (`1.0`; `>= 0.01`); `--task-timeout SEC` (no limit; `>= 0.01`); `--max-concurrency N` (unlimited; `>= 1`); `--quota-state-path PATH` (`<exec.jsonl parent>/quota-gate.json`); `--hooks MODULE` (repeatable; `AuditHooks` when omitted); `--nodes PATH` (YAML file of [execution nodes](#execution-nodes); none by default); `--no-recorder` (do not install the built-in audit / metrics recorder that is used when `--hooks` is omitted) |
+| `watch` | `workflows_dir`; `--interval-sec SEC` (`30`; `>= 0.01`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--once`; `--pause-file PATH` (disabled); `--pipeline-state-dir PATH` (`<exec.jsonl parent's parent>/.pipeline-state`) |
 | `trigger` | `issue_number`; `--handler NAME` (required); `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected when the directory has one workflow); `--redispatch` (new run with the next handler generation, for when `dag recover` is not possible); `--reason TEXT` (written to `audit.jsonl`); `--pipeline-state-dir PATH` (as `watch`) |
 | `status` | `--issue N` and / or `--running` (at least one); `--handler NAME` and `--workflow NAME` (both required with `--issue`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--pipeline-state-dir PATH` (derived as for `watch`); `--done-dir PATH` / `--running-dir PATH` (`<exec.jsonl parent>/done` / `running`); `--audit-path PATH` (optional; adds `started_at` / `elapsed_sec` to completed steps) |
 | `validate` | `workflows_dir` |
-| `llm` | `[prompt]` (stdin when omitted); `--engine` / `-e` (`claude`); `--model` / `-m` (engine default); `--timeout-sec SEC` (no limit); `--permission {text_only,json_only,web_research,dangerous_full_access,readonly_observe}`; `--stdin` (also pipe stdin to the engine); `--list-engines`; `--list-models`; `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`; no audit when unset); `--correlation-id ID`; `--request-id ID` |
+| `llm` | `[prompt]` (stdin when omitted); `--engine` / `-e` (`claude`); `--model` / `-m` (engine default); `--timeout-sec SEC` (no limit; integer `>= 1`); `--permission {text_only,json_only,web_research,dangerous_full_access,readonly_observe}`; `--stdin` (also pipe stdin to the engine); `--list-engines`; `--list-models`; `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`; no audit when unset); `--correlation-id ID`; `--request-id ID` |
 | `mcp` | `--repo-root PATH` (`.`); `--exec-jsonl PATH` (`jobs/exec.jsonl` under the repo root); `--pipeline-state-dir PATH` (derived as for `watch`); `--read-path PATH` (repeatable; repo-relative allowlist for `ghdag_read`) |
-| `ui` | `--repo-root PATH` (`.`); `--host HOST` (`127.0.0.1`); `--port PORT` (`8080`); `--interval-sec SEC` (SSE poll, `3.0`); `--max-visible N` (`30`) |
-| `cleanup` | `repo_root`; `--dry-run`; `--cutoff-days N` (`1`); `--orphan-days N` (`7`); `--auto-repair` (fix orphan and dead entries; detect-only by default) |
-| `audit-query` | exactly one of the exclusive modes `--correlation-id ID`, `--burst-detect` and `--check-gaps`; `--since ISO8601` (`--correlation-id` and `--check-gaps`); `--state-dir DIR` (`--check-gaps` only; the queue directory with `done/`, `running/`, `fanout-pending/` and `quota-waiting/`; default: the parent directory of the audit file); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`) and `--threshold N` (`10`) (both `--burst-detect` only) |
+| `ui` | `--repo-root PATH` (`.`); `--host HOST` (`127.0.0.1`); `--port PORT` (`8080`); `--interval-sec SEC` (SSE poll, `3.0`; `>= 0.01`); `--max-visible N` (`30`; integer `>= 1`) |
+| `cleanup` | `repo_root`; `--dry-run`; `--cutoff-days N` (`1`; integer `>= 0`); `--orphan-days N` (`7`; integer `>= 0`); `--auto-repair` (fix orphan and dead entries; detect-only by default) |
+| `audit-query` | exactly one of the exclusive modes `--correlation-id ID`, `--burst-detect` and `--check-gaps`; `--since ISO8601` (`--correlation-id` and `--check-gaps`); `--state-dir DIR` (`--check-gaps` only; the queue directory with `done/`, `running/`, `fanout-pending/` and `quota-waiting/`; default: the parent directory of the audit file); `--audit-path PATH` (`audit_path` in `.ghdag/config.yml`, else `jobs/audit.jsonl`); `--window-sec SEC` (`600`; `>= 0.01`) and `--threshold N` (`10`; integer `>= 1`) (both `--burst-detect` only) |
 | `metrics` | `STATE_DIR`; `--since DATE`; `--until DATE`; `--group-by {correlation,engine,model,day}` (`correlation`); `--json` |
 | `version`, `schema list` | none |
 | `dag recover` | `--issue N` (required); `--handler NAME` (required); `--from STEP` (only this step and its downstream steps); `--dry-run`; `--keep-results`; `--workflows-dir PATH` (`workflows`); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--workflow NAME` (auto-detected); `--pipeline-state-dir PATH` (derived as for `watch`) |
@@ -467,7 +467,7 @@ Global options: `--verbose` / `-v` (DEBUG logging) and `--quiet` / `-q` (WARNING
 | `quota clear` | `engine`; `--observed-at ISO8601` (required); `--state-dir DIR` (as above) |
 | `quota drain`, `quota resume` | `engine`; `--reason TEXT` (`drain` only); `--state-dir DIR` (as above) |
 | `quota status` | `--state-dir DIR` (as above); `--exec-jsonl PATH` (`jobs/exec.jsonl`); `--done-dir PATH` (`<exec.jsonl parent>/done`) |
-| `quota probe` | `engine`; `--model MODEL` (probe-specific default); `--timeout SEC` (`120`); `--state-dir DIR` (as above) |
+| `quota probe` | `engine`; `--model MODEL` (probe-specific default); `--timeout SEC` (`120`; integer `>= 1`); `--state-dir DIR` (as above) |
 | `node drain` | `name`; `--nodes PATH` (required; the name must be defined there); `--reason TEXT`; `--state-dir DIR` (`jobs`; contains `node-drain.json`) |
 | `node resume` | `name`; `--state-dir DIR` (as above) |
 | `node status` | `--state-dir DIR` (as above) |
@@ -777,6 +777,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `STATUS_INPUT_INVALID` | `ConfigError` | 3 | `issue_status()` without both `handler` and `workflow` |
 | `SCHEMA_UNKNOWN` | `ConfigError` | 3 | `ghdag schema show` with an unknown name |
 | `MCP_ARGUMENT_INVALID` | `ConfigError` | 3 | An MCP `tools/call` with unknown keys, invalid types or conflicting shapes; a `ghdag_read` path that `--read-path` does not allow |
+| `MCP_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag mcp --repo-root` is not an existing directory |
 | `UI_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag ui --repo-root` is not an existing directory |
 | `UI_BIND_FAILED` | `GhdagError` | 1 | `ghdag ui` cannot bind `--host` / `--port` |
 | `TASK_QUEUE_INPUT_INVALID`, `TASK_OUTCOME_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine`; `TaskResult` built with an `outcome` that is not a `TaskOutcome` value |
@@ -803,7 +804,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `LANGUAGE_PACK_INVALID`, `LANGUAGE_PACK_UNKNOWN_KEY`, `LANGUAGE_PACK_UNREADABLE` | `GhdagError` | 1 | The language pack has missing keys, empty values or a malformed `question_suffixes`; has only unknown keys (the hint lists the allowed ones); cannot be read or is not valid YAML |
 | `NODES_FILE_INVALID`, `NODES_FILE_UNKNOWN_KEY` | `GhdagError` | 1 | The nodes file cannot be read or is invalid; has a top-level or entry key that is not allowed |
 | `NODE_UNKNOWN` | `GhdagError` | 1 | `ghdag node drain` / `resume` names a node that the nodes file does not define |
-| `EXEC_JSONL_NOT_FOUND`, `EXEC_JSONL_NOT_A_FILE`, `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist, is not a regular file, or cannot be opened |
+| `EXEC_JSONL_NOT_FOUND`, `EXEC_JSONL_NOT_A_FILE`, `EXEC_JSONL_UNREADABLE` | `GhdagError` | 1 | `ghdag run` when `exec.jsonl` does not exist, is not a regular file, cannot be opened, or is not valid UTF-8 |
 | `QUEUE_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag cleanup` or `cleanup_queue` when the queue directory does not exist |
 | `TOOLS_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag tools list` when the `--path` directory does not exist |
 | `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when `--path` exists but is not a directory |
@@ -1074,6 +1075,7 @@ Every Python module under `src/ghdag/`.
 | `cleanup/pruner.py` | `ExecJsonlPruner`: removes archived task lines from `exec.jsonl` |
 | `cli/__init__.py` | Exports `main` |
 | `cli/main.py` | Top-level argparse tree, `--json` on leaf commands and `GhdagError` reporting |
+| `cli/argtypes.py` | `number_at_least`: argparse converter that rejects non-finite and too small numbers |
 | `cli/commands/__init__.py` | Package marker |
 | `cli/commands/audit_query.py` | `ghdag audit-query` |
 | `cli/commands/cancel.py` | `ghdag dag cancel` |

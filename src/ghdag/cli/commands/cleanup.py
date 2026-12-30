@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from ghdag.cli.argtypes import number_at_least
 from ghdag.config.env import resolve_runtime_paths
 
 
@@ -67,13 +68,13 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     cleanup_parser.add_argument(
         "--cutoff-days",
-        type=int,
+        type=number_at_least(int, 0),
         default=1,
         help="Days before archiving completed tasks (default: 1)",
     )
     cleanup_parser.add_argument(
         "--orphan-days",
-        type=int,
+        type=number_at_least(int, 0),
         default=7,
         help="Days before archiving orphaned tasks (default: 7)",
     )
