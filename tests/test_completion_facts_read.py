@@ -247,12 +247,37 @@ def _reply_stdout(text: str, **extra) -> bytes:
 
 
 def test_result_file_redacts_secret_and_final_text_file_too(tmp_path):
-    stdout = _reply_stdout(f"key {SECRET} end")
-    ctx = make_ctx(tmp_path, None, engine="claude", stdout=stdout)
+    def assistant(text):
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    stdout = "\n".join(
+        json.dumps(e)
+        for e in (
+            assistant("first turn"),
+            {"type": "tool_call"},
+            assistant(f"final key {SECRET} end"),
+        )
+    ).encode()
+    ctx = make_ctx(tmp_path, None, engine="cursor", stdout=stdout)
+    uid = "0123456789abcdef0123456789abcdef0123"
+    result = tmp_path / f"20260101000000-cursor-result-{uid}.md"
+    ctx.task.result_path = str(result)
     read_completion_facts(ctx)
-    assert (tmp_path / "result.md").read_text() == "key [REDACTED:ghp] end"
-    for p in tmp_path.iterdir():
-        assert SECRET not in p.read_bytes().decode("utf-8", errors="replace")
+    final = tmp_path / f"20260101000000-cursor-final-{uid}.md"
+    assert final.exists()
+    assert "[REDACTED:ghp]" in final.read_text()
+    assert SECRET not in final.read_text()
+    assert SECRET not in result.read_text()
+
+
+def test_result_file_equals_extracted_invalid_utf8_without_secret(tmp_path):
+    from ghdag.llm.adapters import get_output_adapter
+
+    stdout = b"plain \xff\xfe output\n" + f"{FENCE}ghdag\nstatus: failed\ncode: E1\n{FENCE}".encode()
+    ctx = make_ctx(tmp_path, None, engine=None, stdout=stdout)
+    read_completion_facts(ctx)
+    expected = get_output_adapter(None).extract_result_text(stdout, b"")
+    assert (tmp_path / "result.md").read_bytes() == expected
 
 
 def test_result_file_equals_extracted_text_without_secret(tmp_path):
