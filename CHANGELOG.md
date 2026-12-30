@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.171.0 - 2026-12-30
+
 ### Changed
 
 - **Breaking:** ghdag no longer reads `GHDAG_FORGE`, `GHDAG_FORGE_ROOT` and `GITHUB_REPOSITORIES`. If any of them is set, every command stops with `ENV_MOVED` (exit code 3). Use the keys in `.ghdag/config.yml` instead: `GHDAG_FORGE` -> `forge`, `GHDAG_FORGE_ROOT` -> `forge_root`, `GITHUB_REPOSITORIES` -> `repositories`. To migrate, unset the variable and write the key; `GITHUB_REPOSITORIES=a/b,c/d` becomes `repositories: [a/b, c/d]`. `GitHubClient(...)` also refuses the variables, even with an explicit `repo`. The `ENV_MOVED` message now starts with `ghdag no longer reads these environment variables:` (was `environment variables moved:`).
@@ -14,6 +16,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A runner killed while writing `running/<uuid>.json` left an empty `.<uuid>.json.<random>.tmp` file in `running/` for good. The restarted runner now removes such files when it adopts orphans; other files in `running/` are not touched.
+- config: align ENV_MOVED hint and FORGE_REPO_MISSING docs with design
+- config: reword ENV_MOVED hint so it is not parsed as a ghdag command
+
+### Added
+
+- **Breaking:** config: refuse GHDAG_FORGE, GHDAG_FORGE_ROOT and GITHUB_REPOSITORIES
 
 ## 0.170.0 - 2026-12-29
 
