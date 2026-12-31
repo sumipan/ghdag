@@ -465,14 +465,15 @@ def _with_pid_file(argv: Sequence[str], pid_file: Path) -> list[str]:
     The redirect runs under noclobber, so an existing file makes the wrapper
     exit with 75 instead of running the command.  The wrapper stays alive
     until the command ends and records its exit status atomically in the
-    ``.exit`` file next to *pid_file*.
+    ``.exit`` file next to *pid_file*.  The wrapper re-raises the signal only
+    when ``rc - 128`` is a real signal number.
     """
     script = (
         'set -C; printf "%s\\n" "$$" > "$0" || exit 75; set +C\n'
         'e=$1; shift\n'
         '"$@"; rc=$?\n'
         'printf "%s\\n" "$rc" > "$e.tmp" && mv -f "$e.tmp" "$e"\n'
-        'if [ "$rc" -gt 128 ]; then kill -"$((rc - 128))" "$$"; fi\n'
+        'if [ "$rc" -gt 128 ] && kill -l "$((rc - 128))" >/dev/null 2>&1; then kill -"$((rc - 128))" "$$"; fi\n'
         'exit "$rc"'
     )
     return [
