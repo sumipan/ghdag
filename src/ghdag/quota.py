@@ -81,7 +81,7 @@ class AdmissionStatus(enum.StrEnum):
 @dataclass(frozen=True)
 class AdmissionDecision:
     allowed: bool
-    status: AdmissionStatus | str
+    status: AdmissionStatus
     reason: str | None
     resume_at: datetime | None
     cause: Literal["paused", "draining", "engine_limit"] | None = None

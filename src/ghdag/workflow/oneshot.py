@@ -26,7 +26,7 @@ class TriggerStatus(enum.StrEnum):
 class TriggerResult:
     """Outcome of a one-shot trigger."""
 
-    status: TriggerStatus | str
+    status: TriggerStatus
     reason: str | None
     exec_line_count: int
     handler: str
