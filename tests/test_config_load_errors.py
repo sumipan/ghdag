@@ -164,3 +164,21 @@ def test_load_engine_models_root_and_config_path_raise(tmp_path):
     with pytest.raises(TypeError) as ei:
         load_engine_models(tmp_path / "m.yml", root=tmp_path)
     assert ei.value.code == "LLM_MODELS_ARGUMENT_CONFLICT"
+def test_vcs_sinks_null_is_refused(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks:\n")
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_INVALID"
+    assert "sinks" in ei.value.message and "sinks" in ei.value.hint
+def test_vcs_sinks_empty_mapping_is_accepted(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "sinks: {}\n")
+    assert _load_config(str(tmp_path / ".ghdag" / "vcs.yml")) == {"sinks": {}}
+    with pytest.raises(ConfigError): get_sink("a")
+@pytest.mark.parametrize("text,index", [('engine_modules: [""]\n', 0), ('engine_modules: [a, "  "]\n', 1)])
+def test_empty_engine_module_name_is_refused(tmp_path, text, index):
+    from ghdag.config.project import load_project_config
+    (tmp_path / ".ghdag").mkdir(exist_ok=True)
+    (tmp_path / ".ghdag" / "config.yml").write_text(text)
+    with pytest.raises(ConfigError) as ei: load_project_config(tmp_path)
+    assert ei.value.code == "PROJECT_CONFIG_INVALID"
+    assert f"engine_modules[{index}]" in ei.value.message
+    assert "engine_modules: [" in ei.value.hint

@@ -112,7 +112,7 @@ def load_project_config(root: Path | None = None) -> ProjectConfig:
     _reject_renamed_files(data, project_dir)
 
     return ProjectConfig(
-        engine_modules=_parse_string_list(data, "engine_modules", config_path),
+        engine_modules=_parse_module_names(data, config_path),
         task_env_deny=_parse_string_list(data, "task_env_deny", config_path),
         etag_cache=_parse_optional_path(
             data, "etag_cache", base, project_dir, config_path, named_file=None
@@ -269,6 +269,18 @@ def _parse_repositories(data: dict, config_path: Path) -> tuple[str, ...]:
             )
         result.append(f"{owner}/{name}")
     return tuple(result)
+
+
+def _parse_module_names(data: dict, config_path: Path) -> tuple[str, ...]:
+    names = _parse_string_list(data, "engine_modules", config_path)
+    for index, name in enumerate(names):
+        if not name.strip():
+            raise ConfigError(
+                f"{config_path}: config.engine_modules[{index}] must be a non-empty module name",
+                code="PROJECT_CONFIG_INVALID",
+                hint="engine_modules: [my_host.engines, ...] (Python module names)",
+            )
+    return names
 
 
 def _parse_string_list(data: dict, key: str, config_path: Path) -> tuple[str, ...]:

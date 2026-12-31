@@ -111,6 +111,79 @@ class ValidationError(ConfigError):
     code = "WORKFLOW_INVALID"
 
 
+def _type_error(
+    filename: str,
+    path: str,
+    expected: str,
+    value: object,
+    hint: str,
+    code: str = "WORKFLOW_INVALID",
+) -> ValidationError:
+    return ValidationError(
+        f"{filename}: {path} must be {expected} (got {type(value).__name__})",
+        code=code,
+        hint=hint,
+    )
+
+
+def _require_str(
+    value: object, *, path: str, filename: str, hint: str, code: str = "WORKFLOW_INVALID"
+) -> None:
+    if not isinstance(value, str):
+        raise _type_error(filename, path, "a string", value, hint, code)
+
+
+def _require_mapping(value: object, *, path: str, filename: str, hint: str) -> None:
+    if not isinstance(value, dict):
+        raise _type_error(filename, path, "a mapping", value, hint)
+
+
+def _require_str_list(value: object, *, path: str, filename: str, hint: str) -> None:
+    if not isinstance(value, list):
+        raise _type_error(filename, path, "a list of strings", value, hint)
+    for index, item in enumerate(value):
+        if not isinstance(item, str):
+            raise _type_error(filename, f"{path}[{index}]", "a string", item, hint)
+
+
+def _require_keys_str(
+    mapping: dict, keys: Iterable[str], *, path: str, filename: str, hints: dict[str, str]
+) -> None:
+    for key in keys:
+        if key in mapping:
+            _require_str(
+                mapping[key],
+                path=f"{path}.{key}" if path else key,
+                filename=filename,
+                hint=hints[key],
+            )
+
+
+_TRIGGER_HINT = "triggers: [{label: <label>, handler: <handler name>}]"
+_HANDLER_HINT = (
+    "handlers: {<name>: {steps: [{template: <name>, model: <model>}]}} "
+    "or {<name>: {type: reset}}"
+)
+_STEP_STR_HINTS = {
+    "id": "id: <step id>",
+    "template": "template: <name>",
+    "model": "model: <model id>",
+    "engine": "engine: <engine>",
+    "resume_from": "resume_from: <step id>",
+    "render": "render: frozen or render: live",
+}
+_STEP_LIST_HINTS = {
+    "depends": "depends: [<step id>, ...]",
+    "env_passthrough": "env_passthrough: [<VARIABLE>, ...]",
+}
+_TOP_STR_HINTS = {
+    "name": "name: <workflow name>",
+    "template_dir": "template_dir: <string>",
+    "label_namespace": "label_namespace: <string>",
+    "reset_label": "reset_label: <string>",
+}
+
+
 @dataclass(frozen=True)
 class WorkflowLoadFailure:
     path: Path
@@ -335,6 +408,11 @@ def load_workflow_file(path: str | Path) -> WorkflowConfig:
     path = Path(path)
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as e:
+        raise InputFileNotFoundError(
+            f"workflow file not found: {path}",
+            hint="check the path; a workflow lives at <dir>/<folder>/workflow.yml",
+        ) from e
     except UnicodeDecodeError as e:
         raise ValidationError(
             f"YAML parse error ({path}): file is not valid UTF-8: {e}",
@@ -424,6 +502,27 @@ def _validate(data: dict, filename: str) -> None:
             f"'name' field is required: {filename}",
             hint="add a top-level key: name: <workflow name>",
         )
+    _require_keys_str(
+        data, ("name", "template_dir", "label_namespace", "reset_label"),
+        path="", filename=filename, hints=_TOP_STR_HINTS,
+    )
+    if "triggers" in data and not isinstance(data["triggers"], list):
+        raise _type_error(filename, "triggers", "a list", data["triggers"], _TRIGGER_HINT)
+    if "polling_interval" in data:
+        pi = data["polling_interval"]
+        if not isinstance(pi, int) or isinstance(pi, bool) or pi < 0:
+            raise _type_error(
+                filename, "polling_interval", "an integer >= 0", pi,
+                "polling_interval: <seconds, integer >= 0> (default 30)",
+            )
+    if "transitions" in data:
+        transitions = data["transitions"]
+        hint = "transitions: {<label>: [<label>, ...]}"
+        _require_mapping(transitions, path="transitions", filename=filename, hint=hint)
+        for label, targets in transitions.items():
+            _require_str_list(
+                targets, path=f"transitions.{label}", filename=filename, hint=hint
+            )
     if "triggers" not in data or not data["triggers"]:
         raise ValidationError(
             f"'triggers' field is required and must not be empty: {filename}",
@@ -453,6 +552,11 @@ def _validate(data: dict, filename: str) -> None:
                 f"triggers[{i}] requires 'handler': {filename}",
                 hint="triggers: [{label: <label>, handler: <handler name>}]",
             )
+        for tkey in ("label", "handler"):
+            _require_str(
+                trigger[tkey], path=f"triggers[{i}].{tkey}", filename=filename,
+                hint=_TRIGGER_HINT,
+            )
 
     # validate each handler entry
     handlers = data["handlers"]
@@ -463,23 +567,42 @@ def _validate(data: dict, filename: str) -> None:
         )
 
     for handler_name, handler_data in handlers.items():
-        if handler_data is None:
-            continue
+        handler_path = f"handlers.{handler_name}"
         if not isinstance(handler_data, dict):
             raise ValidationError(
-                f"handler '{handler_name}' must be a mapping: {filename}",
-                hint="handlers: {<handler name>: {steps: [{template: <name>, model: <model>}]}}",
+                f"{filename}: handler '{handler_name}' ({handler_path}) must be a mapping "
+                f"(got {type(handler_data).__name__})",
+                hint=_HANDLER_HINT,
             )
-        handler_path = f"handlers.{handler_name}"
         _reject_unknown_keys(handler_data, HANDLER_KEYS, handler_path, filename)
-
-        on_trigger = handler_data.get("on_trigger")
-        if isinstance(on_trigger, dict):
-            _reject_unknown_keys(
-                on_trigger,
-                ON_TRIGGER_KEYS,
-                f"{handler_path}.on_trigger",
-                filename,
+        _require_keys_str(
+            handler_data, ("type", "context_hook"), path=handler_path, filename=filename,
+            hints={"type": "type: reset", "context_hook": "context_hook: <shell command>"},
+        )
+        if "on_trigger" in handler_data:
+            on_trigger = handler_data["on_trigger"]
+            on_trigger_path = f"{handler_path}.on_trigger"
+            _require_mapping(
+                on_trigger, path=on_trigger_path, filename=filename,
+                hint="on_trigger: {issue_context: true}",
+            )
+            _reject_unknown_keys(on_trigger, ON_TRIGGER_KEYS, on_trigger_path, filename)
+            if "issue_context" in on_trigger and not isinstance(
+                on_trigger["issue_context"], bool
+            ):
+                raise _type_error(
+                    filename, f"{on_trigger_path}.issue_context", "a boolean",
+                    on_trigger["issue_context"],
+                    "issue_context: true or issue_context: false",
+                )
+        if (
+            handler_data.get("type") == "reset"
+            and "steps" in handler_data
+            and not isinstance(handler_data["steps"], list)
+        ):
+            raise _type_error(
+                filename, f"{handler_path}.steps", "a list", handler_data["steps"],
+                "steps: [{template: <name>, model: <model>}] (or set type: reset)",
             )
 
         # reset handlers do not require steps
@@ -518,6 +641,22 @@ def _validate(data: dict, filename: str) -> None:
                     code="STEP_TEMPLATE_REQUIRED",
                     hint="add template: <name> (read from <template_dir>/<name>.md)",
                 )
+            step_path = f"{handler_path}.steps[{i}]"
+            _require_keys_str(
+                step,
+                ("id", "template", "model", "engine", "resume_from", "render"),
+                path=step_path, filename=filename, hints=_STEP_STR_HINTS,
+            )
+            if "permission" in step:
+                _require_str(
+                    step["permission"], path=f"{step_path}.permission", filename=filename,
+                    hint=f"permission: <preset> ({', '.join(sorted(PERMISSIONS))})",
+                )
+            for lkey, lhint in _STEP_LIST_HINTS.items():
+                if lkey in step:
+                    _require_str_list(
+                        step[lkey], path=f"{step_path}.{lkey}", filename=filename, hint=lhint
+                    )
             has_route = "route" in step
             has_engine = "engine" in step
             has_model = "model" in step
@@ -537,7 +676,7 @@ def _validate(data: dict, filename: str) -> None:
                     hint="remove route or set render: frozen",
                 )
             route_data = step.get("route")
-            if route_data is not None:
+            if has_route:
                 if not isinstance(route_data, list) or len(route_data) == 0:
                     raise ValidationError(
                         f"handler '{handler_name}' step[{i}].route must be a "
@@ -562,7 +701,23 @@ def _validate(data: dict, filename: str) -> None:
                             code="STEP_ROUTE_INVALID",
                             hint="route: [{engine: <engine>, model: <model>}, ...]",
                         )
-                    cand_engine = str(item.get("engine", "claude"))
+                    route_hint = "route: [{engine: <engine>, model: <model>}, ...]"
+                    if "engine" not in item:
+                        raise ValidationError(
+                            f"{filename}: {step_path}.route[{j}] requires 'engine'",
+                            code="STEP_ROUTE_INVALID",
+                            hint=route_hint,
+                        )
+                    for rkey in ("engine", "model"):
+                        if rkey in item:
+                            _require_str(
+                                item[rkey],
+                                path=f"{step_path}.route[{j}].{rkey}",
+                                filename=filename,
+                                hint=route_hint,
+                                code="STEP_ROUTE_INVALID",
+                            )
+                    cand_engine = item["engine"]
                     _validate_step_engine_model(
                         engine=cand_engine,
                         has_model="model" in item,
@@ -669,7 +824,7 @@ def _validate(data: dict, filename: str) -> None:
                     code="STEP_RESUME_FROM_INVALID",
                     hint="add resume_from: <step id> or resume_from_task: <task>, or remove resume_required",
                 )
-            if resume_from_task is None:
+            if "resume_from_task" not in step:
                 continue
             if not isinstance(resume_from_task, str) or not resume_from_task.strip():
                 raise ValidationError(
@@ -689,8 +844,8 @@ def _validate(data: dict, filename: str) -> None:
                 hint=f"available: {available}",
             )
 
-    nonterminal_closed = data.get("nonterminal_closed")
-    if nonterminal_closed is not None:
+    if "nonterminal_closed" in data:
+        nonterminal_closed = data["nonterminal_closed"]
         if not isinstance(nonterminal_closed, dict):
             raise ValidationError(
                 f"'nonterminal_closed' must be a mapping: {filename}",
@@ -713,6 +868,15 @@ def _validate(data: dict, filename: str) -> None:
             raise ValidationError(
                 f"'nonterminal_closed.terminal_labels' is required and must be a list: {filename}",
                 hint="terminal_labels: [<label>, ...]",
+            )
+        _require_str_list(
+            terminal_labels, path="nonterminal_closed.terminal_labels",
+            filename=filename, hint="terminal_labels: [<label>, ...]",
+        )
+        if "trigger" in nonterminal_closed:
+            _require_str(
+                nonterminal_closed["trigger"], path="nonterminal_closed.trigger",
+                filename=filename, hint="trigger: <label>",
             )
         if action == "trigger" and not nonterminal_closed.get("trigger"):
             raise ValidationError(
@@ -872,15 +1036,12 @@ def _parse(
 
     handlers: dict[str, HandlerConfig] = {}
     for name, h in data["handlers"].items():
-        if h is None:
-            h = {}
-
         handler_type = h.get("type")
 
         # parse on_trigger
         on_trigger_data = h.get("on_trigger")
         on_trigger = None
-        if on_trigger_data and isinstance(on_trigger_data, dict):
+        if on_trigger_data is not None:
             on_trigger = OnTriggerConfig(
                 issue_context=on_trigger_data.get("issue_context", False)
             )

@@ -107,14 +107,17 @@ def _load_config(path: str) -> dict[str, Any]:
             else ""
         )
         raise _unknown_keys_error(unknown, VCS_CONFIG_KEYS, "top level", path, extra)
-    sinks = data.get("sinks")
-    if sinks is None:
+    if "sinks" not in data:
         return data
+    sinks = data["sinks"]
     if not isinstance(sinks, dict):
         raise ConfigError(
             f"sinks must be a mapping in {path}",
             code="VCS_CONFIG_INVALID",
-            hint="use a YAML mapping of sink name to sink settings under sinks",
+            hint=(
+                "sinks: {<sink name>: {repo_root: <path>, branch: <branch>, "
+                "owner: <owner>, allow_prefixes: [<prefix>/]}}, or remove the sinks key"
+            ),
         )
     unknown_sink_keys: list[str] = []
     for sink_name, sink in sinks.items():

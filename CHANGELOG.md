@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking:** the workflow loader now type-checks every key of `workflow.yml` (as the `workflow-config` schema states). A wrong-typed value, `key: null`, an empty handler entry, or a negative or boolean `polling_interval` fails to load with `ValidationError` (`WORKFLOW_INVALID`, or `STEP_ROUTE_INVALID` inside `route`) that names the key path; the hint shows the form. Write the form from the hint or remove the key. `polling_interval: 0` still loads. `load_workflow_file` on a missing path raises `InputFileNotFoundError` (`INPUT_FILE_NOT_FOUND`). `sinks:` with no value (null) in `.ghdag/vcs.yml` raises `ConfigError` (`VCS_CONFIG_INVALID`); remove the key or write a mapping. An empty `engine_modules` entry in `.ghdag/config.yml` raises `ConfigError` (`PROJECT_CONFIG_INVALID`).
+
 - **Breaking:** `DagConfig` now refuses out-of-range numbers with `ConfigError` (`DAG_CONFIG_INVALID`): `max_concurrency` must be an integer >= 1 or `None`, `poll_interval` and `task_timeout` a finite number >= 0.01 (`task_timeout` may be `None`), `launch_stagger` and `kill_grace` a finite number >= 0.
 - **Breaking:** `TaskQueue.enqueue` and the workflow loader now refuse two steps with the same `id` in one enqueue or one handler with `DependencyError` / `ValidationError` (`STEP_ID_DUPLICATE`). The same id in two different handlers still loads.
 - **Breaking:** `ghdag run` reports an out-of-range `--interval-sec`, `--task-timeout` or `--max-concurrency` as `DAG_CONFIG_INVALID` (exit code 2) instead of `CLI_USAGE`. Text that is not a number stays `CLI_USAGE`.

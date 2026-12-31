@@ -313,9 +313,79 @@ def test_relative_template_dir_resolves_against_workflow_folder(tmp_path):
     assert cfg.template_dir == str((path.parent / "tpl").resolve())
 
 
-def test_null_handler_loads_without_steps(tmp_path):
-    cfg = load_mutated(tmp_path, set_handler(None))
-    assert cfg.handlers["h"].steps == []
+def test_null_handler_is_refused(tmp_path):
+    with pytest.raises(ValidationError) as exc:
+        load_mutated(tmp_path, set_handler(None))
+    assert exc.value.code == DEFAULT_CODE
+    assert "workflow.yml" in exc.value.message
+    assert "handlers.h" in exc.value.message
+    assert "steps" in exc.value.hint
+    assert "type: reset" in exc.value.hint
+
+
+def _step_set(**kw):
+    return lambda d: step_of(d).update(kw)
+
+
+TYPE_CASES = [
+    (set_top("polling_interval", "30"), "polling_interval", "polling_interval: <"),
+    (set_top("polling_interval", [30]), "polling_interval", "polling_interval: <"),
+    (set_top("polling_interval", -1), "polling_interval", "polling_interval: <"),
+    (set_top("polling_interval", True), "polling_interval", "polling_interval: <"),
+    (_step_set(model=5), "handlers.h.steps[0].model", "model: <"),
+    (_step_set(model={}), "handlers.h.steps[0].model", "model: <"),
+    (_step_set(model=None), "handlers.h.steps[0].model", "model: <"),
+    (_step_set(id=5), "handlers.h.steps[0].id", "id: <"),
+    (set_top("name", 5), "name", "name: <"),
+    (set_trigger({"label": 5, "handler": "h"}), "triggers[0].label", "triggers: ["),
+    (_step_set(depends="a"), "handlers.h.steps[0].depends", "depends: ["),
+    (_step_set(depends=[1]), "handlers.h.steps[0].depends[0]", "depends: ["),
+    (set_top("triggers", 5), "triggers", "triggers: ["),
+    (set_trigger({"label": "go", "handler": ["h"]}), "triggers[0].handler", "triggers: ["),
+    (_step_set(permission=["x"]), "handlers.h.steps[0].permission", "permission: <"),
+    (lambda d: d["handlers"]["h"].update(on_trigger=True), "handlers.h.on_trigger",
+     "on_trigger: {"),
+]
+
+
+@pytest.mark.parametrize("mutate,path,form", TYPE_CASES)
+def test_wrong_type_names_key_path_and_form(tmp_path, mutate, path, form):
+    with pytest.raises(ValidationError) as exc:
+        load_mutated(tmp_path, mutate)
+    assert exc.value.code == DEFAULT_CODE
+    assert "workflow.yml" in exc.value.message
+    assert path in exc.value.message
+    assert form in exc.value.hint
+
+
+def test_polling_interval_zero_loads(tmp_path):
+    cfg = load_mutated(tmp_path, set_top("polling_interval", 0))
+    assert cfg.polling_interval == 0
+
+
+def test_missing_workflow_file_raises_coded_error(tmp_path):
+    from ghdag.core.exceptions import InputFileNotFoundError
+
+    path = tmp_path / "missing" / "workflow.yml"
+    with pytest.raises(InputFileNotFoundError) as exc:
+        load_workflow_file(path)
+    assert isinstance(exc.value, FileNotFoundError)
+    assert exc.value.code == "INPUT_FILE_NOT_FOUND"
+    assert str(path) in exc.value.message
+    assert exc.value.hint
+
+
+def test_collect_workflows_isolates_wrong_type(tmp_path):
+    root = tmp_path / "wfs"
+    write(root, minimal(), folder="good")
+    bad = minimal()
+    bad["name"] = "bad"
+    bad["polling_interval"] = "30"
+    write(root, bad, folder="bad")
+    result = collect_workflows(root)
+    assert [c.name for c in result.loaded.values()] == ["wf"]
+    assert len(result.failures) == 1
+    assert result.failures[0].error.code == DEFAULT_CODE
 
 
 def test_route_sets_engine_and_model_from_first_item(tmp_path):
