@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `ghdag.llm.call` now tries the next route entry when the engine reports the model is not available (`REJECTED`), without a pause or auth strike, and logs a warning. `stderr` starts with one `ROUTE_ENTRY_SKIPPED: engine=<e> model=<m> reason=model_not_available` line per skipped entry. Other `REJECTED` failures still end the walk.
+
 ## 0.171.1 - 2026-12-31
 
 ### Fixed

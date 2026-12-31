@@ -22,6 +22,8 @@ from ghdag.llm import (
     call,
     reconstruct_assistant_turns,
 )
+from ghdag.llm import engines, registry
+from ghdag.llm.adapters.failure_classification import classify_common_failure
 from ghdag.llm.engines import TIMEOUT_RETURNCODE
 from ghdag.quota import QuotaGate
 
@@ -167,6 +169,115 @@ def test_environment_error_falls_back_to_next_route_entry(env):
     assert result.ok
     assert result.engine_used == STALL.name
     assert result.attempts == 2
+
+
+MODEL_GONE = {
+    "claude": "There's an issue with the selected model (x). It may not exist or you may not have access to it.",
+    "cursor": "Cannot use this model: x. Available models: auto",
+    "codex": '{\\"code\\":\\"model_not_found\\"}',
+}
+
+
+def _gone(spec) -> str:
+    return MODEL_GONE[spec.name]
+
+
+def _skipped_lines(stderr: str) -> list[str]:
+    return [ln for ln in stderr.splitlines() if ln.startswith("ROUTE_ENTRY_SKIPPED:")]
+
+
+def test_model_not_available_falls_back_with_warning(env, caplog):
+    install_failing(env, STREAM, _gone(STREAM))
+    install_success(env, STALL)
+
+    with caplog.at_level("WARNING", logger="ghdag.llm.engines"):
+        result = call("hi", route=route_of(STREAM, STALL), timeout=0.9)
+
+    assert result.ok
+    assert result.engine_used == STALL.name
+    assert result.attempts == 2
+    lines = _skipped_lines(result.stderr)
+    assert len(lines) == 1
+    assert f"engine={STREAM.name}" in lines[0]
+    assert f"model={STREAM.default_model}" in lines[0]
+    records = [r for r in caplog.records if r.name == "ghdag.llm.engines" and r.levelname == "WARNING"]
+    assert len(records) == 1
+    msg = records[0].getMessage()
+    assert STREAM.name in msg and STREAM.default_model in msg
+    assert "update the route or the model setting" in msg
+
+
+def test_model_not_available_does_not_pause_or_strike(env):
+    gate = gate_of(env)
+    install_failing(env, STREAM, _gone(STREAM))
+    install_success(env, STALL)
+    before = _strikes(gate, STREAM.name)
+
+    result = call("hi", route=route_of(STREAM, STALL), timeout=0.9, quota_gate=gate)
+
+    assert result.ok
+    state = gate.snapshot().engines.get(STREAM.name)
+    assert state is None or state.status != "paused"
+    assert _strikes(gate, STREAM.name) == before
+
+
+def test_non_model_rejected_ends_the_walk(env, tmp_path, monkeypatch):
+    (tmp_path / "zz_reject_adapter.py").write_text(
+        "from ghdag.core.models.metrics import FailureClass\n"
+        "from ghdag.llm.adapters import _PassthroughAdapter\n\n"
+        "class RejectAdapter(_PassthroughAdapter):\n"
+        "    def classify_failure(self, returncode, stdout, stderr):\n"
+        "        return FailureClass.REJECTED if returncode != 0 else None\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    custom = dataclasses.replace(
+        STREAM,
+        name="zz-reject",
+        cli="zz-reject-cli",
+        default_model="zz-m",
+        output_adapter="zz_reject_adapter:RejectAdapter",
+    )
+    monkeypatch.setattr(engines, "ENGINE_DEFAULTS", dict(engines.ENGINE_DEFAULTS))
+    monkeypatch.setattr(engines, "_ENGINE_MODELS", engines._ENGINE_MODELS)
+    monkeypatch.setattr(registry, "_LOAD_COMPLETE", False)
+    monkeypatch.setattr(registry, "_LOADING", False)
+    monkeypatch.setattr(registry, "_LOADED_MODULES", set(registry._LOADED_MODULES))
+    monkeypatch.delitem(ENGINE_SPECS, custom.name, raising=False)
+    registry.register_engine(custom)
+    monkeypatch.delitem(ENGINE_SPECS, custom.name)
+    monkeypatch.setitem(ENGINE_SPECS, custom.name, custom)
+    install_failing(env, custom, "boom")
+    install_success(env, STALL, marker="second.ran")
+
+    result = call("hi", route=[(custom.name, None), (STALL.name, None)], timeout=0.9)
+
+    assert result.failure_class is FailureClass.REJECTED
+    assert result.engine_used == custom.name
+    assert result.attempts == 1
+    assert not (env / "second.ran").exists()
+    assert "ROUTE_ENTRY_SKIPPED:" not in result.stderr
+
+
+def test_every_entry_refused_returns_last_rejected(env):
+    install_failing(env, STREAM, _gone(STREAM))
+    install_failing(env, STALL, _gone(STALL))
+
+    result = call("hi", route=route_of(STREAM, STALL), timeout=0.9)
+
+    assert not result.ok
+    assert result.failure_class is FailureClass.REJECTED
+    assert result.engine_used == STALL.name
+    assert result.attempts == 2
+    lines = _skipped_lines(result.stderr)
+    assert len(lines) == 2
+    assert f"engine={STREAM.name} model={STREAM.default_model}" in lines[0]
+    assert f"engine={STALL.name} model={STALL.default_model}" in lines[1]
+    assert result.stderr.splitlines()[2:]
+
+
+def test_skipped_line_is_not_classified_as_a_failure():
+    line = engines._refused_entry_line("claude", "m")
+    assert classify_common_failure("claude", b"", line.encode(), returncode=1) is None
 
 
 def test_unclassified_failure_does_not_fall_back(env):
