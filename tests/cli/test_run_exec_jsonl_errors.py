@@ -125,7 +125,7 @@ def test_range_errors(tmp_path, capsys, argv_extra, as_json):
 def test_non_numeric_text_stays_cli_usage(tmp_path, capsys, argv_extra):
     code, out = _run_case(tmp_path, capsys, argv_extra)
     assert code == 2
-    assert "CLI_USAGE" in out.err or "invalid" in out.err
+    assert any(line.startswith("error[CLI_USAGE]:") for line in out.err.splitlines())
 
 
 @pytest.mark.parametrize(
