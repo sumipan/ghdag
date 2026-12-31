@@ -59,6 +59,10 @@
           "type": "boolean",
           "description": "Whether the default permission preset was applied."
         },
+        "full_access_default_applied": {
+          "type": "boolean",
+          "description": "Set by build_exec_record when no permission was given and the engine's danger flag was added (full access). exec_jsonl.append warns and lists the task in full_access_default_uuids of task_enqueued."
+        },
         "safe_default_preset": {
           "type": "string",
           "description": "Name of the automatically selected permission preset."

@@ -24,6 +24,7 @@ from ghdag.core.exceptions import ConfigError, GhdagError
 __all__ = [
     "AdapterNotFoundError",
     "EngineAdapter",
+    "FULL_ACCESS_DEFAULT_ANNOTATION",
     "_GenericAdapter",
     "_dedupe_extra_args",
     "build_llm_cmd",
@@ -32,6 +33,10 @@ __all__ = [
     "inject_resume",
     "render_exec_command",
 ]
+
+# Annotation key set by _GenericAdapter.build_exec_record when no permission was given
+# and the engine's danger flag was added. exec_jsonl.append reads it through this constant.
+FULL_ACCESS_DEFAULT_ANNOTATION = "full_access_default_applied"
 
 _RESUME_ALREADY_CLAUDE_CURSOR = re.compile(r"(?<!\S)--resume(?=[\s=]|$)")
 _RESUME_ALREADY_CODEX = re.compile(r"(?<!\S)exec\s+resume(?!\S)")
@@ -284,6 +289,15 @@ def build_permission_flags(
     return _permission_flags(spec, permission, dangerously_skip_permissions)
 
 
+def _applies_danger_default(spec: EngineSpec, permission: Permission | None) -> bool:
+    """True when render_exec_command adds spec.danger_flag because permission is None."""
+    return (
+        permission is None
+        and bool(spec.danger_flag)
+        and spec.input_mode in (InputMode.STDIN, InputMode.STDIN_NDJSON)
+    )
+
+
 def render_exec_command(
     spec: EngineSpec,
     *,
@@ -298,6 +312,9 @@ def render_exec_command(
 
     prompt is ignored for FLAG_ONLY / NONE (not put in argv; input is stdin / ARGV only).
     When permission is None, EngineSpec.danger_flag is used as before.
+    _GenericAdapter.build_exec_record marks such records with
+    annotations.full_access_default_applied, and exec_jsonl.append warns about them
+    and lists them in full_access_default_uuids of the task_enqueued audit record.
     When permission is given, flags are generated via permission_flag_builder and
     flags emitted by the builder are removed from extra_args (_dedupe_extra_args).
     When isolation=True and the engine is claude, --disable-slash-commands is added.
@@ -600,6 +617,9 @@ class _GenericAdapter:
         prompt: str | None = None,
         permission: Permission | None = None,
     ) -> dict:
+        annotations: dict = {}
+        if _applies_danger_default(self._spec, permission):
+            annotations[FULL_ACCESS_DEFAULT_ANNOTATION] = True
         return {
             "uuid": uuid,
             "engine": self._spec.name,
@@ -611,7 +631,7 @@ class _GenericAdapter:
             "depends": depends,
             "result_path": result_path,
             "retry": 0,
-            "annotations": {},
+            "annotations": annotations,
         }
 
 

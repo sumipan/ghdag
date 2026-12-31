@@ -91,6 +91,16 @@
       "pattern": "^([0-9a-f]{64}|unknown)$",
       "description": "SHA-256 of the result file when the terminal record was written, or unknown (no file, or the task never ran)."
     },
+    "default_permission_uuids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "task_enqueued only. UUIDs of tasks that were restricted to the text_only preset because no permission was given. Left out when empty."
+    },
+    "full_access_default_uuids": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "task_enqueued only. UUIDs of tasks that got full access because no permission was passed to build_exec_record (each also logs a warning). Left out when empty."
+    },
     "result_event_count": {
       "type": "integer",
       "minimum": 0,

@@ -272,11 +272,13 @@ Every record has `event_type`, `schema_version` and `timestamp` (UTC). ghdag als
 | Question | Record | Fields |
 |---|---|---|
 | Who asked for the work? | `task_enqueued` | `requested_by`, `source`, `correlation_id`, `request_id`, `task_uuids` |
+| Which tasks got a default permission? | `task_enqueued` | `default_permission_uuids` (restricted to `text_only`), `full_access_default_uuids` (full access because no permission was passed; each also logs a warning) |
 | Which machine and account wrote the record? | every record | `host`, `os_user` |
 | Where did the task run? | `task_node_assigned` | `node`; one record per launch, so the last one of a task is its final attempt |
 | How did it end? | terminal records: `task_complete`, `task_failed`, `task_rejected`, `task_empty_result`, `task_cancelled`, `task_dep_failed`, `task_skipped_by_upstream` | `status`, `failure_class`; `stderr_path` (not on `task_skipped_by_upstream`) |
 | Which files belong to the run? | the same terminal records | `order_sha256`, `result_sha256` |
 
+- `default_permission_uuids` and `full_access_default_uuids` are left out when empty. `full_access_default_uuids` is meant to reach zero before the default is tightened.
 - `requested_by` is given by the caller, and ghdag does not verify it. It is `unknown` when the caller gives none.
 - `result_event_count` (an integer, 0 or more) is on terminal task lines (`task_complete`, `task_failed`, `task_rejected`, `task_empty_result`) and on `llm_call` lines for claude: the number of result events in the engine output. It is left out for other engines.
 - The two hashes are full SHA-256 digests taken when the terminal record is written. After a repair turn or a redo, `order_sha256` is the hash of the original order. A hash is `unknown` when the file cannot be read; `result_sha256` is also `unknown` for `task_dep_failed` and `task_skipped_by_upstream`, whose task never ran.

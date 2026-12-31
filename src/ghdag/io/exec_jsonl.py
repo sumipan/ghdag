@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ghdag.config.env import resolve_runtime_paths
+from ghdag.core.command import FULL_ACCESS_DEFAULT_ANNOTATION
 from ghdag.core.exceptions import GhdagError, InputFileNotFoundError
 from ghdag.core.models.dag import Task
 from ghdag.core.ports.quota import QuotaAdmissionPort
@@ -360,6 +361,14 @@ def append(
             for r in records
             if r.get("annotations", {}).get("safe_default_applied")
         ]
+    fa_uuids = [
+        r["uuid"]
+        for r in records
+        if isinstance(r.get("annotations"), dict)
+        and r["annotations"].get(FULL_ACCESS_DEFAULT_ANNOTATION) is True
+        and "uuid" in r
+    ]
+    engines = {r["uuid"]: r.get("engine") for r in records if "uuid" in r}
 
     with file_lock(path):
         with open(path, "a+", encoding="utf-8") as f:
@@ -383,9 +392,19 @@ def append(
                 context=audit_context,
                 idempotency_key=idempotency_key,
                 default_permission_uuids=dp_uuids or None,
+                full_access_default_uuids=fa_uuids or None,
             )
             f.seek(0, os.SEEK_END)
             f.write("\n".join(lines) + "\n")
+
+    for fa_uuid in fa_uuids:
+        logger.warning(
+            "task %s (engine %s) was queued without a permission and runs with full access; "
+            "pass permission= with a preset from PERMISSIONS "
+            '(for example PERMISSIONS["text_only"]) to build_exec_record',
+            fa_uuid,
+            engines.get(fa_uuid),
+        )
 
     if quota_gate is not None:
         for rec in records:

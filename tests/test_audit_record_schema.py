@@ -337,3 +337,18 @@ def test_result_event_count_bad_value_is_refused(tmp_path, validator, bad):
     )
     rec = {**_lines(p)[0], "result_event_count": bad}
     assert list(validator.iter_errors(rec))
+
+
+def test_default_permission_audit_properties_are_optional(validator):
+    schema = load_schema("audit-record")
+    for key in ("default_permission_uuids", "full_access_default_uuids"):
+        assert key in schema["properties"]
+        assert key not in schema["required"]
+    example = next(e for e in schema["examples"] if e["event_type"] == "task_enqueued")
+    assert validator.is_valid({**example, "full_access_default_uuids": ["u1"]})
+    assert validator.is_valid({**example, "default_permission_uuids": ["u1"]})
+
+
+def test_exec_record_schema_describes_full_access_default_applied():
+    props = load_schema("exec-record")["properties"]["annotations"]["properties"]
+    assert props["full_access_default_applied"]["type"] == "boolean"

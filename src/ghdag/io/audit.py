@@ -236,6 +236,7 @@ def write_audit_log(
     context: AuditContext,
     idempotency_key: str | None = None,
     default_permission_uuids: list[str] | None = None,
+    full_access_default_uuids: list[str] | None = None,
     tz_name: str | None = "UTC",
 ) -> None:
     """Append one task_enqueued line to audit.jsonl.
@@ -263,6 +264,8 @@ def write_audit_log(
     }
     if default_permission_uuids:
         record["default_permission_uuids"] = default_permission_uuids
+    if full_access_default_uuids:
+        record["full_access_default_uuids"] = full_access_default_uuids
 
     _append_required(audit_path, record)
 
