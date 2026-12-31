@@ -13,7 +13,7 @@ from ghdag.vcs.sink import GitSink, NullSink
 
 __all__ = ["get_sink", "git_enabled"]
 
-VCS_CONFIG_KEYS: frozenset[str] = frozenset({"sinks", "audit_path"})
+VCS_CONFIG_KEYS: frozenset[str] = frozenset({"sinks"})
 VCS_SINK_KEYS: frozenset[str] = frozenset(
     {"repo_root", "branch", "owner", "allow_prefixes", "remote", "push", "layer"}
 )
@@ -35,12 +35,16 @@ def git_enabled() -> bool:
 
 
 def _unknown_keys_error(
-    unknown_paths: list[str], allowed: frozenset[str], where: str, filename: str
+    unknown_paths: list[str],
+    allowed: frozenset[str],
+    where: str,
+    filename: str,
+    extra_hint: str = "",
 ) -> ConfigError:
     return ConfigError(
         f"{filename}: unknown key(s) in {where}: {', '.join(unknown_paths)}.",
         code="VCS_CONFIG_UNKNOWN_KEY",
-        hint=f"Allowed: {', '.join(sorted(allowed))}",
+        hint=f"Allowed: {', '.join(sorted(allowed))}{extra_hint}",
     )
 
 
@@ -93,11 +97,16 @@ def _load_config(path: str) -> dict[str, Any]:
         raise ConfigError(
             f"vcs config must be a mapping: {path}",
             code="VCS_CONFIG_INVALID",
-            hint="use a YAML mapping with sinks and optional audit_path",
+            hint="use a YAML mapping with a sinks key",
         )
     unknown = sorted(str(k) for k in data if k not in VCS_CONFIG_KEYS)
     if unknown:
-        raise _unknown_keys_error(unknown, VCS_CONFIG_KEYS, "top level", path)
+        extra = (
+            ". Write audit_path in .ghdag/config.yml instead."
+            if "audit_path" in unknown
+            else ""
+        )
+        raise _unknown_keys_error(unknown, VCS_CONFIG_KEYS, "top level", path, extra)
     sinks = data.get("sinks")
     if sinks is None:
         return data
@@ -132,12 +141,10 @@ def get_sink(name: str) -> GitSink | NullSink:
     ``ConfigError`` when the config has no ``sinks.<name>`` entry.
     """
     settings = resolve_settings()
-    env_audit = settings.audit_path
+    audit_path = Path(settings.audit_path) if settings.audit_path else None
     config_path = settings.vcs_config
     if config_path is None:
-        return NullSink(
-            name, reason="no vcs in .ghdag/", audit_path=Path(env_audit) if env_audit else None
-        )
+        return NullSink(name, reason="no vcs in .ghdag/", audit_path=audit_path)
 
     data = _load_config(config_path)
     sinks = data.get("sinks") or {}
@@ -147,9 +154,8 @@ def get_sink(name: str) -> GitSink | NullSink:
             code="VCS_CONFIG_INVALID",
             hint="add the sink name under sinks in .ghdag/vcs.yml",
         )
-    audit = data.get("audit_path") or env_audit
     try:
-        return GitSink(**dict(sinks[name]), name=name, audit_path=Path(audit) if audit else None)
+        return GitSink(**dict(sinks[name]), name=name, audit_path=audit_path)
     except TypeError as exc:
         raise ConfigError(
             f"invalid config for sink {name!r} in {config_path}: {exc}",

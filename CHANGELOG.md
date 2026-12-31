@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking:** the audit log path is set only by `audit_path` in `.ghdag/config.yml`. A top-level `audit_path` in `.ghdag/vcs.yml` now raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`). Move it to `.ghdag/config.yml`, where it is resolved against the project root and `~` is expanded.
+- **Breaking:** `ghdag_task_records` is no longer exported from `ghdag.metrics` and `QUEUE_FILE_RE` is no longer exported from `ghdag.pipeline`. Import `ghdag_task_records` from `ghdag.config` and `QUEUE_FILE_RE` from `ghdag.io`.
 - **Breaking:** `Permission` now refuses unknown `sandbox`, `permission_mode` and `output_format` values with `ConfigError` (`PERMISSION_INVALID`) instead of running without the requested restriction. Use `sandbox` `off` / `readonly` / `container`, `output_format` `text` / `json` (use `stream=True` instead of `stream-json`), and `permission_mode` `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `manual` or `plan`.
 - `ghdag.llm.call` now tries the next route entry when the engine reports the model is not available (`REJECTED`), without a pause or auth strike, and logs a warning. `stderr` starts with one `ROUTE_ENTRY_SKIPPED: engine=<e> model=<m> reason=model_not_available` line per skipped entry. Other `REJECTED` failures still end the walk.
 

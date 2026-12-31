@@ -12,10 +12,6 @@
       "additionalProperties": {
         "$ref": "#/$defs/sink"
       }
-    },
-    "audit_path": {
-      "type": "string",
-      "description": "Audit log path; defaults to audit_path in .ghdag/config.yml."
     }
   },
   "$defs": {
@@ -66,7 +62,6 @@
   },
   "examples": [
     {
-      "audit_path": "jobs/audit.jsonl",
       "sinks": {
         "notes": {
           "repo_root": "/path/to/repo",

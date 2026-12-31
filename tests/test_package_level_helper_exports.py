@@ -43,8 +43,6 @@ EXPORTS = [
     ("ghdag.dag", "DONE_RESUME_UNAVAILABLE_PREFIX", "ghdag.core.vocabulary", "DONE_RESUME_UNAVAILABLE_PREFIX"),
     ("ghdag.dag", "DONE_FANOUT_CHILD_FAILED", "ghdag.core.vocabulary", "DONE_FANOUT_CHILD_FAILED"),
     ("ghdag.dag", "ENV_TASK_UUID", "ghdag.dag._process_host", "ENV_TASK_UUID"),
-    ("ghdag.pipeline", "QUEUE_FILE_RE", "ghdag.core.vocabulary", "QUEUE_FILE_RE"),
-    ("ghdag.metrics", "ghdag_task_records", "ghdag.config.env", "ghdag_task_records"),
 ]
 
 
@@ -58,6 +56,15 @@ def test_package_export_is_source_object(
     src = importlib.import_module(source_module)
     assert exported_name in pkg.__all__
     assert getattr(pkg, exported_name) is getattr(src, source_name)
+
+
+def test_names_exported_from_one_package_only() -> None:
+    metrics = importlib.import_module("ghdag.metrics")
+    pipeline = importlib.import_module("ghdag.pipeline")
+    assert not hasattr(metrics, "ghdag_task_records")
+    assert not hasattr(pipeline, "QUEUE_FILE_RE")
+    assert "ghdag_task_records" in importlib.import_module("ghdag.config").__all__
+    assert "QUEUE_FILE_RE" in importlib.import_module("ghdag.io").__all__
 
 
 def test_bare_append_is_not_in_io_all() -> None:

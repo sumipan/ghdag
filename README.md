@@ -382,7 +382,7 @@ Decides which models each engine accepts; a model outside the list is rejected b
 
 ### VCS sink config (`vcs.yml`)
 
-Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key); each `sinks.<name>` mapping becomes the arguments of one `GitSink`, and git sinks are on when the file exists. Invalid files raise `ConfigError` (`VCS_CONFIG_*`). The bundled schema `vcs-config` describes the document.
+Read by `get_sink(name)` from `.ghdag/vcs.yml` (or the `vcs` key); each `sinks.<name>` mapping becomes the arguments of one `GitSink`, and git sinks are on when the file exists. Invalid files raise `ConfigError` (`VCS_CONFIG_*`). The bundled schema `vcs-config` describes the document. The audit log path comes from `audit_path` in `.ghdag/config.yml`; a top-level `audit_path` in `vcs.yml` raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`).
 
 ### Language pack (`language.yml`)
 
@@ -500,8 +500,8 @@ Supported import paths are `ghdag` and the one-segment packages `ghdag.<package>
 | `ghdag.io` | `DuplicateTaskError`, `QUEUE_FILE_RE`, `RateLimitSnapshot`, `append_exec_records`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `check_idempotency`, `extract_uuid`, `file_lock`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `read_audit_records`, `read_done_content`, `read_jsonl`, `read_latest_rate_limit`, `write_rate_limit_audit` |
 | `ghdag.llm` | `CallObservation`, `DANGEROUS_FULL_ACCESS`, `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineCapabilityError`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `LLMResult`, `PERMISSIONS`, `Permission`, `PromptFlag`, `SessionRecord`, `TEXT_ONLY`, `call`, `classify_common_failure`, `container_prefix`, `list_engines`, `load_engine_models`, `looks_like_question`, `reconstruct_assistant_turns`, `register_engine`, `supports_capability`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
-| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `ghdag_task_records`, `read_metrics_records` |
-| `ghdag.pipeline` | `AuditContext`, `InlineOrderBuilder`, `OrderBuilder`, `QUEUE_FILE_RE`, `TaskOutcome`, `TaskQueue`, `TaskResult`, `TemplateVariableError`, `build_permission_flags`, `get_command_adapter`, `read_result`, `render_exec_command`, `wait_result` |
+| `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `read_metrics_records` |
+| `ghdag.pipeline` | `AuditContext`, `InlineOrderBuilder`, `OrderBuilder`, `TaskOutcome`, `TaskQueue`, `TaskResult`, `TemplateVariableError`, `build_permission_flags`, `get_command_adapter`, `read_result`, `render_exec_command`, `wait_result` |
 | `ghdag.quota` | `AdmissionDecision`, `EngineQuotaState`, `EngineUsage`, `QuotaGate`, `QuotaReportLine`, `QuotaSnapshot`, `apply_task_reports`, `build_task_view`, `read_quota_reports`, `task_quota` |
 | `ghdag.schemas` | `SCHEMA_NAMES`, `load_schema` |
 | `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `running_tasks`, `to_recover_status` |

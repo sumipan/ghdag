@@ -117,6 +117,21 @@ def test_vcs_unknown_top_level_key(tmp_path, monkeypatch):
     _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + "audit_paht: x\n")
     with pytest.raises(ConfigError) as ei: get_sink("a")
     assert ei.value.code == "VCS_CONFIG_UNKNOWN_KEY" and "audit_paht" in str(ei.value)
+    assert ei.value.hint == "Allowed: sinks" and "audit_path" not in ei.value.hint
+def test_vcs_top_level_audit_path_moved(tmp_path, monkeypatch):
+    _vcs(tmp_path, monkeypatch, "audit_path: audit.jsonl\nsinks:\n" + _sink(tmp_path, "a"))
+    with pytest.raises(ConfigError) as ei: get_sink("a")
+    assert ei.value.code == "VCS_CONFIG_UNKNOWN_KEY"
+    assert str(tmp_path / ".ghdag" / "vcs.yml") in str(ei.value) and "audit_path" in str(ei.value)
+    assert ei.value.hint.startswith("Allowed: sinks") and ".ghdag/config.yml" in ei.value.hint
+def test_vcs_audit_path_from_project_config(tmp_path, monkeypatch):
+    from pathlib import Path
+    from ghdag.config.project import resolve_settings
+    _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a"))
+    (tmp_path / ".ghdag" / "config.yml").write_text("audit_path: logs/audit.jsonl\n")
+    sink = get_sink("a")
+    assert isinstance(sink, GitSink)
+    assert resolve_settings().audit_path and sink.audit_path == Path(resolve_settings().audit_path)
 def test_vcs_unknown_key_in_other_sink(tmp_path, monkeypatch):
     _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a") + _sink(tmp_path, "b", "    pussh: manual\n"))
     with pytest.raises(ConfigError) as ei: get_sink("a")
@@ -130,7 +145,7 @@ def test_vcs_sinks_not_mapping(tmp_path, monkeypatch):
     with pytest.raises(ConfigError) as ei: get_sink("a")
     assert ei.value.code == "VCS_CONFIG_INVALID"
 def test_vcs_valid_config_returns_git_sink(tmp_path, monkeypatch):
-    _vcs(tmp_path, monkeypatch, "audit_path: audit.jsonl\nsinks:\n" + _sink(tmp_path, "a", "    remote: origin\n    push: manual\n    layer: l\n"))
+    _vcs(tmp_path, monkeypatch, "sinks:\n" + _sink(tmp_path, "a", "    remote: origin\n    push: manual\n    layer: l\n"))
     assert isinstance(get_sink("a"), GitSink)
 def test_vcs_no_config_returns_null_sink(tmp_path, monkeypatch):
     _vcs(tmp_path, monkeypatch, None)
