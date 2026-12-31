@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Literal
 
+from ghdag.core.exceptions import ConfigError
+
 ResumeStyle = Literal["flag", "subcommand"]
 StreamFormat = Literal["stream-json", "jsonl"]
 
@@ -61,6 +63,14 @@ class EngineSpec:
     bypass_permission_mode: bool = False
     quota_probe_model: str | None = None
     launch_env: tuple[tuple[str, str], ...] = ()  # (name, value) set for every process started for the engine
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.input_mode, InputMode):
+            raise ConfigError(
+                f"Unknown input_mode: {self.input_mode!r}",
+                code="ENGINE_INPUT_MODE_INVALID",
+                hint="set EngineSpec.input_mode to InputMode.STDIN, InputMode.STDIN_NDJSON or InputMode.ARGV",
+            )
 
 
 def warn_if_unverified(spec: EngineSpec | None) -> None:

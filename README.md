@@ -506,12 +506,12 @@ Supported import paths are `ghdag` and the one-segment packages `ghdag.<package>
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `read_metrics_records` |
 | `ghdag.pipeline` | `AuditContext`, `InlineOrderBuilder`, `OrderBuilder`, `TaskOutcome`, `TaskQueue`, `TaskResult`, `TemplateVariableError`, `build_permission_flags`, `get_command_adapter`, `read_result`, `render_exec_command`, `wait_result` |
-| `ghdag.quota` | `AdmissionDecision`, `EngineQuotaState`, `EngineUsage`, `QuotaGate`, `QuotaReportLine`, `QuotaSnapshot`, `apply_task_reports`, `build_task_view`, `read_quota_reports`, `task_quota` |
+| `ghdag.quota` | `AdmissionDecision`, `AdmissionStatus`, `EngineQuotaState`, `EngineUsage`, `QuotaGate`, `QuotaReportLine`, `QuotaSnapshot`, `apply_task_reports`, `build_task_view`, `read_quota_reports`, `task_quota` |
 | `ghdag.schemas` | `SCHEMA_NAMES`, `load_schema` |
-| `ghdag.status` | `EXCLUSIVE_STATE_FILE`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `running_tasks`, `to_recover_status` |
+| `ghdag.status` | `CoreStepStatus`, `EXCLUSIVE_STATE_FILE`, `IssueStepStatus`, `StepStatus`, `compute_step_status`, `issue_status`, `issue_statuses`, `read_exclusive_gate`, `read_step_records`, `running_tasks`, `to_recover_status` |
 | `ghdag.tool` | `ToolDef` |
 | `ghdag.vcs` | `CommitResult`, `ConflictError`, `GitCommandError`, `LocalGitSink`, `NullSink`, `OwnershipError`, `get_sink`, `git_enabled` |
-| `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `TriggerResult`, `WorkflowConfig`, `WorkflowDispatcher`, `collect_workflows`, `load_workflow_file`, `load_workflows`, `transition`, `trigger` |
+| `ghdag.workflow` | `HandlerConfig`, `StepConfig`, `TriggerConfig`, `TriggerResult`, `TriggerStatus`, `WorkflowConfig`, `WorkflowDispatcher`, `collect_workflows`, `load_workflow_file`, `load_workflows`, `transition`, `trigger` |
 
 ### Key signatures
 
@@ -547,7 +547,7 @@ Execution and inspection:
 | `ghdag.status.issue_statuses` | `(*, workflow, exec_jsonl_path, state_dir, done_dir, running_uuids=None, audit_path=None, running_dir=None) -> dict[tuple[str, int], IssueStatus]`; keys are `(handler, issue_number)` |
 | `ghdag.status.running_tasks` | `(running_dir) -> list[RunningTask]` |
 | `ghdag.status.read_exclusive_gate` | `(queue_dir) -> tuple[str, str] \| None`; `(uuid, state)` of the exclusive gate |
-| `ghdag.status.compute_step_status` | `(uuid, done_dir, *, depends=None, running_uuids=None, deferred_uuids=None) -> str` |
+| `ghdag.status.compute_step_status` | `(uuid, done_dir, *, depends=None, running_uuids=None, deferred_uuids=None) -> CoreStepStatus` |
 | `ghdag.status.read_step_records` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, done_dir, running_uuids=None) -> tuple[int, str, list]` |
 | `ghdag.status.to_recover_status` | `(core_status) -> str` |
 | `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `admit`, `begin_run`, `clear`, `drain`, `finish_run`, `increment_auth_strike`, `modify`, `observe`, `read_state`, `refresh`, `report`, `reset_auth_strike`, `resume`, `snapshot` |
@@ -647,6 +647,15 @@ ghdag llm --engine claude --permission text_only "Summarize this repo in one lin
 | `engine_error`, `failed_exit` | The engine failed; non-zero exit code |
 | `other` | Any other [done marker](#done-markers), such as `TIMEOUT` or `PIPELINE_FAILED:<reason>` |
 
+`StepStatus.status` is an `IssueStepStatus` and `compute_step_status` returns a `CoreStepStatus`; both are `StrEnum`s that equal their strings. A plain string given to `StepStatus` is converted; an unknown one raises `ConfigError` (`STEP_STATUS_INVALID`).
+
+| Type | Values |
+|---|---|
+| `IssueStepStatus` (`StepStatus.status`) | `success`, `failed`, `pending`, `running`, `skipped`, `cancelled`, `dep_failed` |
+| `CoreStepStatus` (`compute_step_status`) | `success`, `running`, `deferred`, `pending`, `dep_failed`, `cancelled`, `skipped`, `rejected`, `empty_result`, `engine_error`, `failed_exit`, `other` |
+
+`AdmissionDecision.status` is an `AdmissionStatus` (`ALLOWED`, `DEFERRED`; unknown raises `ADMISSION_STATUS_INVALID`) and `TriggerResult.status` is a `TriggerStatus` (`dispatched`, `skipped`, `reset`; unknown raises `TRIGGER_STATUS_INVALID`). Both are `StrEnum`s that equal their strings.
+
 The done marker can appear before the stderr log is written, so `output_tail` and `stderr_path` may lag; call `read_result` again to refresh them.
 
 `LLMResult` is the return type of `ghdag.llm.call`, which reports timeouts and missing binaries here instead of raising.
@@ -682,8 +691,8 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 | `serialize_mutating` | `bool` | `False` | Run mutating tasks one at a time |
 | `task_timeout` | `float \| None` | `None` | Default task timeout, and how long a shutdown waits for running tasks (limit: a finite number >= 0.01 or `None`) |
 | `kill_grace` | `float` | `10.0` | SIGTERM -> SIGKILL grace (seconds) (limit: a finite number >= 0) |
-| `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold (one-off `shell` tasks from `ghdag_enqueue` are not counted) |
-| `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds) |
+| `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold (limit: an integer >= 0; one-off `shell` tasks from `ghdag_enqueue` are not counted) |
+| `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds; limit: a finite number >= 0) |
 | `cwd` | `str \| Path \| None` | `None` | Task working directory |
 | `timezone` | `str \| None` | `None` | IANA time zone of queue file names; `None` = machine local time. The `timestamp` of audit records is always UTC. |
 | `lock_file` | `str \| Path \| None` | `<queue dir>/.ghdag.lock` | Single-runner lock |
@@ -786,10 +795,13 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `UI_REPO_ROOT_NOT_FOUND` | `CliUsageError` | 2 | `ghdag ui --repo-root` is not an existing directory |
 | `UI_BIND_FAILED` | `GhdagError` | 1 | `ghdag ui` cannot bind `--host` / `--port` |
 | `TASK_QUEUE_INPUT_INVALID`, `TASK_OUTCOME_INVALID` | `ConfigError` | 3 | `TaskQueue.write_order` with an empty `engine`; `TaskResult` built with an `outcome` that is not a `TaskOutcome` value |
+| `STEP_STATUS_INVALID` | `ConfigError` | 3 | `StepStatus` built with a `status` that is not an `IssueStepStatus` value |
+| `ADMISSION_STATUS_INVALID` | `ConfigError` | 3 | `AdmissionDecision` built with a `status` that is not an `AdmissionStatus` value |
+| `TRIGGER_STATUS_INVALID` | `ConfigError` | 3 | `TriggerResult` built with a `status` that is not a `TriggerStatus` value |
 | `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
 | `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |
 | `ENGINE_UNKNOWN`, `MODEL_NOT_ALLOWED` | `ConfigError`, `EngineModelError` | 3 | An engine is not registered; a model is not in the allow-list or is empty |
-| `ENGINE_INPUT_MODE_INVALID`, `ENGINE_SPEC_INVALID` | `ConfigError` | 3 | An `EngineSpec` has an unknown `input_mode`, or an `output_adapter` / `permission_flag_builder` reference that is malformed, unimportable or not callable |
+| `ENGINE_INPUT_MODE_INVALID`, `ENGINE_SPEC_INVALID` | `ConfigError` | 3 | An `EngineSpec` is built with an `input_mode` that is not an `InputMode` (raised when it is built), or an `output_adapter` / `permission_flag_builder` reference that is malformed, unimportable or not callable |
 | `ENGINE_NAME_INVALID`, `ENGINE_ALREADY_REGISTERED` | `ConfigError` | 3 | `register_engine` with a name outside `^[a-z][a-z0-9_-]*$`, or a name already registered |
 | `ENGINE_MODULE_IMPORT_FAILED`, `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported; a `call_observers` entry cannot be imported or is not callable |
 | `PERMISSION_INVALID` | `ConfigError` | 3 | A `sandbox`, `permission_mode` or `output_format` value outside the accepted words, empty `container_image`, `NAME=value` in `container_env`, `sandbox="readonly"` combined with bypass permissions, or `sandbox="container"` on an engine without stdin input |

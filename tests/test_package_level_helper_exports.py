@@ -36,6 +36,7 @@ EXPORTS = [
     ("ghdag.workflow", "load_workflow_file", "ghdag.workflow.loader", "load_workflow_file"),
     ("ghdag.workflow", "trigger", "ghdag.workflow.oneshot", "trigger"),
     ("ghdag.workflow", "TriggerResult", "ghdag.workflow.oneshot", "TriggerResult"),
+    ("ghdag.workflow", "TriggerStatus", "ghdag.workflow.oneshot", "TriggerStatus"),
     ("ghdag.llm", "looks_like_question", "ghdag.llm.adapters.failure_classification", "looks_like_question"),
     ("ghdag.llm", "reconstruct_assistant_turns", "ghdag.llm.adapters.cursor_stream", "reconstruct_assistant_turns"),
     ("ghdag", "EnginePausedError", "ghdag.core.exceptions", "EnginePausedError"),

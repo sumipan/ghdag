@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 import json
 import logging
 from dataclasses import dataclass
@@ -30,6 +31,8 @@ EXCLUSIVE_STATE_FILE = "exclusive.json"
 
 __all__ = [
     "EXCLUSIVE_STATE_FILE",
+    "CoreStepStatus",
+    "IssueStepStatus",
     "StepStatus",
     "compute_step_status",
     "issue_status",
@@ -40,19 +43,37 @@ __all__ = [
     "running_tasks",
 ]
 
-# Canonical English statuses returned by compute_step_status (pipeline maps to JP).
+class IssueStepStatus(enum.StrEnum):
+    """Status of a step as reported by :func:`issue_status`."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
+    PENDING = "pending"
+    RUNNING = "running"
+    SKIPPED = "skipped"
+    CANCELLED = "cancelled"
+    DEP_FAILED = "dep_failed"
+
+
+class CoreStepStatus(enum.StrEnum):
+    """Status computed by :func:`compute_step_status`."""
+
+    SUCCESS = "success"
+    RUNNING = "running"
+    DEFERRED = "deferred"
+    PENDING = "pending"
+    DEP_FAILED = "dep_failed"
+    CANCELLED = "cancelled"
+    SKIPPED = "skipped"
+    REJECTED = "rejected"
+    EMPTY_RESULT = "empty_result"
+    ENGINE_ERROR = "engine_error"
+    FAILED_EXIT = "failed_exit"
+    OTHER = "other"
+
+
 # issue_status() collapses terminal non-success kinds into AC-1 vocabulary.
-_ISSUE_STATUS_VALUES = frozenset(
-    {
-        "success",
-        "failed",
-        "pending",
-        "running",
-        "skipped",
-        "cancelled",
-        "dep_failed",
-    }
-)
+_ISSUE_STATUS_VALUES = frozenset(IssueStepStatus)
 
 _COLLAPSE_TO_FAILED = frozenset(
     {
@@ -84,7 +105,7 @@ class StepStatus:
     uuid: str
     step_name: str
     depends: list[str]
-    status: str  # success | failed | pending | running | skipped | cancelled | dep_failed
+    status: IssueStepStatus
     started_at: str | None
     elapsed_sec: float | None
     result_path: str | None
@@ -93,6 +114,19 @@ class StepStatus:
     cause: str | None = None
     retry_policy: str | None = None
     blocked_by: str | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.status, IssueStepStatus):
+            return
+        try:
+            self.status = IssueStepStatus(self.status)
+        except ValueError:
+            raise ConfigError(
+                f"StepStatus: unknown status {self.status!r}",
+                code="STEP_STATUS_INVALID",
+                hint="status must be one of: "
+                + ", ".join(m.value for m in IssueStepStatus),
+            ) from None
 
 
 def read_exclusive_gate(queue_dir: Path) -> tuple[str, str] | None:
@@ -141,7 +175,7 @@ class _StepRecord:
     depends: list[str]
     command: str
     result_path: str | None
-    status: str  # compute_step_status vocabulary
+    status: CoreStepStatus
 
 
 def _first_line(raw: str) -> str:
@@ -202,14 +236,14 @@ def compute_step_status(
     depends: list[str] | set[str] | None = None,
     running_uuids: set[str] | None = None,
     deferred_uuids: set[str] | None = None,
-) -> str:
+) -> CoreStepStatus:
     """Canonical English step status shared by issue_status and pipeline.task_status.
 
     Inputs: the step ``uuid``, the ``done_dir`` holding ``<done_dir>/<uuid>``
     markers, the step's ``depends`` uuids, and optional sets of running and
     deferred uuids.
 
-    Returns one of: ``success``, ``running``, ``deferred``, ``pending``,
+    Returns a :class:`CoreStepStatus` member: ``success``, ``running``, ``deferred``, ``pending``,
     ``dep_failed``, ``cancelled``, ``skipped``, ``rejected``, ``empty_result``,
     ``engine_error``, ``failed_exit`` or ``other``.
 
@@ -224,14 +258,14 @@ def compute_step_status(
     running = running_uuids or set()
 
     if uuid in running:
-        return "running"
+        return CoreStepStatus.RUNNING
 
     done_status = _done_kind(read_done_content(done_path, uuid))
     if done_status is not None:
-        return done_status
+        return CoreStepStatus(done_status)
 
     if deferred_uuids and uuid in deferred_uuids:
-        return "deferred"
+        return CoreStepStatus.DEFERRED
 
     dep_list = list(depends) if depends else []
     if dep_list:
@@ -244,21 +278,21 @@ def compute_step_status(
             elif outcome != "success":
                 any_unsatisfied = True
         if any_failed:
-            return "dep_failed"
+            return CoreStepStatus.DEP_FAILED
         if any_unsatisfied:
-            return "pending"
+            return CoreStepStatus.PENDING
 
-    return "pending"
+    return CoreStepStatus.PENDING
 
 
-def _to_issue_status_value(core_status: str) -> str:
+def _to_issue_status_value(core_status: str) -> IssueStepStatus:
     if core_status in _ISSUE_STATUS_VALUES:
-        return core_status
+        return IssueStepStatus(core_status)
     if core_status in _COLLAPSE_TO_FAILED:
-        return "failed"
+        return IssueStepStatus.FAILED
     if core_status == "deferred":
-        return "pending"
-    return "failed"
+        return IssueStepStatus.PENDING
+    return IssueStepStatus.FAILED
 
 
 def to_recover_status(core_status: str) -> str:
@@ -288,7 +322,7 @@ def _propagate_dep_failed(records: list[_StepRecord]) -> None:
             for dep in rec.depends:
                 dep_rec = by_uuid.get(dep)
                 if dep_rec is not None and dep_rec.status in _TERMINAL_FAILURE:
-                    rec.status = "dep_failed"
+                    rec.status = CoreStepStatus.DEP_FAILED
                     changed = True
                     break
 

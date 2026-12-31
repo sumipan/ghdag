@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -10,18 +11,40 @@ from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.core.exceptions import CliUsageError, ConfigError
 from ghdag.core.models.workflow import WorkflowConfig
 
-__all__ = ["TriggerResult", "resolve_workflow_handler", "trigger"]
+__all__ = ["TriggerResult", "TriggerStatus", "resolve_workflow_handler", "trigger"]
+
+
+class TriggerStatus(enum.StrEnum):
+    """Status of a one-shot trigger."""
+
+    DISPATCHED = "dispatched"
+    SKIPPED = "skipped"
+    RESET = "reset"
 
 
 @dataclass(frozen=True)
 class TriggerResult:
     """Outcome of a one-shot trigger."""
 
-    status: str
+    status: TriggerStatus
     reason: str | None
     exec_line_count: int
     handler: str
     workflow: str
+
+    def __post_init__(self) -> None:
+        if isinstance(self.status, TriggerStatus):
+            return
+        try:
+            converted = TriggerStatus(self.status)
+        except ValueError:
+            raise ConfigError(
+                f"TriggerResult: unknown status {self.status!r}",
+                code="TRIGGER_STATUS_INVALID",
+                hint="status must be one of: "
+                + ", ".join(m.value for m in TriggerStatus),
+            ) from None
+        object.__setattr__(self, "status", converted)
 
 
 def resolve_workflow_handler(

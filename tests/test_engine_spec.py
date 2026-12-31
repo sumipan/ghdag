@@ -1,4 +1,5 @@
 import dataclasses, pytest, ghdag.llm.engines
+from ghdag.core.exceptions import ConfigError
 from ghdag.core.engine_spec import ENGINE_SPECS, EngineSpec
 from ghdag.core.models.metrics import FailureClass
 from ghdag.llm.adapters import get_output_adapter
@@ -38,3 +39,15 @@ def test_launch_env_field_and_lookup() -> None:
     assert engine_launch_env(None) == {} and engine_launch_env("nope") == {}
     assert engine_launch_env("cursor") == {} and engine_launch_env("codex") == {}
     assert "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS" in launch_env_names()
+
+
+def test_non_input_mode_is_refused_at_construction() -> None:
+    with pytest.raises(ConfigError) as ei:
+        dataclasses.replace(ENGINE_SPECS["claude"], input_mode="STDIN")
+    assert ei.value.code == "ENGINE_INPUT_MODE_INVALID"
+    assert ei.value.message == "Unknown input_mode: 'STDIN'"
+    assert ei.value.hint == "set EngineSpec.input_mode to InputMode.STDIN, InputMode.STDIN_NDJSON or InputMode.ARGV"
+
+
+def test_engine_specs_are_built() -> None:
+    assert {"claude", "cursor", "shell", "codex"} <= set(ENGINE_SPECS)

@@ -32,6 +32,8 @@ DAG_CONFIG_LIMITS: Mapping[str, NumberLimit] = MappingProxyType({
     "task_timeout": NumberLimit(float, 0.01, optional=True),
     "launch_stagger": NumberLimit(float, 0, optional=False),
     "kill_grace": NumberLimit(float, 0, optional=False),
+    "max_consecutive_failures": NumberLimit(int, 0, optional=False),
+    "failure_window_sec": NumberLimit(float, 0, optional=False),
 })
 
 

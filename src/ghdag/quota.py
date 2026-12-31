@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import enum
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -72,13 +73,32 @@ class QuotaReportResult:
     reason: str | None
 
 
+class AdmissionStatus(enum.StrEnum):
+    ALLOWED = "ALLOWED"
+    DEFERRED = "DEFERRED"
+
+
 @dataclass(frozen=True)
 class AdmissionDecision:
     allowed: bool
-    status: str
+    status: AdmissionStatus
     reason: str | None
     resume_at: datetime | None
     cause: Literal["paused", "draining", "engine_limit"] | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.status, AdmissionStatus):
+            return
+        try:
+            converted = AdmissionStatus(self.status)
+        except ValueError:
+            raise ConfigError(
+                f"AdmissionDecision: unknown status {self.status!r}",
+                code="ADMISSION_STATUS_INVALID",
+                hint="status must be one of: "
+                + ", ".join(m.value for m in AdmissionStatus),
+            ) from None
+        object.__setattr__(self, "status", converted)
 
 
 @dataclass(frozen=True)
@@ -435,7 +455,7 @@ class QuotaGate:
                 hint="pass phase='enqueue', 'launch' or 'runtime'",
             )
         if engine is None:
-            return AdmissionDecision(True, "ALLOWED", None, None)
+            return AdmissionDecision(True, AdmissionStatus.ALLOWED, None, None)
 
         engine_name = _require_non_empty(engine, "engine")
         current = _aware_now(now)
@@ -450,7 +470,7 @@ class QuotaGate:
                 task_uuid=task_uuid,
             )
             if decision.allowed:
-                return AdmissionDecision(True, "ALLOWED", None, None)
+                return AdmissionDecision(True, AdmissionStatus.ALLOWED, None, None)
 
         return decision
 
@@ -463,7 +483,7 @@ class QuotaGate:
     ) -> AdmissionDecision:
         _require_non_empty(task_uuid, "task_uuid")
         if engine is None:
-            return AdmissionDecision(True, "ALLOWED", None, None)
+            return AdmissionDecision(True, AdmissionStatus.ALLOWED, None, None)
 
         engine_name = _require_non_empty(engine, "engine")
         current = _aware_now(now)
@@ -753,7 +773,7 @@ class QuotaGate:
             )
             return AdmissionDecision(
                 allowed=False,
-                status="DEFERRED",
+                status=AdmissionStatus.DEFERRED,
                 reason=deferred_reason,
                 resume_at=None,
                 cause="draining",
@@ -763,7 +783,7 @@ class QuotaGate:
             deferred_reason = fallback_reason or engine_state.reason or "quota paused"
             return AdmissionDecision(
                 allowed=False,
-                status="DEFERRED",
+                status=AdmissionStatus.DEFERRED,
                 reason=deferred_reason,
                 resume_at=engine_state.resume_at,
                 cause="paused",
@@ -773,7 +793,7 @@ class QuotaGate:
             deferred_reason = fallback_reason or drain_state.reason or "engine draining"
             return AdmissionDecision(
                 allowed=False,
-                status="DEFERRED",
+                status=AdmissionStatus.DEFERRED,
                 reason=deferred_reason,
                 resume_at=None,
                 cause="draining",
@@ -782,12 +802,12 @@ class QuotaGate:
             if self._count_running_for_engine(state, engine, task_uuid) >= self._limits[engine]:
                 return AdmissionDecision(
                     allowed=False,
-                    status="DEFERRED",
+                    status=AdmissionStatus.DEFERRED,
                     reason="engine_limit",
                     resume_at=None,
                     cause="engine_limit",
                 )
-        return AdmissionDecision(True, "ALLOWED", None, None)
+        return AdmissionDecision(True, AdmissionStatus.ALLOWED, None, None)
 
     def _count_running_for_engine(self, state: dict, engine: str, exclude_uuid: str) -> int:
         count = 0
@@ -1609,6 +1629,7 @@ def _audit_quota_report_skipped(
 
 __all__ = [
     "AdmissionDecision",
+    "AdmissionStatus",
     "EngineQuotaState",
     "EngineUsage",
     "QuotaGate",
