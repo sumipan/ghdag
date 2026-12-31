@@ -649,7 +649,7 @@ The done marker can appear before the stderr log is written, so `output_tail` an
 
 | Field / member | Type | Meaning |
 |---|---|---|
-| `body`, `stdout`, `stderr` | `str` | Extracted result text (empty when `error` is set); stdout after normalization; stderr, ending with `TIMEOUT: <cli> timed out after <n>s` on timeout |
+| `body`, `stdout`, `stderr` | `str` | Extracted result text (empty when `error` is set); stdout after normalization; stderr, starting with one `ROUTE_ENTRY_SKIPPED: engine=<e> model=<m> reason=model_not_available` line per route entry skipped because its model is not available, and ending with `TIMEOUT: <cli> timed out after <n>s` on timeout |
 | `returncode` | `int` | Exit code; `124` on timeout, `127` when the binary is missing, `126` when not executable |
 | `raw_stdout` | `str \| None` | JSONL before normalization for claude and cursor stream calls |
 | `latency_ms` | `float` | Wall-clock latency |
@@ -660,7 +660,7 @@ The done marker can appear before the stderr log is written, so `output_tail` an
 | `additional_tags` | `dict[str, str]` | The tags passed to `call` |
 | `ok`, `timed_out` | properties | `returncode == 0 and error is None`; `failure_class is FailureClass.TIMEOUT` |
 
-With a `quota_gate`, `call` walks `route` front to back and skips paused engines. After `QUOTA_EXHAUSTED` or `AUTH` it may record a pause and try the next entry; after `ENGINE_ENVIRONMENT_ERROR` it tries the next entry without a pause; any other failure ends the walk. `resume_session_id` applies to the first entry only.
+With a `quota_gate`, `call` walks `route` front to back and skips paused engines. After `QUOTA_EXHAUSTED` or `AUTH` it may record a pause and try the next entry; after `ENGINE_ENVIRONMENT_ERROR` it tries the next entry without a pause; any other failure ends the walk. With or without a `quota_gate`, a `REJECTED` failure because the model is not available tries the next entry without a pause or auth strike and logs a warning, while any other `REJECTED` failure still ends the walk. `resume_session_id` applies to the first entry only.
 
 ### `DagConfig`
 

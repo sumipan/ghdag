@@ -40,6 +40,7 @@ from ghdag.core.stall_guard import (
 )
 from ghdag.llm._config import load_engine_models
 from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters.failure_classification import _is_model_not_available_error
 from ghdag.llm.json_extract import extract_json_text
 from ghdag.llm.observers import (
     CallObservation,
@@ -838,6 +839,18 @@ def _record_quota_usage(
     return windows
 
 
+def _model_not_available(result: LLMResult) -> bool:
+    """Whether ``result`` is a ``REJECTED`` failure because the model does not exist."""
+    if result.failure_class is not FailureClass.REJECTED:
+        return False
+    stdout = result.raw_stdout if result.raw_stdout is not None else result.stdout
+    return _is_model_not_available_error(f"{stdout}\n{result.stderr}")
+
+
+def _refused_entry_line(engine: str, model: str) -> str:
+    return f"ROUTE_ENTRY_SKIPPED: engine={engine} model={model} reason=model_not_available\n"
+
+
 def call(
     prompt: str,
     *,
@@ -857,6 +870,11 @@ def call(
     Walks ``route`` from front to back, skipping paused engines when a
     ``quota_gate`` is provided, and stopping on the first non-retriable failure.
 
+    An entry whose engine reports that the model is not available is skipped:
+    the engine is not paused and no strike is recorded. Each skipped entry adds
+    one ``ROUTE_ENTRY_SKIPPED:`` line at the start of ``stderr`` and logs a
+    warning.
+
     When ``resume_session_id`` is set for an engine with
     ``resume_binds_workspace``, callers must ensure ``cwd`` matches the prior run.
     """
@@ -872,6 +890,7 @@ def call(
     quota_reported = False
     last_result: LLMResult | None = None
     skipped_paused: list[str] = []
+    refused_lines: list[str] = []
     call_observers: tuple[CallObserver, ...] = ()
     observer_names: tuple[str, ...] = ()
     if quota_gate is not None:
@@ -915,6 +934,7 @@ def call(
         if result.ok:
             if quota_gate is not None:
                 quota_gate.reset_auth_strike(engine=engine)
+            result.stderr = "".join(refused_lines) + result.stderr
             result.attempts = attempts
             result.quota_reported = quota_reported
             result.additional_tags = tags
@@ -933,7 +953,18 @@ def call(
             ):
                 quota_reported = True
 
+        if _model_not_available(result):
+            refused_lines.append(_refused_entry_line(engine, result.model_used))
+            logger.warning(
+                "route entry %s/%s skipped: the engine reports the model is not "
+                "available; update the route or the model setting",
+                engine,
+                result.model_used,
+            )
+            continue
+
         if failure_class not in _NEXT_CANDIDATE_CLASSES:
+            result.stderr = "".join(refused_lines) + result.stderr
             result.attempts = attempts
             result.quota_reported = quota_reported
             result.additional_tags = tags
@@ -954,6 +985,7 @@ def call(
             additional_tags=tags,
         )
 
+    last_result.stderr = "".join(refused_lines) + last_result.stderr
     last_result.attempts = attempts
     last_result.quota_reported = quota_reported
     last_result.additional_tags = tags
