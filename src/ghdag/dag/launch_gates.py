@@ -26,7 +26,7 @@ from ghdag.io.audit import append_audit_record, now_ts, write_quarantine_audit
 from ghdag.llm.quota_probe import QuotaProbeResult, exhausted_resume_at
 from ghdag.llm.session import SessionStore
 from ghdag.metrics.parsers import parse_engine_model
-from ghdag.quota import AdmissionDecision, QuotaGate
+from ghdag.quota import AdmissionDecision, AdmissionStatus, QuotaGate
 
 logger = logging.getLogger(__name__)
 
@@ -708,7 +708,7 @@ class RouteAdmissionGate:
         if last_decision is not None:
             return last_decision, launch_engine
         return (
-            AdmissionDecision(False, "DEFERRED", "no route candidate", None),
+            AdmissionDecision(False, AdmissionStatus.DEFERRED, "no route candidate", None),
             launch_engine,
         )
 
@@ -723,7 +723,7 @@ class RouteAdmissionGate:
             parsed, _ = parse_engine_model(task.command)
             engine_name = parsed
         if engine_name is None:
-            return AdmissionDecision(True, "ALLOWED", None, None), launch_engine
+            return AdmissionDecision(True, AdmissionStatus.ALLOWED, None, None), launch_engine
         self._prelaunch_probe(engine_name, task.model)
         decision = self._quota_gate_holder[0].begin_run(
             task_uuid=uuid, engine=engine_name,
