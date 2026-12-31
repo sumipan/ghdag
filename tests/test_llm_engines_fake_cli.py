@@ -272,7 +272,7 @@ def test_every_entry_refused_returns_last_rejected(env):
     assert len(lines) == 2
     assert f"engine={STREAM.name} model={STREAM.default_model}" in lines[0]
     assert f"engine={STALL.name} model={STALL.default_model}" in lines[1]
-    assert result.stderr.splitlines()[2:]
+    assert MODEL_GONE[STALL.name] in "\n".join(result.stderr.splitlines()[2:])
 
 
 def test_skipped_line_is_not_classified_as_a_failure():

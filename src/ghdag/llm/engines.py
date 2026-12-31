@@ -870,6 +870,11 @@ def call(
     Walks ``route`` from front to back, skipping paused engines when a
     ``quota_gate`` is provided, and stopping on the first non-retriable failure.
 
+    An entry whose engine reports that the model is not available is skipped:
+    the engine is not paused and no strike is recorded. Each skipped entry adds
+    one ``ROUTE_ENTRY_SKIPPED:`` line at the start of ``stderr`` and logs a
+    warning.
+
     When ``resume_session_id`` is set for an engine with
     ``resume_binds_workspace``, callers must ensure ``cwd`` matches the prior run.
     """
