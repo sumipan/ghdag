@@ -347,8 +347,8 @@ Workflow definitions live at `<dir>/<folder>/workflow.yml` (schema `workflow-con
 
 | Object | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|---|
-| workflow | `name`, `triggers`, `handlers` | string, list, map | yes | | Workflow name; label -> handler pairs (earlier wins); handler definitions by name |
-| | `polling_interval`, `template_dir` | int, string | no | `30`, folder of `workflow.yml` | Seconds between polls (an integer `>= 0`; booleans, strings and negative numbers are refused; a handler entry must be a mapping, an empty one is refused) (`ghdag watch` does not use it and takes `--interval-sec`, see [What `ghdag validate` does not check](#what-ghdag-validate-does-not-check)); order template directory |
+| workflow | `name`, `triggers`, `handlers` | string, list, map | yes | | Workflow name; label -> handler pairs (earlier wins); handler definitions by name (a handler entry must be a mapping, an empty one is refused) |
+| | `polling_interval`, `template_dir` | int, string | no | `30`, folder of `workflow.yml` | Seconds between polls (an integer `>= 0`; booleans, strings and negative numbers are refused) (`ghdag watch` does not use it and takes `--interval-sec`, see [What `ghdag validate` does not check](#what-ghdag-validate-does-not-check)); order template directory |
 | | `label_namespace`, `reset_label`, `transitions` | string, string, map of lists | no | none | Label prefix; label reachable from any state; allowed label transitions |
 | | `nonterminal_closed` | map | no | none | What to do with closed Issues that have no terminal label |
 | `nonterminal_closed` | `action`, `terminal_labels`, `trigger` | string, list, string | `trigger` only with `action: trigger` | none | `reopen` or `trigger`; closed Issues with any of these labels are ignored; trigger label to fire |
