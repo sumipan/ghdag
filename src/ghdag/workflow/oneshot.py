@@ -192,7 +192,7 @@ def trigger(
     )
 
     return TriggerResult(
-        status=result.status,
+        status=TriggerStatus(result.status),
         reason=result.reason or None,
         exec_line_count=len(result.exec_lines),
         handler=handler_name,
