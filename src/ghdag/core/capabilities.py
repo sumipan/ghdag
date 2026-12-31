@@ -4,6 +4,31 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ghdag.core.exceptions import ConfigError
+
+_SANDBOX_VALUES = ("off", "readonly", "container")
+_PERMISSION_MODE_VALUES = (
+    "default",
+    "acceptEdits",
+    "auto",
+    "bypassPermissions",
+    "dontAsk",
+    "manual",
+    "plan",
+)
+_OUTPUT_FORMAT_VALUES = ("text", "json")
+
+
+def _check_choice(field: str, value: object, allowed: tuple[str, ...]) -> None:
+    if isinstance(value, str) and value in allowed:
+        return
+    allowed_text = ", ".join(repr(v) for v in allowed)
+    raise ConfigError(
+        f"Permission.{field} must be one of {allowed_text}, got {value!r}",
+        code="PERMISSION_INVALID",
+        hint=f"set {field} to one of: {allowed_text}",
+    )
+
 
 @dataclass(frozen=True)
 class Permission:
@@ -22,6 +47,11 @@ class Permission:
     container_env: tuple[str, ...] = ()  # env var names passed through (values stay off argv)
     docker_bin: str = "docker"  # docker executable; a path also prepends its dir to PATH
     web_search: bool = False  # request Web search (engine-specific argv; see core.command)
+
+    def __post_init__(self) -> None:
+        _check_choice("sandbox", self.sandbox, _SANDBOX_VALUES)
+        _check_choice("permission_mode", self.permission_mode, _PERMISSION_MODE_VALUES)
+        _check_choice("output_format", self.output_format, _OUTPUT_FORMAT_VALUES)
 
 
 TEXT_ONLY = Permission(

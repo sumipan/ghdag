@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `Permission` now refuses unknown `sandbox`, `permission_mode` and `output_format` values with `ConfigError` (`PERMISSION_INVALID`) instead of running without the requested restriction. Use `sandbox` `off` / `readonly` / `container`, `output_format` `text` / `json` (use `stream=True` instead of `stream-json`), and `permission_mode` `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `manual` or `plan`.
+
 ## 0.171.1 - 2026-12-31
 
 ### Fixed
