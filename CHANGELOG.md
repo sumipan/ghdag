@@ -7,12 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.171.1 - 2026-12-31
+
 ### Fixed
 
 - Numeric options now reject values outside their range, and `nan` and `inf`, with `CLI_USAGE` (exit code 2) instead of failing later: `--interval-sec`, `--task-timeout`, `--max-concurrency`, `--timeout-sec`, `quota probe --timeout`, `--max-visible`, `--cutoff-days`, `--orphan-days`, `--window-sec` and `--threshold`.
 - `ghdag run` reports an `exec.jsonl` that is not valid UTF-8 as `EXEC_JSONL_UNREADABLE`.
 - `ghdag mcp --repo-root` that is not an existing directory now stops with `MCP_REPO_ROOT_NOT_FOUND` (exit code 2) and leaves the working directory unchanged.
 - Secrets in task stdout are now redacted in the result file, the final-text file, the failed shell task result and the engine error summary written by ghdag.
+- redact: redact secrets in result and final-text files written from task output
+- recover: skip running steps fully and read reply fence after nested generic fence
+- cli: range-check numeric options and validate mcp --repo-root
+- run: range-check numeric options and reject non-UTF-8 exec.jsonl
 
 ## 0.171.0 - 2026-12-30
 
