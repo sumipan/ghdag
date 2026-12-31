@@ -9,7 +9,7 @@ import pytest
 
 from ghdag.core.vocabulary import FANOUT_SEPARATOR
 from ghdag.dag.models import DagConfig, Task
-from ghdag.dag.redo_manager import RedoLaunch, RedoManager, redo_spec
+from ghdag.dag.redo_manager import RedoLaunch, RedoManager, redo_max_env, redo_spec
 from ghdag.io.redo_state import read_state, state_dir, write_state
 
 REDO = {"redo": {"max": 2, "range": ["a", "b"]}}
@@ -295,3 +295,10 @@ def test_rewind_writes_audit_line(env):
     assert rec["event_type"] == "task_redo"
     assert rec["uuid"] == "c"
     assert rec["range"] == ["a", "b", "c"]
+
+
+def test_redo_max_env_valid_absent_and_invalid():
+    assert redo_max_env({"redo": {"max": 2, "range": ["a", "b"]}}) == {"GHDAG_REDO_MAX": "2"}
+    assert redo_max_env({}) == {}
+    for bad in (0, True, "2", 1.5, None):
+        assert redo_max_env({"redo": {"max": bad, "range": ["a"]}}) == {}

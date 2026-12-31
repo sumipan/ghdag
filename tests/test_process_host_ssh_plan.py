@@ -448,6 +448,16 @@ def test_start_forwards_redo_env_in_command(node, fake_ssh, tmp_path):
     assert host.group_id(proc.pid) is None or isinstance(host.group_id(proc.pid), int)
 
 
+def test_start_exports_redo_max_in_command(node, fake_ssh, tmp_path):
+    host = SshProcessHost(node)
+    proc = host.start(
+        "echo done", cwd=str(tmp_path), env=_start_env(GHDAG_REDO_MAX="2"), capture_stdout=True
+    )
+    proc.communicate(timeout=30)
+    words = shlex.split(fake_ssh.calls()[0][-1])
+    assert words[-1] == "export GHDAG_REDO_MAX=2; echo done"
+
+
 def test_start_stdin_redirect_sends_file_bytes(node, fake_ssh, tmp_path):
     (tmp_path / "order.md").write_bytes(b"order body\n")
     host = SshProcessHost(node)

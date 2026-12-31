@@ -37,9 +37,11 @@ class _FakeHost:
     def __init__(self, exc: Exception | None = None) -> None:
         self.exc = exc
         self.calls = 0
+        self.env = None
 
     def start(self, command, *, cwd, env, capture_stdout, pid_file=None):
         self.calls += 1
+        self.env = dict(env)
         if self.exc is not None:
             raise self.exc
         return _FakeProc()
@@ -206,3 +208,43 @@ def test_old_signature_hook_still_called(tmp_path):
     task = _task()
     launcher.launch(U, task)
     assert calls == [(U, task)]
+
+
+def _remote_launch(tmp_path, task, redo_env):
+    launcher, _ = _make(tmp_path)
+    remote = _FakeHost()
+    real_prepare = launcher.node_launch.prepare
+
+    def prepare(*args, **kwargs):
+        prep = real_prepare(*args, **kwargs)
+        return SimpleNamespace(
+            outcome="proceed",
+            command=prep.command,
+            node="r1",
+            host=remote,
+            message=None,
+            group_was_new=False,
+            redo_env=redo_env,
+        )
+
+    launcher.node_launch.prepare = prepare
+    launcher.node_launch.started = lambda *a, **k: None
+    assert launcher.launch(U, task) is True
+    return remote
+
+
+_REDO_ANN = {"redo": {"max": 2, "range": ["a", U]}}
+
+
+def test_node_launch_gets_redo_max_in_first_run(tmp_path):
+    remote = _remote_launch(tmp_path, _task(annotations=dict(_REDO_ANN)), None)
+    assert remote.env["GHDAG_REDO_MAX"] == "2"
+    assert "GHDAG_REDO_ATTEMPT" not in remote.env
+
+
+def test_node_launch_gets_redo_max_in_rerun(tmp_path):
+    remote = _remote_launch(
+        tmp_path, _task(annotations=dict(_REDO_ANN)), {"GHDAG_REDO_ATTEMPT": "2"}
+    )
+    assert remote.env["GHDAG_REDO_MAX"] == "2"
+    assert remote.env["GHDAG_REDO_ATTEMPT"] == "2"

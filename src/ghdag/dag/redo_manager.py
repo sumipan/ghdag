@@ -25,6 +25,11 @@ Each rewind marks its range steps ``launch_pending: true``; the first launch
 after it takes the inputs and clears the mark, so a later launch without a new
 rewind (a resumed DAG, a recovered step) runs as a plain launch.
 
+Separately, ``GHDAG_REDO_MAX`` (the ``max`` of the check step's ``redo``
+definition, the number of reruns allowed) is set on every launch of a check step
+that has a valid ``redo`` definition, the first run included (see
+:func:`redo_max_env`).
+
 Attempt numbers and state files belong to :mod:`ghdag.io.redo_state`.
 """
 
@@ -50,6 +55,7 @@ logger = logging.getLogger(__name__)
 ENV_ATTEMPT = "GHDAG_REDO_ATTEMPT"
 ENV_REASON_PATH = "GHDAG_REDO_REASON_PATH"
 ENV_PREVIOUS_RESULT = "GHDAG_REDO_PREVIOUS_RESULT"
+ENV_MAX = "GHDAG_REDO_MAX"
 ENV_PREFIX = "GHDAG_REDO_"
 
 _STDIN_REDIR_RE = re.compile(r"(?<!<)<\s+(\S+)")
@@ -85,8 +91,16 @@ def redo_spec(annotations: Mapping) -> tuple[int, list[str]] | None:
     return max_redo, uuids
 
 
+def redo_max_env(annotations: Mapping) -> dict[str, str]:
+    """Return ``{GHDAG_REDO_MAX: "<max>"}`` for a valid ``redo`` definition, else ``{}``."""
+    spec = redo_spec(annotations)
+    if spec is None:
+        return {}
+    return {ENV_MAX: str(spec[0])}
+
+
 def strip_redo_env(env: dict[str, str]) -> dict[str, str]:
-    """Drop inherited ``GHDAG_REDO_*`` so a first attempt never sees any."""
+    """Drop inherited ``GHDAG_REDO_*`` so no inherited value reaches a task."""
     for key in [k for k in env if k.startswith(ENV_PREFIX)]:
         del env[key]
     return env

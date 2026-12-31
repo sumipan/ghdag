@@ -35,7 +35,7 @@ from .fanout import FanOutSpec, parse_fanout_spec
 from .hooks import DagHooks
 from .models import DagConfig, Task
 from .recover import execute_recover, plan_recover, running_uuids_from_queue_dir
-from .redo_manager import ENV_ATTEMPT, ENV_PREVIOUS_RESULT, ENV_REASON_PATH
+from .redo_manager import ENV_ATTEMPT, ENV_MAX, ENV_PREVIOUS_RESULT, ENV_REASON_PATH
 
 __all__ = [
     "AuditHooks",
@@ -43,6 +43,7 @@ __all__ = [
     "DagEngine",
     "DagHooks",
     "ENV_ATTEMPT",
+    "ENV_MAX",
     "ENV_PREVIOUS_RESULT",
     "ENV_REASON_PATH",
     "ENV_TASK_UUID",

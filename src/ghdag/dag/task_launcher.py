@@ -92,7 +92,7 @@ from .orphans import (
     AdoptedTask,
     OrphanAdopter,
 )
-from .redo_manager import RedoManager, strip_redo_env
+from .redo_manager import RedoManager, redo_max_env, strip_redo_env
 
 logger = logging.getLogger(__name__)
 
@@ -225,6 +225,7 @@ def _build_task_env(
         env["GHDAG_PREVIOUS_ATTEMPT"] = previous_attempt
     if redo_env:
         env.update(redo_env)
+    env.update(redo_max_env(task.annotations))
     env.update(engine_launch_env(engine))
     return env, denied_count
 
@@ -243,7 +244,8 @@ def _task_env(
     dispatchers such as a workflow consumer can correlate it; ``GHDAG_RESULT_PATH`` is the result
     file ghdag will write for the attempt. A redo-range step running again also
     gets ``GHDAG_REDO_ATTEMPT`` / ``GHDAG_REDO_REASON_PATH`` /
-    ``GHDAG_REDO_PREVIOUS_RESULT`` (``redo_env``); other launches get none.
+    ``GHDAG_REDO_PREVIOUS_RESULT`` (``redo_env``). A step with a valid ``redo``
+    definition gets ``GHDAG_REDO_MAX`` on every launch; the other three only in a rerun.
     """
     env, denied_count = _build_task_env(uuid, task, previous_attempt, redo_env, engine=engine)
     set_pending_env_denied_count(denied_count)

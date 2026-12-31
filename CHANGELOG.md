@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `GHDAG_REDO_MAX` is set for every launch of a step with a valid `redo` definition, the first run included. It holds the `max` of the definition (number of reruns allowed). `ghdag.dag.ENV_MAX` exports the name.
+
 ### Changed
 
 - **Breaking:** the audit log path is set only by `audit_path` in `.ghdag/config.yml`. A top-level `audit_path` in `.ghdag/vcs.yml` now raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`). Move it to `.ghdag/config.yml`, where it is resolved against the project root and `~` is expanded.
