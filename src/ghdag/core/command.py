@@ -24,6 +24,7 @@ from ghdag.core.exceptions import ConfigError, GhdagError
 __all__ = [
     "AdapterNotFoundError",
     "EngineAdapter",
+    "FULL_ACCESS_DEFAULT_ANNOTATION",
     "_GenericAdapter",
     "_dedupe_extra_args",
     "build_llm_cmd",
