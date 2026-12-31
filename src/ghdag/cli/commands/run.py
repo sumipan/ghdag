@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from ghdag.cli.argtypes import number_at_least
 from ghdag.config.env import resolve_runtime_paths
-from ghdag.core.exceptions import GhdagError
+from ghdag.core.exceptions import CliUsageError, ConfigError, GhdagError
+from ghdag.core.models.dag import DAG_CONFIG_LIMITS, check_dag_config_number
 
 if TYPE_CHECKING:
     from ghdag.core.models.metrics import TaskMetrics
@@ -297,6 +297,31 @@ def _load_hooks(module_path: str) -> DagHooks:
     )
 
 
+def _dag_config_option(name: str, option: str):
+    """Return an argparse ``type=`` converter that applies the ``DagConfig`` limit."""
+    limit = DAG_CONFIG_LIMITS[name]
+
+    def convert(text: str):
+        try:
+            value = limit.kind(text)
+        except (ValueError, OverflowError):
+            raise argparse.ArgumentTypeError(
+                f"invalid value {text!r}: expected {limit.describe()}"
+            ) from None
+        try:
+            check_dag_config_number(name, value)
+        except ConfigError as exc:
+            raise CliUsageError(
+                f"argument {option}: invalid value {text!r}: expected {limit.describe()}",
+                code=exc.code,
+                hint=f"pass {option} as {limit.describe()}",
+            ) from None
+        return value
+
+    convert.__name__ = limit.kind.__name__
+    return convert
+
+
 def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
     run_parser = subparsers.add_parser(
         "run", allow_abbrev=False, help="Run exec.jsonl via DagEngine",
@@ -304,7 +329,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     run_parser.add_argument("exec_jsonl", help="Path to exec.jsonl file")
     run_parser.add_argument(
         "--interval-sec",
-        type=number_at_least(float, 0.01),
+        type=_dag_config_option("poll_interval", "--interval-sec"),
         default=1.0,
         dest="interval",
         metavar="SEC",
@@ -312,7 +337,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     run_parser.add_argument(
         "--task-timeout",
-        type=number_at_least(float, 0.01),
+        type=_dag_config_option("task_timeout", "--task-timeout"),
         default=None,
         dest="task_timeout",
         metavar="SEC",
@@ -337,7 +362,7 @@ def add_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParse
     )
     run_parser.add_argument(
         "--max-concurrency",
-        type=number_at_least(int, 1),
+        type=_dag_config_option("max_concurrency", "--max-concurrency"),
         default=None,
         metavar="N",
         help="Maximum number of concurrent tasks (default: unlimited)",

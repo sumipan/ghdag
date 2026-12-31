@@ -375,3 +375,19 @@ def test_context_hook_template_variable_is_rejected(tmp_path, hook, shown, hint_
 def test_context_hook_without_template_variable_loads(tmp_path, hook):
     cfg = load_mutated(tmp_path, _with_hook(hook))
     assert cfg.handlers["h"].context_hook == hook
+
+
+def test_duplicate_step_id_in_one_handler_is_rejected(tmp_path):
+    steps = [{"id": "a", "template": "t", "model": "m"}] * 2
+    with pytest.raises(ValidationError) as exc:
+        load_mutated(tmp_path, with_steps(*steps))
+    assert exc.value.code == "STEP_ID_DUPLICATE"
+    assert "'h'" in exc.value.message
+
+
+def test_same_step_id_in_two_handlers_loads(tmp_path):
+    def mutate(d):
+        d["handlers"]["g"] = {"steps": [{"id": "a", "template": "t", "model": "m"}]}
+        d["triggers"].append({"label": "go2", "handler": "g"})
+
+    assert load_mutated(tmp_path, mutate) is not None

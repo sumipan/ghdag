@@ -2,10 +2,60 @@
 
 from __future__ import annotations
 
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 
 from ghdag.config.env import resolve_runtime_paths
+from ghdag.core.exceptions import ConfigError
+
+
+@dataclass(frozen=True)
+class NumberLimit:
+    kind: type[int] | type[float]
+    minimum: int | float
+    optional: bool  # None is accepted
+
+    def describe(self) -> str:
+        if self.kind is int:
+            text = f"an integer >= {self.minimum}"
+        else:
+            text = f"a finite number >= {self.minimum}"
+        return f"{text} or None" if self.optional else text
+
+
+DAG_CONFIG_LIMITS: Mapping[str, NumberLimit] = MappingProxyType({
+    "max_concurrency": NumberLimit(int, 1, optional=True),
+    "poll_interval": NumberLimit(float, 0.01, optional=False),
+    "task_timeout": NumberLimit(float, 0.01, optional=True),
+    "launch_stagger": NumberLimit(float, 0, optional=False),
+    "kill_grace": NumberLimit(float, 0, optional=False),
+})
+
+
+def check_dag_config_number(name: str, value: object) -> None:
+    """Raise ConfigError(code="DAG_CONFIG_INVALID") when value breaks DAG_CONFIG_LIMITS[name]."""
+    limit = DAG_CONFIG_LIMITS[name]
+    if value is None:
+        ok = limit.optional
+    elif isinstance(value, bool):
+        ok = False
+    elif limit.kind is int:
+        ok = isinstance(value, int) and value >= limit.minimum
+    else:
+        ok = (
+            isinstance(value, (int, float))
+            and math.isfinite(value)
+            and value >= limit.minimum
+        )
+    if not ok:
+        raise ConfigError(
+            f"DagConfig.{name}={value!r} is invalid: expected {limit.describe()}",
+            code="DAG_CONFIG_INVALID",
+            hint=f"pass {name} as {limit.describe()}",
+        )
 
 
 @dataclass
@@ -50,6 +100,8 @@ class DagConfig:
     nodes_path: str | Path | None = None
 
     def __post_init__(self) -> None:
+        for name in DAG_CONFIG_LIMITS:
+            check_dag_config_number(name, getattr(self, name))
         paths = resolve_runtime_paths(self.exec_jsonl_path)
         queue_dir = paths.queue_dir
         if self.exec_done_dir is None:

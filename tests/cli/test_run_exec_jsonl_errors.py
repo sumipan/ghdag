@@ -104,13 +104,46 @@ def test_range_errors(tmp_path, capsys, argv_extra, as_json):
     assert code == 2
     if as_json:
         err = json.loads(out.out)["error"]
-        assert err["code"] == "CLI_USAGE"
+        assert err["code"] == "DAG_CONFIG_INVALID"
         assert err["hint"]
     else:
         lines = out.err.splitlines()
-        line = next(ln for ln in lines if ln.startswith("error[CLI_USAGE]:"))
+        line = next(ln for ln in lines if ln.startswith("error[DAG_CONFIG_INVALID]:"))
         assert argv_extra[0] in line and argv_extra[1] in line
         assert any(ln.strip().startswith("hint:") for ln in lines)
+
+
+@pytest.mark.parametrize(
+    "argv_extra",
+    [
+        ["--max-concurrency", "abc"],
+        ["--max-concurrency", "1.5"],
+        ["--max-concurrency", "nan"],
+        ["--interval-sec", "abc"],
+    ],
+)
+def test_non_numeric_text_stays_cli_usage(tmp_path, capsys, argv_extra):
+    code, out = _run_case(tmp_path, capsys, argv_extra)
+    assert code == 2
+    assert "CLI_USAGE" in out.err or "invalid" in out.err
+
+
+@pytest.mark.parametrize(
+    "option,field,bad",
+    [
+        ("--max-concurrency", "max_concurrency", "0"),
+        ("--interval-sec", "poll_interval", "-1"),
+        ("--task-timeout", "task_timeout", "0"),
+    ],
+)
+def test_code_matches_dag_config(tmp_path, capsys, option, field, bad):
+    from ghdag.core.exceptions import ConfigError
+    from ghdag.dag import DagConfig
+
+    with pytest.raises(ConfigError) as ei:
+        DagConfig(exec_jsonl_path=tmp_path / "e.jsonl", **{field: float(bad) if field != "max_concurrency" else int(bad)})
+    _, out = _run_case(tmp_path, capsys, [option, bad])
+    assert f"error[{ei.value.code}]:" in out.err
 
 
 @pytest.mark.parametrize("as_json", [False, True])

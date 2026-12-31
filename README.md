@@ -673,15 +673,15 @@ The configuration of `DagEngine`. `<queue dir>` is the directory that contains `
 |---|---|---|---|
 | `exec_jsonl_path` | `str \| Path` | required | Queue file |
 | `exec_done_dir` | `str \| Path` | `<queue dir>/done` | Done-marker directory; its parent also holds the other runtime directories |
-| `poll_interval` | `float` | `1.0` | Poll interval (seconds) |
-| `launch_stagger` | `float` | `0.5` | Delay between launches (seconds) |
+| `poll_interval` | `float` | `1.0` | Poll interval (seconds) (limit: a finite number >= 0.01) |
+| `launch_stagger` | `float` | `0.5` | Delay between launches (seconds) (limit: a finite number >= 0) |
 | `max_retry` | `int` | `1` | Number of relaunches after a retryable engine error; counted as `retry` plus `engine_retries`; at the limit the marker is `ENGINE_ERROR_FINAL` |
 | `max_repair_turns` | `int` | `1` | Repair turns per task; `0` disables them |
-| `max_concurrency` | `int \| None` | `None` | Concurrent task cap |
+| `max_concurrency` | `int \| None` | `None` | Concurrent task cap (limit: an integer >= 1 or `None`) |
 | `engine_limits` | `dict[str, int]` | `{}` | Concurrent task cap per engine |
 | `serialize_mutating` | `bool` | `False` | Run mutating tasks one at a time |
-| `task_timeout` | `float \| None` | `None` | Default task timeout, and how long a shutdown waits for running tasks |
-| `kill_grace` | `float` | `10.0` | SIGTERM -> SIGKILL grace (seconds) |
+| `task_timeout` | `float \| None` | `None` | Default task timeout, and how long a shutdown waits for running tasks (limit: a finite number >= 0.01 or `None`) |
+| `kill_grace` | `float` | `10.0` | SIGTERM -> SIGKILL grace (seconds) (limit: a finite number >= 0) |
 | `max_consecutive_failures` | `int` | `5` | Circuit breaker threshold (one-off `shell` tasks from `ghdag_enqueue` are not counted) |
 | `failure_window_sec` | `float` | `60.0` | Circuit breaker window (seconds) |
 | `cwd` | `str \| Path \| None` | `None` | Task working directory |
@@ -793,6 +793,8 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `ENGINE_MODULE_IMPORT_FAILED`, `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported; a `call_observers` entry cannot be imported or is not callable |
 | `PERMISSION_INVALID` | `ConfigError` | 3 | A `sandbox`, `permission_mode` or `output_format` value outside the accepted words, empty `container_image`, `NAME=value` in `container_env`, `sandbox="readonly"` combined with bypass permissions, or `sandbox="container"` on an engine without stdin input |
 | `SANDBOX_CONTAINER_UNSUPPORTED` | `ConfigError` | 3 | `build_llm_cmd` (and so `ghdag.llm.call`) with `sandbox="container"` |
+| `DAG_CONFIG_INVALID` | `ConfigError` (from `DagConfig`), `CliUsageError` (from `ghdag run`) | 3 (`DagConfig`), 2 (`ghdag run`) | A `DagConfig` number is outside its limit (see the `DagConfig` table); `ghdag run` reports the same code for `--interval-sec`, `--task-timeout` and `--max-concurrency` |
+| `STEP_ID_DUPLICATE` | `DependencyError`, `ConfigError` | 3 | Two steps of one enqueue or one workflow handler have the same `id` |
 | `DAG_QUOTA_STATE_PATH_MISSING` | `ConfigError` | 3 | `DagConfig.quota_state_path` is not set when the DAG engine starts |
 | `QUOTA_INVALID_INPUT` | `GhdagError` (`ghdag quota *`), `ConfigError` (`QuotaGate`, quota report ops) | 1, 3 | A datetime, engine name or other argument is invalid |
 | `LLM_MODELS_ARGUMENT_CONFLICT` | `EngineModelsArgumentError` | 3 | `load_engine_models` called with both `config_path` and `root` |

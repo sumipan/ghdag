@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Breaking:** `DagConfig` now refuses out-of-range numbers with `ConfigError` (`DAG_CONFIG_INVALID`): `max_concurrency` must be an integer >= 1 or `None`, `poll_interval` and `task_timeout` a finite number >= 0.01 (`task_timeout` may be `None`), `launch_stagger` and `kill_grace` a finite number >= 0.
+- **Breaking:** `TaskQueue.enqueue` and the workflow loader now refuse two steps with the same `id` in one enqueue or one handler with `DependencyError` / `ValidationError` (`STEP_ID_DUPLICATE`). The same id in two different handlers still loads.
+- **Breaking:** `ghdag run` reports an out-of-range `--interval-sec`, `--task-timeout` or `--max-concurrency` as `DAG_CONFIG_INVALID` (exit code 2) instead of `CLI_USAGE`. Text that is not a number stays `CLI_USAGE`.
 - **Breaking:** the audit log path is set only by `audit_path` in `.ghdag/config.yml`. A top-level `audit_path` in `.ghdag/vcs.yml` now raises `ConfigError` (`VCS_CONFIG_UNKNOWN_KEY`). Move it to `.ghdag/config.yml`, where it is resolved against the project root and `~` is expanded.
 - **Breaking:** `ghdag_task_records` is no longer exported from `ghdag.metrics` and `QUEUE_FILE_RE` is no longer exported from `ghdag.pipeline`. Import `ghdag_task_records` from `ghdag.config` and `QUEUE_FILE_RE` from `ghdag.io`.
 - **Breaking:** `Permission` now refuses unknown `sandbox`, `permission_mode` and `output_format` values with `ConfigError` (`PERMISSION_INVALID`) instead of running without the requested restriction. Use `sandbox` `off` / `readonly` / `container`, `output_format` `text` / `json` (use `stream=True` instead of `stream-json`), and `permission_mode` `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `manual` or `plan`.

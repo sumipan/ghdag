@@ -35,6 +35,21 @@ def test_unknown_dependency():
     assert "ghost" in str(exc)
 
 
+def test_duplicate_id():
+    exc = code_of([S("a"), S("a")])
+    assert exc.code == "STEP_ID_DUPLICATE"
+    assert "'a'" in str(exc)
+
+
+def test_duplicate_checked_before_unknown_dependency():
+    exc = code_of([S("a"), S("a", ["ghost"])])
+    assert exc.code == "STEP_ID_DUPLICATE"
+
+
+def test_missing_ids_are_not_compared():
+    assert validate_depends([S(None), S(None), S(""), S("")]) is None
+
+
 def test_cycle():
     exc = code_of([S("a", ["c"]), S("b", ["a"]), S("c", ["b"])])
     assert exc.code == "STEP_DEPENDENCY_CYCLE"

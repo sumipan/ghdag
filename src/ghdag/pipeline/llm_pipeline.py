@@ -37,11 +37,26 @@ def build_order_builders(workflows: list[WorkflowConfig]) -> dict[str, OrderBuil
 
 
 def validate_depends(steps: "list[StepConfig]") -> None:
-    """Pre-validate depends: detect undefined references and cycles.
+    """Pre-validate steps: detect duplicate ids, undefined references and cycles.
+
+    Steps without an id (``None`` or ``""``) are not compared with each other.
 
     Raises:
-        ValueError: an undefined dep_id exists, or there is a cycle
+        DependencyError: a step id is repeated (``STEP_ID_DUPLICATE``), an
+            undefined dep_id exists, or there is a cycle
     """
+    seen: set[str] = set()
+    for step in steps:
+        if not step.id:
+            continue
+        if step.id in seen:
+            raise DependencyError(
+                f"Duplicate step id: {step.id!r}",
+                code="STEP_ID_DUPLICATE",
+                hint="give every step in one enqueue or one handler a different id",
+            )
+        seen.add(step.id)
+
     step_ids = {s.id for s in steps if s.id is not None}
 
     for step in steps:
