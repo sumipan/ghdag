@@ -114,7 +114,7 @@ def prepare_repair_turn(
                 rp.replace(archive)
             except OSError:
                 logger.warning(
-                    "Failed to archive result for repair turn [%s]", uuid, exc_info=True
+                    "Failed to archive result for repair turn [%s]; check queue directory permissions", uuid, exc_info=True
                 )
 
     task.command = relaunch_command

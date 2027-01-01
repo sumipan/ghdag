@@ -153,7 +153,7 @@ def _resolve_task_timeout(task: Task, default: float | None) -> float | None:
                 return value
         except (TypeError, ValueError):
             logger.warning(
-                "invalid timeout_sec annotation %r; using default %s", raw, default,
+                "invalid timeout_sec annotation %r; using default %s; fix the timeout_sec annotation of the task", raw, default,
             )
     return default
 
@@ -304,7 +304,7 @@ def _stdout_line_reader_redacting(
                         on_event(obj)
                     except Exception:
                         logger.warning(
-                            "on_event callback failed for %s", events_path, exc_info=True,
+                            "on_event callback failed for %s; fix the on_event callback", events_path, exc_info=True,
                         )
             if redacted_total > 0:
                 summary = json.dumps(
@@ -315,7 +315,7 @@ def _stdout_line_reader_redacting(
                 events_f.flush()
     except (OSError, ValueError):
         logger.warning(
-            "stream reader failed for %s (pid %s)", events_path, proc.pid, exc_info=True,
+            "stream reader failed for %s (pid %s); the events file may be incomplete, check disk space and file permissions", events_path, proc.pid, exc_info=True,
         )
     finally:
         try:
@@ -590,7 +590,7 @@ class TaskLauncher:
                 )
             except OSError:
                 logger.warning(
-                    "Failed to write missing-node result for [%s]", uuid, exc_info=True,
+                    "Failed to write missing-node result for [%s]; check queue directory permissions and free disk space", uuid, exc_info=True,
                 )
         metrics = TaskMetrics(
             uuid=uuid,
@@ -815,7 +815,7 @@ class TaskLauncher:
             append_audit_record(self._audit_path, record)
         except Exception:
             logger.warning(
-                "Failed to write task_node_assigned audit for task [%s]",
+                "Failed to write task_node_assigned audit for task [%s]; check the audit file path and permissions",
                 uuid,
                 exc_info=True,
             )
@@ -843,7 +843,7 @@ class TaskLauncher:
                     and (now - rt.started_at_mono) > task_timeout
                 ):
                     logger.warning(
-                        "Task [%s] exceeded timeout %.1fs, sending SIGTERM",
+                        "Task [%s] exceeded timeout %.1fs, sending SIGTERM; raise timeout_sec if the task needs more time",
                         uuid,
                         task_timeout,
                     )
@@ -852,7 +852,7 @@ class TaskLauncher:
                 else:
                     if rt.stall_tracker is not None:
                         for event in rt.stall_tracker.check(now):
-                            logger.warning(
+                            logger.info(
                                 "[stall-guard] task=%s sent SIGTERM to pid=%d after %.0fs: %s",
                                 uuid,
                                 event.pid,
@@ -874,7 +874,7 @@ class TaskLauncher:
                                 )
                             except OSError as exc:
                                 logger.warning(
-                                    "[stall-guard] audit write failed: %s",
+                                    "[stall-guard] audit write failed: %s; check the audit file path and permissions",
                                     exc,
                                 )
                     return False
@@ -889,7 +889,7 @@ class TaskLauncher:
             )
             if group_alive:
                 if (now - rt.term_sent_at) > self._config.kill_grace:
-                    logger.warning(
+                    logger.info(
                         "Task [%s] still alive after grace period, sending SIGKILL",
                         uuid,
                     )
@@ -1157,7 +1157,7 @@ class TaskLauncher:
                     Path(task.result_path).write_text(failure_output, encoding="utf-8")
                 except OSError:
                     logger.warning(
-                        "Failed to write failure result for shell task [%s]",
+                        "Failed to write failure result for shell task [%s]; check queue directory permissions and free disk space",
                         uuid,
                         exc_info=True,
                     )
@@ -1292,7 +1292,7 @@ class TaskLauncher:
                 recorded.append(uuid)
             except Exception:
                 logger.warning(
-                    "mark_interrupted_all: failed to update running file for [%s]", uuid,
+                    "mark_interrupted_all: failed to update running file for [%s]; check permissions on the running directory", uuid,
                     exc_info=True,
                 )
         return recorded
@@ -1323,7 +1323,7 @@ class TaskLauncher:
         actual_pgid = self._process_host.group_id(raw_pid)
         if actual_pgid is not None and actual_pgid != raw_pid:
             logger.warning(
-                "Task [%s] process group mismatch: pid=%s getpgid=%s",
+                "Task [%s] process group mismatch: pid=%s getpgid=%s; check that the task command does not change its process group",
                 uuid,
                 raw_pid,
                 actual_pgid,
@@ -1458,12 +1458,12 @@ class TaskLauncher:
         try:
             pid_path.unlink(missing_ok=True)
         except OSError:
-            logger.warning("Failed to remove stale pid file %s", pid_path, exc_info=True)
+            logger.warning("Failed to remove stale pid file %s; remove it by hand", pid_path, exc_info=True)
         for stale in (_exit_path(self._config, uuid), _exit_path(self._config, uuid).with_suffix(".exit.tmp")):
             try:
                 stale.unlink(missing_ok=True)
             except OSError:
-                logger.warning("Failed to remove stale exit file %s", stale, exc_info=True)
+                logger.warning("Failed to remove stale exit file %s; remove it by hand", stale, exc_info=True)
         self._write_pending_running_file(uuid, task, engine, node=node)
         try:
             rt = self._spawn(
@@ -1474,7 +1474,7 @@ class TaskLauncher:
                 try:
                     path.unlink(missing_ok=True)
                 except OSError:
-                    logger.warning("Failed to remove %s", path, exc_info=True)
+                    logger.warning("Failed to remove %s; remove it by hand", path, exc_info=True)
             raise
         self._write_running_file(uuid, rt.proc, task, engine, node=node)
         return rt
@@ -1484,7 +1484,7 @@ class TaskLauncher:
         try:
             path.unlink(missing_ok=True)
         except OSError:
-            logger.warning("Failed to remove control file %s", path, exc_info=True)
+            logger.warning("Failed to remove control file %s; remove it by hand", path, exc_info=True)
 
     def _defer_relaunch(self, uuid: str, *, reason: str) -> None:
         """Leave the task for the next runner instead of spawning it now."""
@@ -1515,7 +1515,7 @@ class TaskLauncher:
             try:
                 path.unlink(missing_ok=True)
             except OSError:
-                logger.warning("Failed to remove control file %s", path, exc_info=True)
+                logger.warning("Failed to remove control file %s; remove it by hand", path, exc_info=True)
 
     def _queue_audit_path(self) -> Path:
         return Path(self._config.audit_path or self._state_dir() / "audit.jsonl")
@@ -1533,7 +1533,7 @@ class TaskLauncher:
             self._audit_node_assigned(uuid, task, rt)
             return True
         except OSError:
-            logger.warning("Failed to relaunch task [%s] for repair turn", uuid, exc_info=True)
+            logger.warning("Failed to relaunch task [%s] for repair turn; rerun the task with ghdag dag recover", uuid, exc_info=True)
             return False
 
     def _is_resume_fallback_target(self, task: Task, stderr_text: str) -> bool:
@@ -1574,7 +1574,7 @@ class TaskLauncher:
             th.join(timeout=2.0)
             if th.is_alive():
                 logger.warning(
-                    "Task [%s] %s reader thread did not terminate within 2.0s",
+                    "Task [%s] %s reader thread did not terminate within 2.0s; the task output may be incomplete, check the task result",
                     rt.uuid, name,
                 )
 

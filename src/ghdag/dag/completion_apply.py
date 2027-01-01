@@ -387,7 +387,7 @@ def _apply_completion_state(
                 Path(effective_result_path).unlink()
             except OSError:
                 logger.warning(
-                    "Failed to remove WAIT_QUOTA result for [%s]",
+                    "Failed to remove WAIT_QUOTA result for [%s]; remove it by hand",
                     uuid,
                     exc_info=True,
                 )
@@ -422,7 +422,7 @@ def _apply_completion_state(
                 Path(effective_result_path).unlink()
             except OSError:
                 logger.warning(
-                    "Failed to remove WAIT_SLOT result for [%s]",
+                    "Failed to remove WAIT_SLOT result for [%s]; remove it by hand",
                     uuid,
                     exc_info=True,
                 )
@@ -463,7 +463,7 @@ def _apply_completion_state(
                     src.replace(prev_result_path(src, prev_timestamp()))
                 except OSError:
                     logger.warning(
-                        "Failed to move previous result for [%s]",
+                        "Failed to move previous result for [%s]; check queue directory permissions",
                         uuid,
                         exc_info=True,
                     )

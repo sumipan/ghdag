@@ -232,7 +232,7 @@ class FanOutManager:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning(
-                "Failed to remove fanout-pending file for [%s]", parent_uuid, exc_info=True
+                "Failed to remove fanout-pending file for [%s]; remove it by hand", parent_uuid, exc_info=True
             )
 
     def restore(self, tasks: dict[str, Task], known_done: set[str]) -> list[str]:
@@ -248,7 +248,7 @@ class FanOutManager:
                     path.unlink(missing_ok=True)
                 except OSError:
                     logger.warning(
-                        "Failed to remove stale fanout-pending file %s",
+                        "Failed to remove stale fanout-pending file %s; remove it by hand",
                         path,
                         exc_info=True,
                     )
