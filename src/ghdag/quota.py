@@ -15,9 +15,9 @@ from ghdag.config.env import ghdag_quota_view
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.core.timefmt import record_now, record_utc
+from ghdag.io import audit_query as _audit_query
 from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import append_audit_record
-from ghdag.io import audit_query as _audit_query
 
 logger = logging.getLogger(__name__)
 
