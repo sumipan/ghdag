@@ -11,35 +11,12 @@ from typing import Protocol, cast, runtime_checkable
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import ConfigError
-from ghdag.core.models.metrics import FailureClass, TokenUsage
-from ghdag.core.ports.output import EngineError, EngineOutputAdapter
+from ghdag.core.ports.output import EngineOutputAdapter
+from ghdag.llm.adapters.base import EngineOutputAdapterBase
 
 
-class _PassthroughAdapter:
+class _PassthroughAdapter(EngineOutputAdapterBase):
     """Default for unknown engines: stdout passthrough, usage is None."""
-
-    def extract_result_text(self, stdout: bytes, stderr: bytes) -> bytes:
-        return stdout
-
-    def extract_token_usage(self, stdout: bytes, stderr: bytes) -> TokenUsage | None:
-        return None
-
-    def extract_quota_windows(self, stdout: bytes, stderr: bytes) -> tuple:
-        return ()
-
-    def extract_session_id(self, stdout: bytes, stderr: bytes) -> str | None:
-        return None
-
-    def extract_error(self, stdout: bytes, stderr: bytes) -> EngineError | None:
-        return None
-
-    def classify_failure(
-        self,
-        returncode: int,
-        stdout: bytes,
-        stderr: bytes,
-    ) -> FailureClass | None:
-        return None
 
 
 _DEFAULT_ADAPTER = _PassthroughAdapter()
@@ -87,4 +64,9 @@ def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
     return _load_output_adapter(spec.output_adapter)
 
 
-__all__ = ["EngineOutputAdapter", "get_output_adapter", "extract_final_text"]
+__all__ = [
+    "EngineOutputAdapter",
+    "EngineOutputAdapterBase",
+    "get_output_adapter",
+    "extract_final_text",
+]

@@ -114,11 +114,12 @@ _RESUME_ERROR_RE = re.compile(
 def _command_supports_streaming(engine: str | None, command: str) -> bool:
     """Whether the command has the flags required for stream output."""
     from ghdag.llm.adapters import get_output_adapter
+    from ghdag.llm.adapters.base import optional_adapter_method
 
     if not isinstance(engine, str):
         return False
     adapter = get_output_adapter(engine)
-    command_streams = getattr(adapter, "command_streams", None)
+    command_streams = optional_adapter_method(adapter, "command_streams")
     if command_streams is None:
         return False
     return bool(command_streams(command))
@@ -127,11 +128,12 @@ def _command_supports_streaming(engine: str | None, command: str) -> bool:
 def _engine_emits_stream_events(engine: str | None) -> bool:
     """Whether the engine can append per-line events to jobs/events on the DAG path."""
     from ghdag.llm.adapters import get_output_adapter
+    from ghdag.llm.adapters.base import optional_adapter_method
 
     if not isinstance(engine, str):
         return False
     adapter = get_output_adapter(engine)
-    return getattr(adapter, "command_streams", None) is not None
+    return optional_adapter_method(adapter, "command_streams") is not None
 
 
 def _should_use_line_reader(engine: str | None, command: str, annotations: dict) -> bool:

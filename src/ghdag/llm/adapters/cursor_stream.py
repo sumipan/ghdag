@@ -9,6 +9,7 @@ from typing import Any
 
 from ghdag.core.models.metrics import FailureClass, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineErrorKind
+from ghdag.llm.adapters.base import EngineOutputAdapterBase
 from ghdag.llm.adapters.failure_classification import (
     classify_common_failure,
     looks_like_question,
@@ -140,7 +141,7 @@ def _assistant_text_content(obj: dict[Any, Any]) -> str:
     return "".join(parts)
 
 
-class CursorStreamAdapter:
+class CursorStreamAdapter(EngineOutputAdapterBase):
     """Cursor adapter handling both stream-json and single JSON.
 
     Prefers the reconstructed assistant turn body if present; otherwise falls back to the

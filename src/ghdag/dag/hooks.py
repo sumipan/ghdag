@@ -45,6 +45,10 @@ class DefaultHooks:
         """stream-json progress event (per line). No-op by default."""
         return None
 
+    def on_task_records(self, uuid: str, task: Task, node: str, records: list[dict]) -> None:
+        """Receive the valid records a task wrote; the default does nothing."""
+        return None
+
     def on_shutdown(self, signum: int) -> None:
         logger.info("Shutdown signal received: %d", signum)
 

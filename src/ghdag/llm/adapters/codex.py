@@ -11,6 +11,7 @@ from ghdag.config import env
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.ports.output import EngineError, EngineErrorKind
+from ghdag.llm.adapters.base import EngineOutputAdapterBase
 from ghdag.llm.adapters.failure_classification import (
     QUOTA_DEFAULT_PAUSE_SECONDS,
     _decode_streams,
@@ -19,7 +20,7 @@ from ghdag.llm.adapters.failure_classification import (
 )
 
 
-class CodexAdapter:
+class CodexAdapter(EngineOutputAdapterBase):
     """Process codex stdout in JSONL format and extract result text and usage.
 
     codex --json emits multi-line JSONL. The body is stored in item.text of

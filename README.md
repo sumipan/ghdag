@@ -502,7 +502,7 @@ Supported import paths are `ghdag` and the one-segment packages `ghdag.<package>
 | `ghdag.files` | `md_read`, `md_write` |
 | `ghdag.forge` | `ForgePort`, `GitHubApiError`, `GitHubClient`, `LocalForge`, `get_forge`, `get_forges` |
 | `ghdag.io` | `DuplicateTaskError`, `QUEUE_FILE_RE`, `RateLimitSnapshot`, `append_exec_records`, `append_jsonl`, `atomic_write_bytes`, `atomic_write_json`, `atomic_write_text`, `check_idempotency`, `extract_uuid`, `file_lock`, `interpret_done`, `is_done`, `mark_done`, `parse_idempotency_key`, `read_audit_records`, `read_done_content`, `read_jsonl`, `read_latest_rate_limit`, `write_rate_limit_audit` |
-| `ghdag.llm` | `CallObservation`, `DANGEROUS_FULL_ACCESS`, `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineCapabilityError`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineSpec`, `InputMode`, `LLMResult`, `PERMISSIONS`, `Permission`, `PromptFlag`, `SessionRecord`, `TEXT_ONLY`, `call`, `classify_common_failure`, `container_prefix`, `list_engines`, `load_engine_models`, `looks_like_question`, `reconstruct_assistant_turns`, `register_engine`, `supports_capability`, `validate_engine_model` |
+| `ghdag.llm` | `CallObservation`, `DANGEROUS_FULL_ACCESS`, `ENGINE_DEFAULTS`, `ENGINE_SPECS`, `EngineCapabilityError`, `EngineError`, `EngineErrorKind`, `EngineModelError`, `EngineOutputAdapter`, `EngineOutputAdapterBase`, `EngineSpec`, `InputMode`, `LLMResult`, `PERMISSIONS`, `Permission`, `PromptFlag`, `SessionRecord`, `TEXT_ONLY`, `call`, `classify_common_failure`, `container_prefix`, `list_engines`, `load_engine_models`, `looks_like_question`, `reconstruct_assistant_turns`, `register_engine`, `supports_capability`, `validate_engine_model` |
 | `ghdag.mcp` | `McpServer` |
 | `ghdag.metrics` | `FailureClass`, `MetricsRecorder`, `QuotaWindow`, `TaskMetrics`, `TokenUsage`, `read_metrics_records` |
 | `ghdag.pipeline` | `AuditContext`, `InlineOrderBuilder`, `OrderBuilder`, `TaskOutcome`, `TaskQueue`, `TaskResult`, `TemplateVariableError`, `build_permission_flags`, `get_command_adapter`, `read_result`, `render_exec_command`, `wait_result` |
@@ -958,10 +958,10 @@ The `POST` endpoints require `Content-Type: application/json` and reject cross-s
 
 | Extension | Entry point | What you plug in |
 |---|---|---|
-| Task lifecycle | `DagHooks` (`ghdag.dag`); `ghdag run --hooks MODULE` | Implement its 11 methods (`on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, `check_promote_target`) or subclass `AuditHooks`, which also writes `audit.jsonl`. The module exposes `HOOKS_CLASS`, or its first public class with `on_task_success` is used |
+| Task lifecycle | `DagHooks` (`ghdag.dag`); `ghdag run --hooks MODULE` | Implement its 11 methods (`on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, `check_promote_target`) or subclass `AuditHooks`. `on_task_records(uuid, task, node, records)` is optional: it receives the valid records a task wrote, and `DefaultHooks` / `AuditHooks` have a no-op default (notification only), which also writes `audit.jsonl`. The module exposes `HOOKS_CLASS`, or its first public class with `on_task_success` is used |
 | Handler context | workflow `context_hook` | Shell command that prints a JSON object (schema `context-hook-output`) merged into template variables before enqueue |
 | Order text | `OrderBuilder` (`ghdag.pipeline`) on `TaskQueue` | `build_order(step_id, context) -> str`; swaps or extends how step templates become order files |
-| Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter implements `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error` and `classify_failure` |
+| Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter implements `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error` and `classify_failure`. Subclass `EngineOutputAdapterBase` (`ghdag.llm`), which gives a default for all eleven methods. Five are optional: `command_streams` (the command has the flags for stream output), `extract_result_event_count` (count of result events), `reconstruct_stream_text` (body rebuilt from stream-json), `usage_probe_argv` (command for the quota probe) and `quota_windows_from_usage` (windows parsed from its output). An inherited default behaves like a missing method |
 | Issue backend | `ForgePort` (`ghdag.forge`); `forge` in `.ghdag/config.yml` | `GitHubClient` (`github`, default) and `LocalForge` (`local`, with `forge_root`) implement it |
 | UI strings and state labels | `.ghdag/language.yml` | YAML language pack loaded at process start |
 | Capacity / pause | `ghdag quota drain` / `ghdag quota resume` | Stop or allow new launches per engine without stopping the runner |
@@ -1195,7 +1195,8 @@ Every Python module under `src/ghdag/`.
 | `llm/quota_probe.py` | `probe_quota_windows`: one-shot CLI probe for quota usage windows (`QuotaProbeUnsupportedError`) |
 | `llm/registry.py` | `register_engine`, `load_engine_modules`: engine registration and module loading |
 | `llm/session.py` | `SessionRecord`, `SessionStore` |
-| `llm/adapters/__init__.py` | `get_output_adapter` |
+| `llm/adapters/__init__.py` | `get_output_adapter`, `EngineOutputAdapterBase` re-export |
+| `llm/adapters/base.py` | `EngineOutputAdapterBase` and the optional-method lookup |
 | `llm/adapters/claude_json.py` | claude JSON / stream-json output adapter |
 | `llm/adapters/codex.py` | codex `--json` output adapter |
 | `llm/adapters/codex_jsonl.py` | codex JSONL stream helpers |

@@ -10,6 +10,7 @@ from ghdag.core.exceptions import LLMParseError
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
 from ghdag.core.parsers import parse_token_usage_json
 from ghdag.core.ports.output import EngineError, EngineErrorKind
+from ghdag.llm.adapters.base import EngineOutputAdapterBase
 from ghdag.llm.adapters.failure_classification import (
     QUOTA_DEFAULT_PAUSE_SECONDS,
     classify_common_failure,
@@ -106,7 +107,7 @@ def parse_claude_result_payload(stdout: bytes) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-class ClaudeJsonAdapter:
+class ClaudeJsonAdapter(EngineOutputAdapterBase):
     """Process claude stdout in JSON / stream-json format and extract result text and usage.
 
     If JSON parsing fails, fall back to returning raw stdout with TokenUsage None.

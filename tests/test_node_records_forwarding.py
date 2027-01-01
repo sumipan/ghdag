@@ -14,6 +14,7 @@ from ghdag.dag._node_records import (
     records_node_name,
 )
 from ghdag.dag._nodes import NodeSpec
+from ghdag.dag.hooks import DefaultHooks
 from ghdag.schemas import load_schema
 
 
@@ -114,3 +115,27 @@ def test_records_node_name():
     assert records_node_name(None, specs) == "loc"
     assert records_node_name(None, [_spec("remote", False)]) == "local"
     assert records_node_name(None, []) == "local"
+
+
+def test_default_hooks_accepts_records_and_returns_valid_count(tmp_path):
+    n, _ = _forward([b'{"a": 1}', b"bad"], DefaultHooks(), tmp_path / "a.jsonl")
+    assert n == 1
+
+
+def test_default_hooks_subclass_override_receives_records(tmp_path):
+    class Hooks(DefaultHooks):
+        def __init__(self):
+            self.calls = []
+
+        def on_task_records(self, uuid, task, node, records):
+            self.calls.append((uuid, node, records))
+
+    hooks = Hooks()
+    n, _ = _forward([b'{"a": 1}'], hooks, tmp_path / "a.jsonl")
+    assert n == 1
+    assert hooks.calls == [("u", "n1", [{"a": 1, "node": "n1"}])]
+
+
+def test_hooks_without_method_cause_no_error(tmp_path):
+    n, _ = _forward([b'{"a": 1}'], object(), tmp_path / "a.jsonl")
+    assert n == 1

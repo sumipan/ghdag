@@ -52,6 +52,7 @@ from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.redact import redact_text
 from ghdag.io.task_counts import read_counts, remove_counts, write_counts
 from ghdag.llm.adapters import get_output_adapter
+from ghdag.llm.adapters.base import optional_adapter_method
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
 
@@ -245,7 +246,7 @@ def _build_completion_metrics(
     session_id = adapter.extract_session_id(
         exit_ctx.stdout_data, exit_ctx.stderr_bytes
     )
-    count_fn = getattr(adapter, "extract_result_event_count", None)
+    count_fn = optional_adapter_method(adapter, "extract_result_event_count")
     result_event_count = (
         count_fn(exit_ctx.stdout_data, exit_ctx.stderr_bytes)
         if count_fn is not None
