@@ -1260,6 +1260,9 @@ class TaskLauncher:
     def _running_path(self, uuid: str) -> Path:
         return _running_path(self._config, uuid)
 
+    def _pid_path(self, uuid: str) -> Path:
+        return _pid_path(self._config, uuid)
+
     def restore_waiting(
         self, tasks: dict[str, Task], known_done: set[str]
     ) -> list[str]:
