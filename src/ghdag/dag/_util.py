@@ -179,7 +179,7 @@ def _stderr_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stderr.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        logger.warning("stderr read failed for pid %s", proc.pid, exc_info=True)
+        logger.warning("stderr read failed for pid %s; the task output may be incomplete, check the task result", proc.pid, exc_info=True)
     finally:
         try:
             stderr.close()
@@ -196,7 +196,7 @@ def _stdout_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stdout.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        logger.warning("stdout read failed for pid %s", proc.pid, exc_info=True)
+        logger.warning("stdout read failed for pid %s; the task output may be incomplete, check the task result", proc.pid, exc_info=True)
     finally:
         try:
             stdout.close()

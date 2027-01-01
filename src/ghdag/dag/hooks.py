@@ -27,7 +27,7 @@ class DefaultHooks:
         logger.error("Task failed: %s (returncode=%d)", uuid, returncode)
 
     def on_task_rejected(self, uuid: str, task: Task, retry_depth: int, is_final: bool, metrics: TaskMetrics) -> None:
-        logger.warning("Task rejected: %s (retry_depth=%d, is_final=%s)", uuid, retry_depth, is_final)
+        logger.warning("Task rejected: %s (retry_depth=%d, is_final=%s); read the task result for the reason", uuid, retry_depth, is_final)
 
     def on_task_dep_failed(self, uuid: str, task: Task, failed_dep: str) -> None:
         logger.info("Task dep-failed: %s (failed_dep=%s)", uuid, failed_dep)

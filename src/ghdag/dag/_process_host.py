@@ -533,7 +533,7 @@ class LocalProcessHost:
         except ProcessLookupError:
             pass  # group already exited; nothing to signal
         except PermissionError:
-            logger.warning("killpg(%s, SIGTERM) denied", pgid, exc_info=True)
+            logger.warning("killpg(%s, SIGTERM) denied; check that the runner user may signal this process group", pgid, exc_info=True)
 
     def kill_group(self, pgid: int) -> None:
         try:
@@ -541,7 +541,7 @@ class LocalProcessHost:
         except ProcessLookupError:
             pass  # group already exited; nothing to signal
         except PermissionError:
-            logger.warning("killpg(%s, SIGKILL) denied", pgid, exc_info=True)
+            logger.warning("killpg(%s, SIGKILL) denied; check that the runner user may signal this process group", pgid, exc_info=True)
 
     def group_id(self, pid: int) -> int | None:
         try:
@@ -555,7 +555,8 @@ class LocalProcessHost:
         runner_pgid = os.getpgrp()
         if isinstance(pgid, int) and pgid == runner_pgid:
             logger.warning(
-                "Refusing to signal runner process group %s; falling back to leader",
+                "Refusing to signal runner process group %s; falling back to leader"
+                "; child processes of the task may keep running, stop them by hand",
                 pgid,
             )
         elif isinstance(pgid, int):
@@ -566,7 +567,8 @@ class LocalProcessHost:
                 return
             except OSError:
                 logger.warning(
-                    "Failed to signal process group %s with %s; falling back to leader",
+                    "Failed to signal process group %s with %s; falling back to leader"
+                    "; child processes of the task may keep running, stop them by hand",
                     pgid,
                     sig,
                     exc_info=True,
@@ -724,7 +726,8 @@ class SshProcessHost:
             return
         if completed.returncode != 0:
             logger.warning(
-                "release_inputs non-zero exit for task %s on node %s (rc=%s)",
+                "release_inputs non-zero exit for task %s on node %s (rc=%s)"
+                "; check the ghdag install and free disk space on that node",
                 uuid,
                 self._node.name,
                 completed.returncode,
@@ -750,7 +753,8 @@ class SshProcessHost:
             return False
         if completed.returncode != 0:
             logger.warning(
-                "signal_remote non-zero exit for task %s on node %s (rc=%s)",
+                "signal_remote non-zero exit for task %s on node %s (rc=%s)"
+                "; check on that node whether the task process still runs and stop it by hand",
                 uuid,
                 self._node.name,
                 completed.returncode,

@@ -110,7 +110,8 @@ def _file_digests(
         )
         return {"order_sha256": order, "result_sha256": result}
     except Exception:  # noqa: BLE001 - a digest failure must not change the hook
-        logger.warning("[audit] failed to compute file digests", exc_info=True)
+        logger.warning("[audit] failed to compute file digests"
+            "; check read permissions on the order and result files", exc_info=True)
         return {"order_sha256": _UNKNOWN_DIGEST, "result_sha256": _UNKNOWN_DIGEST}
 
 

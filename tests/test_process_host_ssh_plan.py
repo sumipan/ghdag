@@ -371,6 +371,7 @@ def test_release_nonzero_exit_logs_warning(node, fake_ssh, tmp_path, monkeypatch
     with caplog.at_level(logging.WARNING, logger="ghdag.dag._process_host"):
         host.release_inputs("u1")
     assert any("non-zero exit" in r.getMessage() and "rc=3" in r.getMessage()
+               and "check the ghdag install" in r.getMessage()
                for r in caplog.records)
 
 

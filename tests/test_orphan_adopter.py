@@ -482,3 +482,14 @@ def test_leftover_removal_failure_is_logged_and_adopt_continues(
         env.adopt(env.task())
     assert "cannot remove leftover temp file" in caplog.text
     env.assert_rerun_queued(path)
+
+
+def test_invalid_started_at_logs_info_not_warning(
+    env: Env, caplog: pytest.LogCaptureFixture
+) -> None:
+    env.running_raw(json.dumps({"pgid": env.spawn(alive=True), "started_at": "not-a-date"}))
+    with caplog.at_level("INFO", logger="ghdag.dag.orphans"):
+        env.adopt(env.task())
+    records = [r for r in caplog.records if "invalid started_at" in r.getMessage()]
+    assert records and all(r.levelname == "INFO" for r in records)
+    assert not [r for r in caplog.records if r.levelname == "WARNING"]
