@@ -12,7 +12,7 @@ import ghdag.io.done
 import ghdag.pipeline
 from ghdag.core import vocabulary as v
 from ghdag.core.exceptions import ConfigError, GhdagError
-from ghdag.io.done import TaskOutcome, interpret_done
+from ghdag.io.done import TaskOutcome, interpret_done, mark_done
 from ghdag.pipeline.task_result import TaskResult, read_result
 from ghdag.status import _done_kind
 
@@ -62,13 +62,14 @@ def test_exports():
     assert ghdag.pipeline.TaskOutcome is ghdag.io.done.TaskOutcome
 
 
-@pytest.mark.parametrize(("body", "expected"), CASES)
-def test_read_result_outcome(tmp_path, body, expected):
+@pytest.mark.parametrize(
+    ("body", "expected"), [*CASES, (0, TaskOutcome.SUCCESS)]
+)
+def test_round_trip_done_marker(tmp_path, body, expected):
     uid = str(uuidlib.uuid4())
     done = tmp_path / "done"
-    done.mkdir()
     (tmp_path / "queue").mkdir()
-    (done / uid).write_text(body, encoding="utf-8")
+    mark_done(done, uid, body)
     assert read_result(done, tmp_path / "queue", uid).outcome is expected
 
 
