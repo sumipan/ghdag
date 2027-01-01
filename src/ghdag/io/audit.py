@@ -304,7 +304,10 @@ def write_llm_inference_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write llm inference audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write llm inference audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_llm_audit_log(
@@ -342,7 +345,7 @@ def write_llm_audit_log(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write audit log: %s", e)
+        logger.warning("[audit] warning: failed to write audit log: %s; check the audit file path and permissions", e)
 
 
 def write_task_exit_audit(
@@ -436,7 +439,10 @@ def write_rate_limit_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write rate limit audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write rate limit audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_task_retry_audit(
@@ -465,7 +471,10 @@ def write_task_retry_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write task retry audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write task retry audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_task_redo_audit(
@@ -499,7 +508,10 @@ def write_task_redo_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write task redo audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write task redo audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_quarantine_audit(
@@ -526,7 +538,10 @@ def write_quarantine_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write quarantine audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write quarantine audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_exec_line_skipped_audit(
@@ -557,7 +572,10 @@ def write_exec_line_skipped_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write exec line skipped audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write exec line skipped audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def write_task_skipped_by_upstream_audit(
@@ -622,7 +640,11 @@ def write_workflow_load_failed_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write workflow load failed audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write workflow load failed audit: %s; "
+            "check the audit file path and permissions",
+            e,
+        )
 
 
 def write_repair_turn_audit(
@@ -657,7 +679,10 @@ def write_repair_turn_audit(
     try:
         append_audit_record(audit_path, record)
     except OSError as e:
-        logger.warning("[audit] warning: failed to write repair turn audit: %s", e)
+        logger.warning(
+            "[audit] warning: failed to write repair turn audit: %s; check the audit file path and permissions",
+            e,
+        )
 
 
 def _capture_caller_stack() -> list[str]:

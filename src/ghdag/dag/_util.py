@@ -9,7 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from ghdag.core.reply_block import (
     ReplyBlock,
@@ -23,6 +23,9 @@ from ghdag.core.vocabulary import (
     PIPELINE_WAIT_QUOTA,
     PIPELINE_WAIT_SLOT,
 )
+
+if TYPE_CHECKING:
+    from ghdag.core.models.dag import DagConfig, Task
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +179,11 @@ def _stderr_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stderr.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        logger.warning("stderr read failed for pid %s", proc.pid, exc_info=True)
+        logger.warning(
+            "stderr read failed for pid %s; the task output may be incomplete, check the task result",
+            proc.pid,
+            exc_info=True,
+        )
     finally:
         try:
             stderr.close()
@@ -193,7 +200,11 @@ def _stdout_reader(proc: subprocess.Popen, buf: io.BytesIO) -> None:
         for chunk in iter(lambda: stdout.read(4096), b""):
             buf.write(chunk)
     except (OSError, ValueError):
-        logger.warning("stdout read failed for pid %s", proc.pid, exc_info=True)
+        logger.warning(
+            "stdout read failed for pid %s; the task output may be incomplete, check the task result",
+            proc.pid,
+            exc_info=True,
+        )
     finally:
         try:
             stdout.close()
@@ -227,3 +238,23 @@ def default_check_rejected(result_path: str) -> bool:
     except OSError:
         return False
     return is_rejected_reply(content)
+
+
+def _runner_state_dir(config: DagConfig) -> Path:
+    return Path(config.exec_done_dir).parent
+
+
+def _running_path(config: DagConfig, uuid: str) -> Path:
+    return _runner_state_dir(config) / "running" / f"{uuid}.json"
+
+
+def _pid_path(config: DagConfig, uuid: str) -> Path:
+    return _running_path(config, uuid).with_suffix(".pid")
+
+
+def _exit_path(config: DagConfig, uuid: str) -> Path:
+    return _running_path(config, uuid).with_suffix(".exit")
+
+
+def _task_request_id(task: Task) -> str | None:
+    return task.annotations.get("_request_id")

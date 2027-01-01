@@ -441,7 +441,7 @@ def remove_by_predicate(
                 data = _record_from_line(line)
                 if data is None:
                     logger.warning(
-                        "%s: keeping unparsable line in %s: %s",
+                        "%s: keeping unparsable line in %s: %s; repair or remove the line",
                         "remove_by_predicate", path, _skip_reason(line),
                     )
                 elif predicate(data):
@@ -476,7 +476,7 @@ def remove_by_uuids(exec_jsonl_path: Path, uuids: set[str]) -> int:
                 data = _record_from_line(line)
                 if data is None:
                     logger.warning(
-                        "%s: keeping unparsable line in %s: %s",
+                        "%s: keeping unparsable line in %s: %s; repair or remove the line",
                         "remove_by_uuids", path, _skip_reason(line),
                     )
                 elif data.get("uuid") in uuids:

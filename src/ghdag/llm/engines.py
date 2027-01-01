@@ -604,7 +604,7 @@ def _run_with_stall_guard(
         while True:
             # The first scan baselines the stall clock before any wait.
             for ev in tracker.check(time.monotonic()):
-                logger.warning(
+                logger.info(
                     "[stall-guard] engine=cursor sent SIGTERM to pid=%d after %.0fs: %s",
                     ev.pid,
                     ev.stalled_sec,
@@ -702,7 +702,10 @@ def _call_once(
             run_kwargs["env"] = {**os.environ, env_name: home_dir}
         else:
             logger.warning(
-                "%s isolation skipped (auth.json missing at %s)", engine, auth_path
+                "%s isolation skipped (auth.json missing at %s)"
+                "; create auth.json there or turn isolation off",
+                engine,
+                auth_path,
             )
     launch_env = engine_launch_env(engine)
     if launch_env:

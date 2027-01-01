@@ -285,7 +285,7 @@ class QuotaWaitingGate:
                     path.unlink(missing_ok=True)
                 except OSError:
                     logger.warning(
-                        "Failed to remove stale quota-waiting file %s",
+                        "Failed to remove stale quota-waiting file %s; remove it by hand",
                         path,
                         exc_info=True,
                     )
@@ -345,7 +345,7 @@ class QuotaWaitingGate:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning(
-                "Failed to remove quota-waiting file for [%s]", uuid, exc_info=True
+                "Failed to remove quota-waiting file for [%s]; remove it by hand", uuid, exc_info=True
             )
 
 
@@ -770,7 +770,8 @@ def apply_resume(
     resolved = session_store.lookup(resume_from_uuid)
     if not resolved:
         logger.warning(
-            "Task [%s] resume unavailable: no session for %s",
+            "Task [%s] resume unavailable: no session for %s; the task starts a new session, "
+            "check that the parent task saved its session",
             uuid,
             resume_from_uuid,
         )
@@ -780,7 +781,8 @@ def apply_resume(
     engine = task.engine or parent_engine
     if task.engine and parent_engine != task.engine:
         logger.warning(
-            "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s",
+            "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s; "
+            "give both tasks the same engine to resume",
             uuid,
             parent_engine,
             task.engine,
@@ -795,7 +797,7 @@ def apply_resume(
         and (resolved.cwd is None or resolved.cwd != cwd_path)
     ):
         logger.warning(
-            "Task [%s] resume skipped due to cwd mismatch: parent=%s task=%s",
+            "Task [%s] resume skipped due to cwd mismatch: parent=%s task=%s; give both tasks the same cwd to resume",
             uuid,
             resolved.cwd,
             cwd_path,

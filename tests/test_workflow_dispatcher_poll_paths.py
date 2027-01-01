@@ -310,6 +310,17 @@ def test_rate_limit_without_reset_writes_no_record(env):
     assert audit_events(env, "github_rate_limit") == []
 
 
+def test_rate_limited_open_listing_logs_info_only(env, caplog):
+    b = env.build()
+    ready(b.forge)
+    b.forge.open_errors = [RateLimitError("slow down")]
+    with caplog.at_level(logging.DEBUG, logger="ghdag.workflow.dispatcher"):
+        b.disp.poll_once()
+    recs = [r for r in caplog.records if "list_all_issues(open) rate limited" in r.getMessage()]
+    assert len(recs) == 1 and recs[0].levelno == logging.INFO
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
 # 5
 def test_correlation_burst_warns_once(env, caplog):
     b = env.build()

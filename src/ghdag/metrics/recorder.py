@@ -127,7 +127,10 @@ def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
                 continue
     if skipped:
         logger.warning(
-            "skipped %d unreadable row(s) in %s; first: %s", skipped, metrics_path, first_reason
+            "skipped %d unreadable row(s) in %s; first: %s; repair or remove those rows",
+            skipped,
+            metrics_path,
+            first_reason,
         )
     return results
 
@@ -138,7 +141,7 @@ class MetricsRecorder:
         self._tz_name = tz_name
 
     def _report_failure(self, message: str) -> None:
-        logger.warning("%s", message)
+        logger.warning("%s; check the metrics file path and permissions", message)
         error_log = Path(str(self._output_path) + ".errors.log")
         try:
             with open(error_log, "a", encoding="utf-8") as f:

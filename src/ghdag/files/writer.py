@@ -68,6 +68,9 @@ def md_write(
             **audit_kwargs,
         )
     except OSError as e:
-        logger.warning("[md_write] warning: failed to write audit log: %s", e)
+        logger.warning(
+            "[md_write] warning: failed to write audit log: %s; check the audit file path and permissions",
+            e,
+        )
 
     return WriteResult(path=path, bytes_written=bytes_written)

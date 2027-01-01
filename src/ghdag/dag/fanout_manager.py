@@ -18,6 +18,7 @@ from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.io.exec_jsonl import DuplicateTaskError
 from ghdag.llm.engines import EngineModelError, validate_engine_model
 
+from ._util import _runner_state_dir
 from .fanout import FanoutError, FanOutSpec, build_child_jsonl_record, build_child_record_json
 from .hooks import DagHooks
 from .models import DagConfig, Task
@@ -129,11 +130,8 @@ class FanOutManager:
         self._metrics[parent_uuid] = metrics
         self._write_fanout_pending(parent_uuid)
 
-    def _state_dir(self) -> Path:
-        return Path(self._config.exec_done_dir).parent
-
     def _fanout_pending_path(self, parent_uuid: str) -> Path:
-        return self._state_dir() / "fanout-pending" / f"{parent_uuid}.json"
+        return _runner_state_dir(self._config) / "fanout-pending" / f"{parent_uuid}.json"
 
     @staticmethod
     def _metrics_to_dict(metrics: TaskMetrics) -> dict:
@@ -234,12 +232,12 @@ class FanOutManager:
             path.unlink(missing_ok=True)
         except OSError:
             logger.warning(
-                "Failed to remove fanout-pending file for [%s]", parent_uuid, exc_info=True
+                "Failed to remove fanout-pending file for [%s]; remove it by hand", parent_uuid, exc_info=True
             )
 
     def restore(self, tasks: dict[str, Task], known_done: set[str]) -> list[str]:
         """Reload fan-out parent wait state from disk after restart."""
-        pending_dir = self._state_dir() / "fanout-pending"
+        pending_dir = _runner_state_dir(self._config) / "fanout-pending"
         if not pending_dir.is_dir():
             return []
         restored: list[str] = []
@@ -250,7 +248,7 @@ class FanOutManager:
                     path.unlink(missing_ok=True)
                 except OSError:
                     logger.warning(
-                        "Failed to remove stale fanout-pending file %s",
+                        "Failed to remove stale fanout-pending file %s; remove it by hand",
                         path,
                         exc_info=True,
                     )

@@ -15,6 +15,13 @@ from pathlib import Path
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
 from ghdag.core.vocabulary import DONE_CANCELLED, DONE_ORPHANED_ON_RESTART
 from ghdag.dag._process_host import LocalProcessHost, SshProcessHost
+from ghdag.dag._util import (
+    _exit_path,
+    _pid_path,
+    _runner_state_dir,
+    _running_path,
+    _task_request_id,
+)
 from ghdag.dag.models import DagConfig, Task
 from ghdag.io.atomic import atomic_temp_target
 from ghdag.io.done import (
@@ -31,10 +38,6 @@ from ghdag.quota import QuotaGate
 logger = logging.getLogger(__name__)
 
 _MAX_INTERRUPTED_RERUNS = 1
-
-
-def _task_request_id(task: Task) -> str | None:
-    return task.annotations.get("_request_id")
 
 
 @dataclass
@@ -72,12 +75,6 @@ class OrphanAdopter:
         self._report_cancelled = report_cancelled or (lambda *_a: None)
         self._complete_from_exit = complete_from_exit
 
-    def _state_dir(self) -> Path:
-        return Path(self._config.exec_done_dir).parent
-
-    def _running_path(self, uuid: str) -> Path:
-        return self._state_dir() / "running" / f"{uuid}.json"
-
     @property
     def _quota_gate(self) -> QuotaGate:
         return self._quota_gate_holder[0]
@@ -99,7 +96,7 @@ class OrphanAdopter:
                         uuid,
                         at.task,
                         at.started_at,
-                        self._running_path(uuid),
+                        _running_path(self._config, uuid),
                     )
 
     def _remove_leftover_temps(self, running_dir: Path) -> None:
@@ -131,7 +128,7 @@ class OrphanAdopter:
             logger.info("adopt_orphans: removed leftover temp file %s", entry)
 
     def adopt(self, tasks: Mapping[str, Task]) -> list[str]:
-        queue_dir = self._state_dir()
+        queue_dir = _runner_state_dir(self._config)
         done_uuids = {u.lower() for u in load_done_from_dir(self._config.exec_done_dir)}
         keep = [uuid for uuid in tasks if uuid.lower() not in done_uuids]
         remove_stale_counts(queue_dir, keep)
@@ -145,7 +142,9 @@ class OrphanAdopter:
             uuid = path.stem
             if uuid not in tasks:
                 logger.warning(
-                    "adopt_orphans: unknown uuid %s in running file — skipping", uuid
+                    "adopt_orphans: unknown uuid %s in running file — skipping"
+                    "; remove its running file if the task is no longer in exec.jsonl",
+                    uuid
                 )
                 continue
             task = tasks[uuid]
@@ -169,14 +168,16 @@ class OrphanAdopter:
                     try:
                         started_at = datetime.fromisoformat(raw_started).timestamp()
                     except (ValueError, TypeError):
-                        logger.warning(
+                        logger.info(
                             "adopt_orphans: invalid started_at %r for %s; using now",
                             raw_started,
                             uuid,
                         )
             except Exception:
                 logger.warning(
-                    "adopt_orphans: corrupt running file for %s — treating as dead", uuid
+                    "adopt_orphans: corrupt running file for %s — treating as dead"
+                    "; check the task result and rerun it with ghdag dag recover if needed",
+                    uuid
                 )
                 if raw_marker is not None:
                     self._close_already_done(uuid, task, started_at, raw_marker)
@@ -257,16 +258,10 @@ class OrphanAdopter:
                 self._rerun_or_orphan(uuid, task, started_at, path)
         return adopted_uuids
 
-    def _pid_path(self, uuid: str) -> Path:
-        return self._state_dir() / "running" / f"{uuid}.pid"
-
-    def _exit_path(self, uuid: str) -> Path:
-        return self._running_path(uuid).with_suffix(".exit")
-
     def _recorded_exit_code(self, uuid: str, node: str | None) -> int | None:
         """Return the exit code recorded by the task wrapper, if usable."""
         try:
-            text = self._exit_path(uuid).read_text(encoding="ascii").strip()
+            text = _exit_path(self._config, uuid).read_text(encoding="ascii").strip()
         except (OSError, ValueError):
             return None
         if not (1 <= len(text) <= 3 and text.isascii() and text.isdigit()):
@@ -302,13 +297,14 @@ class OrphanAdopter:
         pid; from then on its exclusive redirect fails and it exits without
         running the command. Returns None when the process never started.
         """
-        pid_path = self._pid_path(uuid)
+        pid_path = _pid_path(self._config, uuid)
         try:
             fd = os.open(pid_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
             pass
         except OSError:
-            logger.warning("adopt_orphans: cannot claim %s", pid_path, exc_info=True)
+            logger.warning("adopt_orphans: cannot claim %s; check permissions on the running directory",
+                pid_path, exc_info=True)
             return None
         else:
             try:
@@ -341,7 +337,8 @@ class OrphanAdopter:
             else:
                 logger.warning(
                     "adopt_orphans: task %s ran on unknown node %s — "
-                    "stopping local ssh only",
+                    "stopping local ssh only"
+                    "; stop the remote process on that node by hand",
                     uuid,
                     node_name,
                 )
@@ -405,7 +402,7 @@ class OrphanAdopter:
                 metrics,
             )
         self._cleanup_control_files(uuid)
-        remove_counts(self._state_dir(), uuid)
+        remove_counts(_runner_state_dir(self._config), uuid)
         try:
             self._quota_gate.finish_run(task_uuid=uuid)
         except ValueError:
@@ -418,7 +415,7 @@ class OrphanAdopter:
         started_at: float,
         running_path: Path,
     ) -> bool:
-        queue_dir = self._state_dir()
+        queue_dir = _runner_state_dir(self._config)
         counts = read_counts(queue_dir, uuid)
         reruns = counts.interrupted_reruns
         if reruns < _MAX_INTERRUPTED_RERUNS:
@@ -439,7 +436,8 @@ class OrphanAdopter:
                 self._quota_gate.finish_run(task_uuid=uuid)
             except ValueError:
                 logger.warning(
-                    "adopt_orphans: quota finish_run failed for %s", uuid, exc_info=True,
+                    "adopt_orphans: quota finish_run failed for %s; repair quota-gate state or permissions",
+                    uuid, exc_info=True,
                 )
             logger.info(
                 "adopt_orphans: interrupted task %s queued for rerun "
@@ -449,7 +447,8 @@ class OrphanAdopter:
             )
             return True
         logger.warning(
-            "adopt_orphans: interrupted task %s reached rerun limit — orphaning",
+            "adopt_orphans: interrupted task %s reached rerun limit — orphaning"
+            "; check the task and rerun it with ghdag dag recover",
             uuid,
         )
         self._finish_orphan(
@@ -474,7 +473,9 @@ class OrphanAdopter:
             try:
                 Path(task.result_path).write_text(message, encoding="utf-8")
             except OSError:
-                logger.warning("Failed to write orphan result for [%s]", uuid, exc_info=True)
+                logger.warning("Failed to write orphan result for [%s]"
+                    "; check queue directory permissions and free disk space",
+                    uuid, exc_info=True)
         metrics = TaskMetrics(
             uuid=uuid,
             engine=task.engine,
@@ -498,7 +499,7 @@ class OrphanAdopter:
             lambda: self._report_failure(uuid, task, -1, "orphaned_on_restart", metrics),
         )
         self._cleanup_control_files(uuid)
-        remove_counts(self._state_dir(), uuid)
+        remove_counts(_runner_state_dir(self._config), uuid)
         try:
             self._quota_gate.finish_run(task_uuid=uuid)
         except ValueError:

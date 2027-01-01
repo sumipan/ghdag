@@ -49,4 +49,7 @@ def _maybe_rotate(audit_path: Path) -> None:
         if audit_path.stat().st_size > _MAX_AUDIT_BYTES:
             _do_rotate(audit_path)
     except OSError as e:
-        logger.warning("[audit] warning: rotation failed: %s", e)
+        logger.warning(
+            "[audit] warning: rotation failed: %s; check the audit directory permissions and free disk space",
+            e,
+        )

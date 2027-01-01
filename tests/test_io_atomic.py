@@ -157,6 +157,7 @@ def test_read_jsonl_skips_broken_line_and_warns(
     ]
     assert len(warnings) == 1
     assert "2" in warnings[0].getMessage()
+    assert "repair or remove those lines" in warnings[0].getMessage()
 
 
 def test_read_jsonl_missing_file(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

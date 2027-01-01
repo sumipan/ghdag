@@ -171,5 +171,5 @@ def read_jsonl(path: str | os.PathLike[str]) -> tuple[list[dict], int]:
             fcntl.flock(fd, fcntl.LOCK_UN)
 
     if skipped > 0:
-        logger.warning("skipped %d broken line(s) in %s", skipped, file_path)
+        logger.warning("skipped %d broken line(s) in %s; repair or remove those lines", skipped, file_path)
     return records, skipped

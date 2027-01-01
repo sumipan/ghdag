@@ -406,7 +406,10 @@ def test_control_file_cleanup_failure_does_not_stop_completion(
     with caplog.at_level(logging.WARNING):
         _drain(launcher)
     assert _done(config, uuid) == "0"
-    assert any("Failed to remove control file" in r.getMessage() for r in caplog.records)
+    assert any(
+        "Failed to remove control file" in r.getMessage() and "remove it by hand" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 @pytest.mark.parametrize("passthrough", [["A", "B"], "[bad"])

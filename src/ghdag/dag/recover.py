@@ -152,7 +152,10 @@ def execute_recover(
                 f"step '{info.step_name}' (uuid={info.uuid}) is running — skipped"
             )
             warnings.append(msg)
-            logger.warning(msg)
+            logger.warning(
+                "%s; wait for it to finish or stop it with ghdag dag cancel, then run recover again",
+                msg,
+            )
 
     for uuid in plan.rerun_uuids:
         if uuid in running:

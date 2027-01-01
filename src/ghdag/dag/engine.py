@@ -30,7 +30,7 @@ from ghdag.io.done import mark_done_after as state_mark_done_after
 from ghdag.quota import QuotaGate
 from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
 
-from ._util import _extract_tee_target, skip_downstream_reason
+from ._util import _extract_tee_target, _runner_state_dir, skip_downstream_reason
 from .circuit_breaker import CircuitBreakerPolicy
 from .fanout_manager import FanOutManager
 from .hooks import DagHooks, DefaultHooks
@@ -329,7 +329,7 @@ class DagEngine:
 
     def _apply_pending_cancels(self) -> None:
         """Detect jobs/cancel/<uuid> for running tasks and ask the launcher to cancel."""
-        queue_dir = Path(self._config.exec_done_dir).parent
+        queue_dir = _runner_state_dir(self._config)
         cancel_dir = queue_dir / "cancel"
         if not cancel_dir.is_dir():
             return
@@ -415,7 +415,7 @@ class DagEngine:
             return None
 
     def _state_dir(self) -> Path:
-        return Path(self._config.exec_done_dir).parent
+        return _runner_state_dir(self._config)
 
     def _exclusive_gate(
         self,

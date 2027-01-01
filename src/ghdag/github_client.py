@@ -255,7 +255,10 @@ class GitHubClient:
                 self._etag_cache_dir = cache_path
             except OSError as exc:
                 logger.warning(
-                    "failed to initialize ETag cache directory %s: %s", cache_path, exc
+                    "failed to initialize ETag cache directory %s: %s"
+                    "; check etag_cache_path and its permissions",
+                    cache_path,
+                    exc,
                 )
 
     def _wait(self, seconds: float) -> None:
@@ -297,7 +300,7 @@ class GitHubClient:
         try:
             payload = json.dumps(entry).encode("utf-8")
         except (TypeError, ValueError) as exc:
-            logger.warning("failed to serialize ETag cache entry: %s", exc)
+            logger.debug("failed to serialize ETag cache entry: %s", exc)
             return
         path = self._etag_entry_path(url)
         if len(payload) > _ETAG_ENTRY_MAX_BYTES:
@@ -307,13 +310,20 @@ class GitHubClient:
                 pass  # No cached entry to drop for an oversized body.
             except OSError as exc:
                 logger.warning(
-                    "failed to remove oversized ETag cache entry %s: %s", path, exc
+                    "failed to remove oversized ETag cache entry %s: %s; remove it by hand",
+                    path,
+                    exc,
                 )
             return
         try:
             atomic_write_bytes(path, payload)
         except (OSError, TypeError, ValueError) as exc:
-            logger.warning("failed to write ETag cache %s: %s", path, exc)
+            logger.warning(
+                "failed to write ETag cache %s: %s"
+                "; check etag_cache_path permissions and free disk space",
+                path,
+                exc,
+            )
             return
         now = time.time()
         if (
@@ -925,7 +935,7 @@ class GitHubClient:
         if isinstance(p_changed_files, int) and len(files) != p_changed_files:
             logger.warning(
                 "pr_get #%s: fetched %d files but changed_files=%d"
-                " (files list may be truncated)",
+                " (files list may be truncated); check the full file list on GitHub",
                 number,
                 len(files),
                 p_changed_files,
@@ -1055,7 +1065,8 @@ class GitHubClient:
                     )
                 except GitHubApiError as exc:
                     logger.warning(
-                        "pr_merge #%s: failed to delete branch %s: %s",
+                        "pr_merge #%s: failed to delete branch %s: %s"
+                        "; delete the branch by hand",
                         number,
                         ref,
                         exc,

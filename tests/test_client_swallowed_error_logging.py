@@ -33,3 +33,11 @@ def test_pr_merge_branch_delete_failure(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(GitHubClient, "_request", _request)
     with caplog.at_level(logging.WARNING, logger="ghdag.github_client"): assert client.pr_merge(7) is None; r = caplog.records[0]
     assert len(caplog.records) == 1 and r.name == "ghdag.github_client" and r.levelno == logging.WARNING and "#7" in (msg := r.getMessage()) and "feat" in msg and "gone" in msg
+    assert "delete the branch by hand" in msg
+def test_store_unserializable_body_logs_debug_only(tmp_path, caplog):
+    client = GitHubClient(token="t", repo="o/r", etag_cache_path=tmp_path / "etag")
+    with caplog.at_level(logging.DEBUG, logger="ghdag.github_client"):
+        assert client._store_etag_entry("https://api.github.com/s", "e", {"a": object()}) is None
+    recs = [r for r in caplog.records if "failed to serialize ETag cache entry" in r.getMessage()]
+    assert len(recs) == 1 and recs[0].levelno == logging.DEBUG
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []

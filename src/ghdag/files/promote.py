@@ -89,7 +89,10 @@ def md_promote(
             status=promote_status.value,
         )
     except OSError as e:
-        logger.warning("[md_promote] warning: failed to write audit log: %s", e)
+        logger.warning(
+            "[md_promote] warning: failed to write audit log: %s; check the audit file path and permissions",
+            e,
+        )
 
     return PromoteResult(
         status=promote_status,

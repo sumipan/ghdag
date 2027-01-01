@@ -31,7 +31,9 @@ def test_stdout_line_reader_on_event_failure(tmp_path, caplog, reader, logger_na
         reader(proc, io.BytesIO(), events, on_event)
     parsed = [json.loads(x) for x in events.read_text().splitlines() if x.strip()]
     assert seen == [{"n": 1}, {"n": 2}] and {"n": 1} in parsed and {"n": 2} in parsed
-    assert len([r for r in caplog.records if r.name == logger_name and r.levelno == logging.WARNING]) == 1
+    warnings = [r for r in caplog.records if r.name == logger_name and r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "fix the on_event callback" in warnings[0].getMessage()
 
 @pytest.mark.parametrize("method", ("terminate_group", "kill_group"))
 def test_signal_missing_group_silent(caplog, method):
