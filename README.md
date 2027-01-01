@@ -547,8 +547,8 @@ Execution and inspection:
 | `ghdag.status.read_step_records` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, done_dir, running_uuids=None) -> tuple[int, str, list]` |
 | `ghdag.status.to_recover_status` | `(core_status) -> str` |
 | `ghdag.quota.QuotaGate` | `(state_path, audit_path=None, pause_ttl_seconds=3600, limits=None)`; methods `admit`, `begin_run`, `clear`, `drain`, `finish_run`, `increment_auth_strike`, `modify`, `observe`, `read_state`, `refresh`, `report`, `reset_auth_strike`, `resume`, `snapshot` |
-| `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]` |
-| `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological across rotated files |
+| `ghdag.quota.read_quota_reports` | `(path) -> list[QuotaReportLine]`; unreadable lines are skipped and logged as one warning per file (path, count, first reason); an unfinished last line is logged at debug |
+| `ghdag.io.read_audit_records` | `(audit_path, *, event_type=None) -> list[dict]`; chronological across rotated files; unreadable lines are skipped and logged as one warning per file (path, count, first reason); an unfinished last line is logged at debug |
 | `ghdag.io.read_latest_rate_limit` | `(audit_path) -> RateLimitSnapshot \| None`. Newest valid `github_rate_limit` row, read from the end of the current file and then the rotated files; broken lines are skipped; `None` when there is none. |
 | `ghdag.metrics.read_metrics_records` | `(path) -> list[TaskMetrics]` |
 | `ghdag.mcp.McpServer` | `(tools, *, name="ghdag", version=<package version>, instructions=None)`; `tools` has `list_tools()` and `call_tool(name, arguments)` |

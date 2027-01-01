@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `read_audit_records`, `read_task_exit_events` and `read_quota_reports` now log a warning (path, count, first reason) for unreadable lines they skip; an unfinished last line is logged at debug. `read_task_exit_events` no longer returns non-object lines or raises `AttributeError` on them.
+
 ## 0.171.2 - 2027-01-01
 
 ### Changed

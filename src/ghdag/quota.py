@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,9 @@ from ghdag.core.models.metrics import QuotaWindow
 from ghdag.core.timefmt import record_now, record_utc
 from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import append_audit_record
+from ghdag.io import audit_query as _audit_query
+
+logger = logging.getLogger(__name__)
 
 QuotaStatus = Literal["available", "paused"]
 AdmissionPhase = Literal["enqueue", "launch", "runtime"]
@@ -1488,25 +1492,36 @@ class QuotaReportLine:
 
 
 def read_quota_reports(path: str | Path) -> list[QuotaReportLine]:
-    """Return parsed quota report JSONL lines in file order."""
+    """Return parsed quota report JSONL lines in file order.
+
+    Unreadable lines (not JSON, not an object, or ``op`` not a string) are
+    skipped; a file with skipped lines logs one warning with the path, the
+    count, the first reason and a hint, and the same damage in the same file is
+    warned about only once per process. An unfinished last line (no trailing
+    newline) is logged at debug only.
+    """
     reports_path = Path(path)
     if not reports_path.is_file():
         return []
 
     results: list[QuotaReportLine] = []
+    tally = _audit_query._UnreadableLines(reports_path)
     with open(reports_path, encoding="utf-8") as fh:
-        for line in fh:
+        for lineno, line in enumerate(fh, start=1):
             stripped = line.strip()
             if not stripped:
                 continue
             try:
                 payload = json.loads(stripped)
             except json.JSONDecodeError:
+                tally.skip(lineno, "not JSON", line)
                 continue
             if not isinstance(payload, dict):
+                tally.skip(lineno, "not an object", line)
                 continue
             op = payload.get("op")
             if not isinstance(op, str):
+                tally.skip(lineno, "op is not a string", line)
                 continue
             engine_raw = payload.get("engine")
             engine = engine_raw if isinstance(engine_raw, str) else None
@@ -1519,6 +1534,7 @@ def read_quota_reports(path: str | Path) -> list[QuotaReportLine]:
                     fields=payload,
                 ),
             )
+    _audit_query._report_unreadable(tally, logger)
     return results
 
 

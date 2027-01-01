@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -12,6 +15,68 @@ from typing import cast
 
 from ghdag.core.timefmt import record_epoch
 from ghdag.io.done import read_done_content
+
+logger = logging.getLogger(__name__)
+
+_UNREADABLE_HINT = (
+    "fix or delete the broken line(s) in that file; the readable records were returned"
+)
+_REPORTED_MAX = 1024
+_REPORTED_LOCK = threading.Lock()
+_REPORTED: dict[tuple[str, int, int], tuple[int, str]] = {}
+
+
+@dataclass
+class _UnreadableLines:
+    """Tally of unreadable lines skipped while reading one JSONL file."""
+
+    path: Path
+    count: int = 0
+    first: str | None = None
+    tail: str | None = None
+
+    def skip(self, lineno: int, reason: str, line: str) -> None:
+        if not line.endswith("\n"):
+            self.tail = f"line {lineno}: {reason}"
+            return
+        self.count += 1
+        if self.first is None:
+            self.first = f"line {lineno}: {reason}"
+
+
+def _report_unreadable(tally: _UnreadableLines, log: logging.Logger) -> None:
+    """Log skipped lines of one file: one warning per new damage, debug otherwise."""
+    path = tally.path
+    if tally.tail is not None:
+        log.debug(
+            "%s: skipped an unfinished last line (%s); "
+            "another process may still be appending it",
+            path,
+            tally.tail,
+        )
+    try:
+        st = os.stat(path)
+        key = (str(path), st.st_dev, st.st_ino)
+    except OSError:
+        key = (str(path), 0, 0)
+    with _REPORTED_LOCK:
+        if tally.count == 0 or tally.first is None:
+            _REPORTED.pop(key, None)
+            return
+        signature = (tally.count, tally.first)
+        if _REPORTED.get(key) == signature:
+            log.debug(
+                "skipped %d unreadable line(s) in %s; first: %s; hint: %s",
+                tally.count, path, tally.first, _UNREADABLE_HINT,
+            )
+            return
+        if key not in _REPORTED and len(_REPORTED) >= _REPORTED_MAX:
+            _REPORTED.pop(next(iter(_REPORTED)))
+        _REPORTED[key] = signature
+    log.warning(
+        "skipped %d unreadable line(s) in %s; first: %s; hint: %s",
+        tally.count, path, tally.first, _UNREADABLE_HINT,
+    )
 
 __all__ = [
     "RateLimitSnapshot",
@@ -57,23 +122,33 @@ def read_audit_records(
     *,
     event_type: str | None = None,
 ) -> list[dict]:
-    """Return JSON-object audit lines in chronological order across rotated files."""
+    """Return JSON-object audit lines in chronological order across rotated files.
+
+    Blank lines are ignored. Lines that are not JSON or not JSON objects are
+    skipped; each file with skipped lines logs one warning with the path, the
+    count, the first reason and a hint, and the same damage in the same file is
+    warned about only once per process. An unfinished last line (no trailing
+    newline) is logged at debug only.
+    """
     files = _list_audit_files(Path(audit_path))
     if not files:
         return []
 
     results: list[dict] = []
     for path in files:
+        tally = _UnreadableLines(path)
         with open(path, encoding="utf-8") as f:
-            for line in f:
+            for lineno, line in enumerate(f, start=1):
                 stripped = line.strip()
                 if not stripped:
                     continue
                 try:
                     rec = json.loads(stripped)
                 except json.JSONDecodeError:
+                    tally.skip(lineno, "not JSON", line)
                     continue
                 if not isinstance(rec, dict):
+                    tally.skip(lineno, "not an object", line)
                     continue
                 if event_type is not None:
                     row_type = rec.get("event_type")
@@ -82,6 +157,7 @@ def read_audit_records(
                     if row_type != event_type:
                         continue
                 results.append(rec)
+        _report_unreadable(tally, logger)
     return results
 
 
@@ -194,8 +270,11 @@ def read_task_exit_events(
     Reads rotated files (audit.*.jsonl) + current (audit.jsonl) concatenated in
     chronological order. Filters are ANDed. ``since`` is an ISO 8601 timestamp
     compared as epoch. ``limit`` slices from the tail (newest side) of the result
-    list. Returns an empty list if no file exists. Lines that fail JSON parsing
-    are skipped.
+    list. Returns an empty list if no file exists. Lines that are not JSON or not
+    JSON objects are skipped; each file with skipped lines logs one warning with
+    the path, the count, the first reason and a hint, and the same damage in the
+    same file is warned about only once per process. An unfinished last line (no
+    trailing newline) is logged at debug only.
     """
     files = _list_audit_files(Path(audit_path))
     if not files:
@@ -203,14 +282,19 @@ def read_task_exit_events(
 
     results = []
     for path in files:
+        tally = _UnreadableLines(path)
         with open(path, encoding="utf-8") as f:
-            for line in f:
+            for lineno, line in enumerate(f, start=1):
                 stripped = line.strip()
                 if not stripped:
                     continue
                 try:
                     rec = json.loads(stripped)
                 except json.JSONDecodeError:
+                    tally.skip(lineno, "not JSON", line)
+                    continue
+                if not isinstance(rec, dict):
+                    tally.skip(lineno, "not an object", line)
                     continue
 
                 if uuid is not None and rec.get("uuid") != uuid:
@@ -235,6 +319,7 @@ def read_task_exit_events(
                         continue
 
                 results.append(rec)
+        _report_unreadable(tally, logger)
 
     if limit is not None:
         results = results[-limit:]
