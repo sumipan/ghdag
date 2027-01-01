@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- WARNING messages under `src/ghdag` now end with the next step. These records are lowered: `ghdag.dag.orphans`: "invalid `started_at`" → INFO; `ghdag.dag.redo_manager`: "interrupted redo rewind" → INFO; `ghdag.dag.task_launcher`: "stall guard SIGTERM" → INFO; `ghdag.dag.task_launcher`: "SIGKILL after grace period" → INFO; `ghdag.github_client`: "failed to serialize ETag cache entry" → DEBUG; `ghdag.llm.engines`: "[stall-guard] engine=cursor sent SIGTERM" → INFO; `ghdag.workflow.dispatcher`: "poll_once: list_all_issues(open) rate limited" → INFO.
+
 ### Fixed
 
 - `read_audit_records`, `read_task_exit_events` and `read_quota_reports` now log a warning (path, count, first reason) for unreadable lines they skip; an unfinished last line is logged at debug. `read_task_exit_events` no longer returns non-object lines or raises `AttributeError` on them.

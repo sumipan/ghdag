@@ -139,7 +139,7 @@ class WorkflowDispatcher:
                 all_open = github.list_all_issues("open")
             except RateLimitError as exc:
                 if exc.reset_at is None:
-                    logger.warning(
+                    logger.info(
                         "poll_once: list_all_issues(open) rate limited (%s) — "
                         "skipping all triggers for this client",
                         exc,
@@ -158,7 +158,8 @@ class WorkflowDispatcher:
             except Exception as exc:
                 logger.warning(
                     "poll_once: list_all_issues(open) failed (%s: %s) — "
-                    "skipping all triggers for this client",
+                    "skipping all triggers for this client"
+                    "; check network access to GitHub and the token",
                     type(exc).__name__,
                     exc,
                 )
@@ -171,7 +172,8 @@ class WorkflowDispatcher:
                 except Exception as exc:
                     logger.warning(
                         "poll_once: list_all_issues(closed) failed (%s: %s) — "
-                        "skipping nonterminal_closed scans for this client",
+                        "skipping nonterminal_closed scans for this client"
+                        "; check network access to GitHub and the token",
                         type(exc).__name__,
                         exc,
                     )
@@ -192,7 +194,8 @@ class WorkflowDispatcher:
                         except Exception as exc:
                             logger.warning(
                                 "poll_once: trigger label=%r in workflow=%r failed "
-                                "(%s: %s) — skipping this issue and continuing",
+                                "(%s: %s) — skipping this issue and continuing"
+                                "; check the issue and the trigger in that workflow",
                                 trigger.label,
                                 workflow.name,
                                 type(exc).__name__,
@@ -631,7 +634,8 @@ class WorkflowDispatcher:
             if remaining <= _RATE_LIMIT_THRESHOLD:
                 any_low = True
                 logger.warning(
-                    "GitHub API rate limit low: %d/%d remaining (resets at %d)",
+                    "GitHub API rate limit low: %d/%d remaining (resets at %d)"
+                    "; lower the polling rate or wait for the reset",
                     remaining, limit, reset,
                 )
 
@@ -657,7 +661,8 @@ class WorkflowDispatcher:
                 if now - self._burst_warned.get(cid, 0) <= _BURST_COOLDOWN_SEC:
                     continue
                 logger.warning(
-                    "Correlation burst detected: %s (%d events in %ds, latest=%s)",
+                    "Correlation burst detected: %s (%d events in %ds, latest=%s)"
+                    "; check the issue for workflows that trigger each other",
                     cid,
                     burst["count"],
                     _BURST_WINDOW_SEC,
@@ -694,7 +699,8 @@ class WorkflowDispatcher:
                 except Exception as exc:
                     logger.warning(
                         "poll_once: nonterminal_closed scan for label=%r in workflow=%r failed "
-                        "(%s: %s) — skipping this issue and continuing",
+                        "(%s: %s) — skipping this issue and continuing"
+                        "; check the issue and the trigger in that workflow",
                         trigger.label,
                         workflow.name,
                         type(exc).__name__,
@@ -712,7 +718,8 @@ class WorkflowDispatcher:
                     comments = github.get_issue_comments(issue_number)
                 except Exception as exc:
                     logger.warning(
-                        "poll_once: get_issue_comments failed for issue #%d (%s: %s) — skipping",
+                        "poll_once: get_issue_comments failed for issue #%d (%s: %s) — skipping"
+                        "; check network access to GitHub and the token",
                         issue_number,
                         type(exc).__name__,
                         exc,
@@ -731,7 +738,8 @@ class WorkflowDispatcher:
                         )
                     except Exception as exc:
                         logger.warning(
-                            "poll_once: reopen failed for issue #%d (%s: %s) — skipping",
+                            "poll_once: reopen failed for issue #%d (%s: %s) — skipping"
+                            "; check network access to GitHub and the token",
                             issue_number,
                             type(exc).__name__,
                             exc,
@@ -743,7 +751,8 @@ class WorkflowDispatcher:
                     if not trigger_label:
                         logger.warning(
                             "poll_once: nonterminal_closed trigger action missing trigger label "
-                            "in workflow=%r — skipping issue #%d",
+                            "in workflow=%r — skipping issue #%d"
+                            "; add the trigger label to the action",
                             workflow.name,
                             issue_number,
                         )
@@ -755,7 +764,8 @@ class WorkflowDispatcher:
                     if handler is None or handler_trigger is None or handler_rank is None:
                         logger.warning(
                             "poll_once: nonterminal_closed trigger label=%r not found in workflow=%r "
-                            "— skipping issue #%d",
+                            "— skipping issue #%d"
+                            "; fix the label or add the trigger to the workflow",
                             trigger_label,
                             workflow.name,
                             issue_number,
@@ -773,7 +783,8 @@ class WorkflowDispatcher:
                         )
                     except Exception as exc:
                         logger.warning(
-                            "poll_once: issue_comment failed for issue #%d (%s: %s) — skipping",
+                            "poll_once: issue_comment failed for issue #%d (%s: %s) — skipping"
+                            "; check network access to GitHub and the token",
                             issue_number,
                             type(exc).__name__,
                             exc,
@@ -936,7 +947,7 @@ class WorkflowDispatcher:
         if result.returncode != 0:
             stderr_tail = result.stderr.strip()[-_CONTEXT_HOOK_STDERR_TAIL:]
             logger.warning(
-                "context_hook failed (rc=%d): %s",
+                "context_hook failed (rc=%d): %s; fix the context_hook command",
                 result.returncode,
                 stderr_tail,
             )

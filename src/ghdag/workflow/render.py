@@ -126,7 +126,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             os.unlink(path)
         except OSError as exc:
-            logger.warning("failed to remove temporary script %s: %s", path, exc)
+            logger.warning(
+                "failed to remove temporary script %s: %s; remove it by hand", path, exc
+            )
 
 
 if __name__ == "__main__":
