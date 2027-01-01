@@ -7,13 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.171.2 - 2027-01-01
+
 ### Changed
 
 - `ghdag.llm.call` now tries the next route entry when the engine reports the model is not available (`REJECTED`), without a pause or auth strike, and logs a warning. `stderr` starts with one `ROUTE_ENTRY_SKIPPED: engine=<e> model=<m> reason=model_not_available` line per skipped entry. Other `REJECTED` failures still end the walk.
+- llm: document skipped route entries in call; tighten stderr test
 
 ### Fixed
 
 - The task wrapper no longer prints `kill: ... invalid signal specification` to stderr when a command exits with a code above 128 that is not a signal (for example `ssh` exiting with 255). The exit code is unchanged.
+- llm: skip route entries whose model is not available
+- process-host: re-raise exit code as signal only when it is a real signal
 
 ## 0.171.1 - 2026-12-31
 
