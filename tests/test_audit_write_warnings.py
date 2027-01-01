@@ -18,9 +18,10 @@ NAMES = [
 VALUES = {"str": "x", "int": 1, "float": 1.0, "list[str]": ["x"]}
 
 
-def _check(caplog, name):
+def _check(caplog, name, step="check the audit file path and permissions"):
     recs = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert [r.name for r in recs] == [name]
+    assert step in recs[0].getMessage()
 
 
 def _call(name, tmp_path):
@@ -52,7 +53,7 @@ def test_rotation_failure_warns(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(_rotate, "_MAX_AUDIT_BYTES", 0)
     monkeypatch.setattr(_rotate, "_do_rotate", lambda _p: (_ for _ in ()).throw(OSError()))
     _rotate._maybe_rotate(p)
-    _check(caplog, "ghdag.io._rotate")
+    _check(caplog, "ghdag.io._rotate", "check the audit directory permissions and free disk space")
 
 
 def test_md_write_and_promote_warn(tmp_path, monkeypatch, caplog):

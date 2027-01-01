@@ -154,7 +154,10 @@ def load_succeeded_from_dir(exec_done_dir: str | Path) -> set[str]:
             if interpret_done(content) == TaskOutcome.SUCCESS:
                 succeeded.add(uuid)
         except OSError as exc:
-            logger.warning("load_succeeded_from_dir: cannot read done marker %s: %s", marker, exc)
+            logger.warning(
+                "load_succeeded_from_dir: cannot read done marker %s: %s; repair or remove the marker",
+                marker, exc,
+            )
     return succeeded
 
 

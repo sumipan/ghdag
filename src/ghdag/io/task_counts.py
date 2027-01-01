@@ -83,11 +83,11 @@ def read_counts(queue_dir: Path, uuid: str) -> TaskCounts:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        logger.warning("Unreadable task counts for %s: %s", uuid, exc)
+        logger.warning("Unreadable task counts for %s: %s; repair or remove the counts file of that task", uuid, exc)
         return TaskCounts()
     parsed = _parse_counts(data)
     if parsed is None:
-        logger.warning("Ignoring task counts with unsupported schema for %s", uuid)
+        logger.warning("Ignoring task counts with unsupported schema for %s; remove the counts file of that task", uuid)
         return TaskCounts()
     return parsed
 
