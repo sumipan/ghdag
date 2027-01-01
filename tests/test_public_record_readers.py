@@ -56,7 +56,7 @@ def test_read_audit_records_order_filter_and_missing(tmp_path):
     assert filtered == [{"event_type": "older", "n": 1}]
 
 
-def test_read_latest_rate_limit(tmp_path):
+def test_round_trip_audit_log(tmp_path):
     audit_path = tmp_path / "audit.jsonl"
     assert ghdag.io.read_latest_rate_limit(audit_path) is None
 

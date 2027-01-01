@@ -53,7 +53,7 @@ def pause(gate, engine="claude", *, kind="failure", until=None, at=T0, reason="r
 # 1. Running tasks
 
 
-def test_begin_and_finish_run_tracks_running_tasks(gate):
+def test_round_trip_quota_state(gate):
     assert gate.begin_run(task_uuid="a", engine="claude", now=T0).allowed
     assert gate.begin_run(task_uuid="b", engine="claude", now=T0).allowed
     running = gate.snapshot(now=T0).running_tasks

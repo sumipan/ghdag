@@ -9,8 +9,10 @@ import pytest
 
 from ghdag import maintenance
 from ghdag.core.exceptions import InputFileNotFoundError
+from ghdag.core.models.dag import Task
 from ghdag.core.vocabulary import DONE_REJECTED_FINAL, REPLY_BLOCK_INFO
 from ghdag.io import exec_jsonl
+from ghdag.io.audit import AuditContext
 from ghdag.io.done import mark_done, read_done_content
 
 def _rec(uuid: str, command: str = "echo", **extra: object) -> str:
@@ -292,3 +294,28 @@ def test_validate_and_repair_non_object_lines(tmp_path: Path) -> None:
         _rec("a", idempotency_key="k"),
         _rec("b", idempotency_key="k2"),
     ]
+
+
+def test_round_trip_task_list(tmp_path):
+    values = {
+        "uuid": "u-1",
+        "command": "echo hi",
+        "depends": ["u-0"],
+        "retry": 2,
+        "annotations": {"k": "v"},
+        "result_path": "out/result.txt",
+        "idempotency_key": "key-1",
+        "engine": "claude",
+        "model": "sonnet",
+        "result_finalize": "stdout_only",
+        "cwd": "/work/dir",
+    }
+    path = tmp_path / "exec.jsonl"
+    exec_jsonl.append(
+        path,
+        [dict(values)],
+        AuditContext(),
+        audit_path=tmp_path / "audit.jsonl",
+        done_dir=tmp_path / "done",
+    )
+    assert exec_jsonl.parse(exec_jsonl.read(path)) == [Task(**values)]

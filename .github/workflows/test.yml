@@ -30,7 +30,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
-      - run: pytest --cov=ghdag || test $? -eq 5
+      - run: pytest --cov=ghdag
       - run: mypy
   min-deps:
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
           FLOOR: ${{ steps.floor.outputs.version }}
         run: |
           python -c 'import importlib.metadata as m, os, sys; v = m.version("PyYAML"); f = os.environ["FLOOR"]; sys.exit(0 if v == f else f"installed PyYAML {v} != floor {f}")'
-      - run: pytest || test $? -eq 5
+      - run: pytest
   ok:
     needs: [lint, test, min-deps]
     if: always()
