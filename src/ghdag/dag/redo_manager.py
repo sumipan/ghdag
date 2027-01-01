@@ -362,7 +362,10 @@ class RedoManager:
         try:
             text = original_abs.read_text(encoding="utf-8")
         except OSError:
-            logger.warning("Redo: cannot read instruction %s; launching it unchanged; check that the file exists and is readable", original_abs)
+            logger.warning(
+                "Redo: cannot read instruction %s; launching it unchanged; check that the file exists and is readable",
+                original_abs,
+            )
             return command
         redo_name = f"{base_stem}-redo{info.attempt}{given_path.suffix}"
         redo_rel = given_path.with_name(redo_name)

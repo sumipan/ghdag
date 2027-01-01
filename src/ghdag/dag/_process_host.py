@@ -533,7 +533,11 @@ class LocalProcessHost:
         except ProcessLookupError:
             pass  # group already exited; nothing to signal
         except PermissionError:
-            logger.warning("killpg(%s, SIGTERM) denied; check that the runner user may signal this process group", pgid, exc_info=True)
+            logger.warning(
+                "killpg(%s, SIGTERM) denied; check that the runner user may signal this process group",
+                pgid,
+                exc_info=True,
+            )
 
     def kill_group(self, pgid: int) -> None:
         try:
@@ -541,7 +545,11 @@ class LocalProcessHost:
         except ProcessLookupError:
             pass  # group already exited; nothing to signal
         except PermissionError:
-            logger.warning("killpg(%s, SIGKILL) denied; check that the runner user may signal this process group", pgid, exc_info=True)
+            logger.warning(
+                "killpg(%s, SIGKILL) denied; check that the runner user may signal this process group",
+                pgid,
+                exc_info=True,
+            )
 
     def group_id(self, pid: int) -> int | None:
         try:
