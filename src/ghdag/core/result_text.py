@@ -1,4 +1,4 @@
-"""Pure helpers for empty task result text (internal to ghdag)."""
+"""Pure helpers for task result text: emptiness and first line (internal to ghdag)."""
 
 from __future__ import annotations
 
@@ -18,3 +18,8 @@ def empty_result_is_failure(engine: str | None) -> bool:
     if spec is not None and spec.input_mode is InputMode.ARGV:
         return False
     return True
+
+
+def _first_line(text: str) -> str:
+    lines = text.strip().splitlines()
+    return lines[0].strip() if lines else ""

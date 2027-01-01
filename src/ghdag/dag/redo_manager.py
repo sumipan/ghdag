@@ -42,6 +42,7 @@ from ghdag.core.vocabulary import FANOUT_SEPARATOR
 from ghdag.io import exec_jsonl, redo_state
 from ghdag.io.audit import write_task_redo_audit
 
+from ._util import _runner_state_dir
 from .models import DagConfig, Task
 from .recover import prev_result_path, prev_timestamp
 
@@ -102,11 +103,8 @@ class RedoManager:
 
     # --- paths -------------------------------------------------------------
 
-    def _queue_dir(self) -> Path:
-        return Path(self._config.exec_done_dir).parent
-
     def _state_dir(self) -> Path:
-        return redo_state.state_dir(self._queue_dir())
+        return redo_state.state_dir(_runner_state_dir(self._config))
 
     def _resolve(self, path: str) -> Path:
         p = Path(path)

@@ -16,6 +16,7 @@ from ghdag.core.timefmt import (
     record_now,
     record_ts,
 )
+from ghdag.dag._util import _runner_state_dir, _task_request_id
 from ghdag.dag.circuit_breaker import CircuitBreakerPolicy
 from ghdag.dag.completion import (
     CircuitAction,
@@ -71,16 +72,8 @@ def stderr_payload_bytes(text: str) -> bytes:
     return tail
 
 
-def _task_request_id(task: Task) -> str | None:
-    return task.annotations.get("_request_id")
-
-
-def _state_dir(config: DagConfig) -> Path:
-    return Path(config.exec_done_dir).parent
-
-
 def _queue_audit_path(config: DagConfig) -> Path:
-    state = _state_dir(config)
+    state = _runner_state_dir(config)
     return Path(config.audit_path or state / "audit.jsonl")
 
 
@@ -122,7 +115,7 @@ def _persist_failure_stderr(
         payload = stderr_payload_bytes(diagnostic)
         if not payload:
             return None
-        queue_dir = _state_dir(config)
+        queue_dir = _runner_state_dir(config)
         dest_dir = queue_dir / "stderr" / uuid
         dest_dir.mkdir(parents=True, exist_ok=True)
         ts = file_stamp(datetime.now(timezone.utc), FILE_STAMP_UTC_MICRO)
@@ -447,10 +440,10 @@ def _apply_completion_state(
         _unlink_task_result(exit_ctx.task)
 
     if decision.redo:
-        remove_counts(_state_dir(services.config), uuid)
+        remove_counts(_runner_state_dir(services.config), uuid)
 
     if decision.retry_relaunch:
-        state_dir = _state_dir(services.config)
+        state_dir = _runner_state_dir(services.config)
         counts = read_counts(state_dir, uuid)
         write_counts(
             state_dir,
@@ -503,7 +496,7 @@ def _close_after_record(
         decision.done,
         lambda: _dispatch_completion_hook(services, uuid, exit_ctx, decision, metrics),
     )
-    remove_counts(_state_dir(services.config), uuid)
+    remove_counts(_runner_state_dir(services.config), uuid)
 
 
 def _dispatch_completion_hook(
@@ -619,7 +612,7 @@ def _spawn_completion_fanout(
             exit_ctx.task,
             fanout_spec,
             metrics,
-            queue_dir=_state_dir(services.config),
+            queue_dir=_runner_state_dir(services.config),
         )
     except FanoutError as exc:
         spawn_facts = replace(

@@ -12,6 +12,7 @@ import pytest
 
 from ghdag.core.models.dag import Task
 from ghdag.dag import DagConfig, DagEngine
+from ghdag.dag._util import _pid_path
 from ghdag.dag.models import _RunningProcess
 from ghdag.dag.task_launcher import TaskLauncher
 
@@ -176,7 +177,7 @@ def test_spawn_failure_writes_no_record(tmp_path):
         launcher.launch(U, _task())
     assert _records(launcher) == []
     assert not launcher._running_path(U).exists()
-    assert not launcher._pid_path(U).exists()
+    assert not _pid_path(launcher._config, U).exists()
 
 
 def test_relaunch_oserror_returns_false_without_record(tmp_path):
@@ -185,7 +186,7 @@ def test_relaunch_oserror_returns_false_without_record(tmp_path):
     assert launcher._relaunch_running_task(U, _task(), None, "echo hi", None) is False
     assert _records(launcher) == []
     assert not launcher._running_path(U).exists()
-    assert not launcher._pid_path(U).exists()
+    assert not _pid_path(launcher._config, U).exists()
 
 
 def test_unwritable_audit_does_not_stop_launch(tmp_path):

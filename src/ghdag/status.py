@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError
+from ghdag.core.result_text import _first_line
 from ghdag.core.timefmt import record_epoch
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
@@ -142,11 +143,6 @@ class _StepRecord:
     command: str
     result_path: str | None
     status: str  # compute_step_status vocabulary
-
-
-def _first_line(raw: str) -> str:
-    lines = raw.strip().splitlines()
-    return lines[0].strip() if lines else ""
 
 
 def _step_done_metadata(

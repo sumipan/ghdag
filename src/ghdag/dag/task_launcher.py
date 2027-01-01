@@ -64,7 +64,15 @@ from ._process_host import (
     split_task_records,
     split_wrapper_marker,
 )
-from ._util import _stderr_reader, _stdout_reader
+from ._util import (
+    _exit_path,
+    _pid_path,
+    _runner_state_dir,
+    _running_path,
+    _stderr_reader,
+    _stdout_reader,
+    _task_request_id,
+)
 from .circuit_breaker import CircuitBreakerPolicy
 from .completion import CompletionDecision, CompletionFacts, decide_completion
 from .completion_apply import (
@@ -134,10 +142,6 @@ def _should_use_line_reader(engine: str | None, command: str, annotations: dict)
         return True
     annotations["stream_fallback"] = "true"
     return False
-
-
-def _task_request_id(task: Task) -> str | None:
-    return task.annotations.get("_request_id")
 
 
 def _resolve_task_timeout(task: Task, default: float | None) -> float | None:
@@ -1251,10 +1255,10 @@ class TaskLauncher:
                 self._cleanup_control_files(uuid)
 
     def _state_dir(self) -> Path:
-        return Path(self._config.exec_done_dir).parent
+        return _runner_state_dir(self._config)
 
     def _running_path(self, uuid: str) -> Path:
-        return self._state_dir() / "running" / f"{uuid}.json"
+        return _running_path(self._config, uuid)
 
     def restore_waiting(
         self, tasks: dict[str, Task], known_done: set[str]
@@ -1332,12 +1336,6 @@ class TaskLauncher:
             payload["node"] = node
         atomic_write_text(path, json.dumps(payload))
 
-    def _pid_path(self, uuid: str) -> Path:
-        return self._running_path(uuid).with_suffix(".pid")
-
-    def _exit_path(self, uuid: str) -> Path:
-        return self._running_path(uuid).with_suffix(".exit")
-
     def _complete_orphan_from_exit(
         self, uuid: str, task: Task, started_at: float, returncode: int
     ) -> bool:
@@ -1370,7 +1368,7 @@ class TaskLauncher:
                 return False
             if is_empty_result_text(existing):
                 return False
-        exit_path = self._exit_path(uuid)
+        exit_path = _exit_path(self._config, uuid)
         try:
             finished_at = exit_path.stat().st_mtime
         except OSError:
@@ -1453,12 +1451,12 @@ class TaskLauncher:
         # window: a wrapper stalled between fork and its pid claim for longer
         # than a whole restart plus relaunch could still start next to its
         # replacement.
-        pid_path = self._pid_path(uuid)
+        pid_path = _pid_path(self._config, uuid)
         try:
             pid_path.unlink(missing_ok=True)
         except OSError:
             logger.warning("Failed to remove stale pid file %s", pid_path, exc_info=True)
-        for stale in (self._exit_path(uuid), self._exit_path(uuid).with_suffix(".exit.tmp")):
+        for stale in (_exit_path(self._config, uuid), _exit_path(self._config, uuid).with_suffix(".exit.tmp")):
             try:
                 stale.unlink(missing_ok=True)
             except OSError:
@@ -1506,9 +1504,9 @@ class TaskLauncher:
     def _cleanup_control_files(self, uuid: str) -> None:
         for path in (
             self._running_path(uuid),
-            self._pid_path(uuid),
-            self._exit_path(uuid),
-            self._exit_path(uuid).with_suffix(".exit.tmp"),
+            _pid_path(self._config, uuid),
+            _exit_path(self._config, uuid),
+            _exit_path(self._config, uuid).with_suffix(".exit.tmp"),
             self._cancel_path(uuid),
         ):
             try:

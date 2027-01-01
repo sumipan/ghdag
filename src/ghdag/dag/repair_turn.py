@@ -11,6 +11,7 @@ from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass
 from ghdag.dag._process_host import _STDIN_REDIR_RE
+from ghdag.dag._util import _runner_state_dir
 from ghdag.dag.completion import CompletionDecision, ContractErrorFact
 from ghdag.dag.models import DagConfig, Task
 from ghdag.io.audit import file_ts, write_repair_turn_audit
@@ -59,7 +60,7 @@ def prepare_repair_turn(
     session_store: SessionStore,
     quota_gate: QuotaGate,
 ) -> str | None:
-    queue_dir = Path(config.exec_done_dir).parent
+    queue_dir = _runner_state_dir(config)
     counts = read_counts(queue_dir, uuid)
     if config.max_repair_turns <= 0:
         return None

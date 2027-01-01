@@ -72,10 +72,6 @@ _PAUSE_REASON_MAX_CHARS = 500
 _CONTEXT_HOOK_STDERR_TAIL = 500
 
 
-def _epoch_to_iso(ts: int) -> str:
-    return record_epoch(ts)
-
-
 _CONTEXT_HOOK_HINT = "context_hook must exit 0 and print one flat JSON object"
 
 
@@ -156,7 +152,7 @@ class WorkflowDispatcher:
                     self._rate_limited_until = exc.reset_at
                 logger.info(
                     "rate limited: skip poll until %s",
-                    _epoch_to_iso(self._rate_limited_until),
+                    record_epoch(self._rate_limited_until),
                 )
                 continue
             except Exception as exc:
@@ -430,7 +426,7 @@ class WorkflowDispatcher:
                 if time.time() < self._rate_limited_until:
                     logger.info(
                         "rate limited: skip poll until %s",
-                        _epoch_to_iso(self._rate_limited_until),
+                        record_epoch(self._rate_limited_until),
                     )
                     count += 1
                     if max_iterations is None or count < max_iterations:
@@ -466,7 +462,7 @@ class WorkflowDispatcher:
                             self._rate_limited_until = exc.reset_at
                         logger.info(
                             "rate limited: skip poll until %s",
-                            _epoch_to_iso(self._rate_limited_until),
+                            record_epoch(self._rate_limited_until),
                         )
                         break
                     logger.exception(

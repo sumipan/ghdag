@@ -50,10 +50,6 @@ def resolve_audit_path(repo_root: Path) -> Path:
     return repo_root / "jobs" / "audit.jsonl"
 
 
-def _epoch_to_iso(epoch: float) -> str:
-    return record_epoch_local(epoch)
-
-
 def _parse_timestamp_epoch(ts_str: str | None) -> float | None:
     if ts_str is None:
         return None
@@ -92,8 +88,8 @@ def aggregate_task_status(
         "total": total,
         "by_status": dict(by_status),
         "by_failure_class": dict(by_failure_class),
-        "period_start": _epoch_to_iso(since_epoch),
-        "period_end": _epoch_to_iso(now),
+        "period_start": record_epoch_local(since_epoch),
+        "period_end": record_epoch_local(now),
     }
 
 
@@ -188,8 +184,8 @@ def aggregate_cb_firing(
         while current < now:
             window_end = min(current + window_sec, now)
             windows.append({
-                "start": _epoch_to_iso(current),
-                "end": _epoch_to_iso(window_end),
+                "start": record_epoch_local(current),
+                "end": record_epoch_local(window_end),
                 "failure_count": 0,
                 "failure_classes": {},
             })

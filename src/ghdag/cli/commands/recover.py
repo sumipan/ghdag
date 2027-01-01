@@ -8,19 +8,10 @@ import sys
 from pathlib import Path
 from typing import cast
 
+from ghdag.cli.commands.status import _hint_if_state_dir_missing
 from ghdag.cli.commands.trigger import _load_workflow_for_cli
 from ghdag.config.env import resolve_pipeline_state_dir
 from ghdag.dag.recover import execute_recover, format_recover_plan, plan_recover, running_uuids_from_queue_dir
-
-
-def _hint_if_state_dir_missing(state_dir: Path) -> None:
-    if not state_dir.is_dir():
-        print(
-            f"hint: pipeline state directory not found: {state_dir}; "
-            "generation 0 is assumed. Pass --pipeline-state-dir PATH if the state "
-            "lives elsewhere.",
-            file=sys.stderr,
-        )
 
 
 def cmd_recover(args) -> None:

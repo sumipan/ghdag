@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ghdag.core.exceptions import ConfigError, GhdagError
+from ghdag.core.result_text import _first_line
 from ghdag.core.timefmt import FILE_STAMP_LOCAL_T, file_stamp
 from ghdag.io.atomic import file_lock
 from ghdag.io.audit import append_audit_record, now_ts
@@ -115,13 +116,6 @@ def _parse_push(push: str) -> tuple[str, float]:
         code="VCS_CONFIG_INVALID",
         hint="use immediate, manual, or debounce:<seconds> for push",
     )
-
-
-def _first_line(text: str) -> str:
-    for line in text.strip().splitlines():
-        if line.strip():
-            return line.strip()
-    return ""
 
 
 def _normalize_allow_prefixes(value: object, *, sink: str) -> tuple[str, ...]:
