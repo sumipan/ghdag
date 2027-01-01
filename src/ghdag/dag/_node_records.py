@@ -28,12 +28,18 @@ def read_local_records(path: Path) -> list[bytes]:
     try:
         data = path.read_bytes()
     except OSError:
-        logger.warning("Failed to read local task records at %s; check read permissions on the file", path, exc_info=True)
+        logger.warning(
+            "Failed to read local task records at %s; check read permissions on the file", path, exc_info=True
+        )
         return []
     try:
         path.unlink()
     except OSError:
-        logger.warning("Failed to remove local task records at %s; remove it by hand so its records are not read again", path, exc_info=True)
+        logger.warning(
+            "Failed to remove local task records at %s; remove it by hand so its records are not read again",
+            path,
+            exc_info=True,
+        )
     return [line for line in data.splitlines() if line.strip()]
 
 

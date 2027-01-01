@@ -153,7 +153,9 @@ def _resolve_task_timeout(task: Task, default: float | None) -> float | None:
                 return value
         except (TypeError, ValueError):
             logger.warning(
-                "invalid timeout_sec annotation %r; using default %s; fix the timeout_sec annotation of the task", raw, default,
+                "invalid timeout_sec annotation %r; using default %s; fix the timeout_sec annotation of the task",
+                raw,
+                default,
             )
     return default
 
@@ -315,7 +317,11 @@ def _stdout_line_reader_redacting(
                 events_f.flush()
     except (OSError, ValueError):
         logger.warning(
-            "stream reader failed for %s (pid %s); the events file may be incomplete, check disk space and file permissions", events_path, proc.pid, exc_info=True,
+            "stream reader failed for %s (pid %s); the events file may be incomplete, "
+            "check disk space and file permissions",
+            events_path,
+            proc.pid,
+            exc_info=True,
         )
     finally:
         try:
@@ -590,7 +596,10 @@ class TaskLauncher:
                 )
             except OSError:
                 logger.warning(
-                    "Failed to write missing-node result for [%s]; check queue directory permissions and free disk space", uuid, exc_info=True,
+                    "Failed to write missing-node result for [%s]; "
+                    "check queue directory permissions and free disk space",
+                    uuid,
+                    exc_info=True,
                 )
         metrics = TaskMetrics(
             uuid=uuid,
@@ -843,7 +852,8 @@ class TaskLauncher:
                     and (now - rt.started_at_mono) > task_timeout
                 ):
                     logger.warning(
-                        "Task [%s] exceeded timeout %.1fs, sending SIGTERM; raise timeout_sec if the task needs more time",
+                        "Task [%s] exceeded timeout %.1fs, sending SIGTERM; "
+                        "raise timeout_sec if the task needs more time",
                         uuid,
                         task_timeout,
                     )
@@ -1157,7 +1167,8 @@ class TaskLauncher:
                     Path(task.result_path).write_text(failure_output, encoding="utf-8")
                 except OSError:
                     logger.warning(
-                        "Failed to write failure result for shell task [%s]; check queue directory permissions and free disk space",
+                        "Failed to write failure result for shell task [%s]; "
+                        "check queue directory permissions and free disk space",
                         uuid,
                         exc_info=True,
                     )
@@ -1292,7 +1303,9 @@ class TaskLauncher:
                 recorded.append(uuid)
             except Exception:
                 logger.warning(
-                    "mark_interrupted_all: failed to update running file for [%s]; check permissions on the running directory", uuid,
+                    "mark_interrupted_all: failed to update running file for [%s]; "
+                    "check permissions on the running directory",
+                    uuid,
                     exc_info=True,
                 )
         return recorded
@@ -1323,7 +1336,8 @@ class TaskLauncher:
         actual_pgid = self._process_host.group_id(raw_pid)
         if actual_pgid is not None and actual_pgid != raw_pid:
             logger.warning(
-                "Task [%s] process group mismatch: pid=%s getpgid=%s; check that the task command does not change its process group",
+                "Task [%s] process group mismatch: pid=%s getpgid=%s; "
+                "check that the task command does not change its process group",
                 uuid,
                 raw_pid,
                 actual_pgid,
@@ -1533,7 +1547,11 @@ class TaskLauncher:
             self._audit_node_assigned(uuid, task, rt)
             return True
         except OSError:
-            logger.warning("Failed to relaunch task [%s] for repair turn; rerun the task with ghdag dag recover", uuid, exc_info=True)
+            logger.warning(
+                "Failed to relaunch task [%s] for repair turn; rerun the task with ghdag dag recover",
+                uuid,
+                exc_info=True,
+            )
             return False
 
     def _is_resume_fallback_target(self, task: Task, stderr_text: str) -> bool:
@@ -1574,8 +1592,10 @@ class TaskLauncher:
             th.join(timeout=2.0)
             if th.is_alive():
                 logger.warning(
-                    "Task [%s] %s reader thread did not terminate within 2.0s; the task output may be incomplete, check the task result",
-                    rt.uuid, name,
+                    "Task [%s] %s reader thread did not terminate within 2.0s; "
+                    "the task output may be incomplete, check the task result",
+                    rt.uuid,
+                    name,
                 )
 
     def adopt_orphans(self, tasks: dict[str, Task]) -> list[str]:

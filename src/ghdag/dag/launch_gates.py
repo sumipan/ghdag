@@ -770,7 +770,8 @@ def apply_resume(
     resolved = session_store.lookup(resume_from_uuid)
     if not resolved:
         logger.warning(
-            "Task [%s] resume unavailable: no session for %s; the task starts a new session, check that the parent task saved its session",
+            "Task [%s] resume unavailable: no session for %s; the task starts a new session, "
+            "check that the parent task saved its session",
             uuid,
             resume_from_uuid,
         )
@@ -780,7 +781,8 @@ def apply_resume(
     engine = task.engine or parent_engine
     if task.engine and parent_engine != task.engine:
         logger.warning(
-            "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s; give both tasks the same engine to resume",
+            "Task [%s] resume skipped due to engine mismatch: parent=%s task=%s; "
+            "give both tasks the same engine to resume",
             uuid,
             parent_engine,
             task.engine,
