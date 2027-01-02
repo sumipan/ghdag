@@ -291,10 +291,11 @@ def read_task_exit_events(
     list. Returns an empty list if no file exists. When ``since`` is given, a
     record without ``timestamp`` is left out silently, and a ``timestamp`` that
     is not an ISO 8601 string is counted as an unreadable line and left out.
-    Lines that are not valid UTF-8, not JSON or not JSON objects are skipped; each file with skipped lines logs one warning with
-    the path, the count, the first reason and a hint, and the same damage in the
-    same file is warned about only once per process. An unfinished last line (no
-    trailing newline) is logged at debug only.
+    Lines that are not valid UTF-8, not JSON or not JSON objects are skipped;
+    each file with skipped lines logs one warning with the path, the count, the
+    first reason and a hint, and the same damage in the same file is warned
+    about only once per process. An unfinished last line (no trailing newline)
+    is logged at debug only.
     """
     files = _list_audit_files(Path(audit_path))
     if not files:
