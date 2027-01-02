@@ -49,7 +49,7 @@ def test_conflict_saves_file_with_space_in_name(tmp_path):
 
 
 def test_conflict_saves_file_with_non_ascii_name(tmp_path):
-    err = _conflict_on(tmp_path, "notes/日本語.md")
+    err = _conflict_on(tmp_path, "notes/\u65e5\u672c\u8a9e.md")
     assert err.inbox_paths[0].read_bytes() == b"local\n"
 
 
