@@ -97,23 +97,28 @@ class _RunRecorder:
     def on_shutdown(self, signum: int) -> None:
         self._audit.on_shutdown(signum)
 
+    def check_promote_target(self, result_path: str) -> str | None:
+        return None
+
+    def set_engine(self, engine: object) -> None:
+        return None
+
 
 class _HookChain:
     """Compose multiple DagHooks: forward lifecycle calls; aggregate check_* hooks."""
 
     def __init__(self, hooks: list[DagHooks]) -> None:
+        for hook in hooks:
+            _require_complete_hooks(hook)
         self._hooks = hooks
 
     def set_engine(self, engine) -> None:
         for hook in self._hooks:
-            if hasattr(hook, "set_engine"):
-                hook.set_engine(engine)
+            hook.set_engine(engine)
 
     def _call_all(self, method: str, *args, **kwargs) -> None:
         for hook in self._hooks:
-            fn = getattr(hook, method, None)
-            if callable(fn):
-                fn(*args, **kwargs)
+            getattr(hook, method)(*args, **kwargs)
 
     def on_task_start(self, uuid: str, task) -> None:
         self._call_all("on_task_start", uuid, task)
@@ -156,10 +161,9 @@ class _HookChain:
 
     def check_promote_target(self, result_path: str) -> str | None:
         for hook in self._hooks:
-            if hasattr(hook, "check_promote_target"):
-                target = hook.check_promote_target(result_path)
-                if target is not None:
-                    return target
+            target = hook.check_promote_target(result_path)
+            if target is not None:
+                return target
         return None
 
 
@@ -242,9 +246,23 @@ def cmd_run(args) -> None:
             audit_path=config.audit_path, tz_name=config.timezone, cwd=config.cwd
         )
     engine = DagEngine(config, hooks)
-    if hooks is not None and hasattr(hooks, "set_engine"):
+    if hooks is not None:
         hooks.set_engine(engine)
     engine.run()
+
+
+def _require_complete_hooks(hooks: object) -> DagHooks:
+    from ghdag.core.ports.contract import require_methods
+    from ghdag.dag.hooks import HOOKS_INCOMPLETE_HINT, DagHooks
+
+    require_methods(
+        hooks,
+        DagHooks,
+        kind="hooks class",
+        code="HOOKS_INCOMPLETE",
+        hint=HOOKS_INCOMPLETE_HINT,
+    )
+    return cast(DagHooks, hooks)
 
 
 def _load_hooks(module_path: str) -> DagHooks:
@@ -259,9 +277,6 @@ def _load_hooks(module_path: str) -> DagHooks:
     """
     import importlib
     import inspect
-    from typing import cast
-
-    from ghdag.dag.hooks import DagHooks
 
     cwd = os.getcwd()
     if cwd not in sys.path:
@@ -280,12 +295,11 @@ def _load_hooks(module_path: str) -> DagHooks:
         ) from exc
 
     if hasattr(module, "HOOKS_CLASS"):
-        cls = module.HOOKS_CLASS
-        return cast(DagHooks, cls())
+        return _require_complete_hooks(module.HOOKS_CLASS())
 
     for _, obj in inspect.getmembers(module, inspect.isclass):
         if obj.__module__ == module.__name__ and hasattr(obj, "on_task_success"):
-            return cast(DagHooks, obj())
+            return _require_complete_hooks(obj())
 
     raise GhdagError(
         f"no DagHooks-compatible class found in module '{module_path}'",

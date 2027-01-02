@@ -40,7 +40,6 @@ from ghdag.core.stall_guard import (
 )
 from ghdag.llm._config import load_engine_models
 from ghdag.llm.adapters import get_output_adapter
-from ghdag.llm.adapters.base import optional_adapter_method
 from ghdag.llm.adapters.failure_classification import _is_model_not_available_error
 from ghdag.llm.json_extract import extract_json_text
 from ghdag.llm.observers import (
@@ -346,13 +345,9 @@ def _normalize_subprocess_output(
     if permission.stream and stream_fmt == "stream-json":
         run.raw_stdout = run.stdout
         adapter = get_output_adapter(engine)
-        reconstruct = optional_adapter_method(adapter, "reconstruct_stream_text")
-        if reconstruct is not None:
-            reconstructed = reconstruct(run.stdout.encode("utf-8"))
-            if reconstructed:
-                run.stdout = reconstructed
-            else:
-                run.stdout = extract_stream_result(run.stdout)
+        reconstructed = adapter.reconstruct_stream_text(run.stdout.encode("utf-8"))
+        if reconstructed:
+            run.stdout = reconstructed
         else:
             run.stdout = extract_stream_result(run.stdout)
     if permission.output_format == "json":
@@ -395,10 +390,7 @@ def _complete_result(
         failure_class = adapter.classify_failure(
             run.returncode, stdout_bytes, stderr_bytes
         )
-    count_fn = optional_adapter_method(adapter, "extract_result_event_count")
-    result_event_count = (
-        count_fn(stdout_bytes, stderr_bytes) if count_fn is not None else None
-    )
+    result_event_count = adapter.extract_result_event_count(stdout_bytes, stderr_bytes)
     error = adapter.extract_error(stdout_bytes, stderr_bytes)
     if error is not None:
         return LLMResult(

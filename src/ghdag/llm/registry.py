@@ -19,6 +19,11 @@ _LOADED_MODULES: set[str] = set()
 _LOAD_COMPLETE = False
 _LOADING = False
 
+_MODULE_IMPORT_HINT = (
+    "check engine_modules names in .ghdag/config.yml, PYTHONPATH, and that "
+    "each module calls register_engine on import"
+)
+
 
 def register_engine(spec: EngineSpec) -> None:
     """Register one engine spec in the process-wide ``ENGINE_SPECS`` table."""
@@ -36,6 +41,21 @@ def register_engine(spec: EngineSpec) -> None:
             hint=(
                 "pick a different engine name or remove the duplicate "
                 "register_engine call"
+            ),
+        )
+    if spec.output_adapter is not None:
+        from ghdag.core.ports.contract import require_methods
+        from ghdag.core.ports.output import EngineOutputAdapter
+        from ghdag.llm.adapters import resolve_output_adapter_class
+
+        require_methods(
+            resolve_output_adapter_class(spec.output_adapter),
+            EngineOutputAdapter,
+            kind="output adapter class",
+            code="ENGINE_SPEC_INVALID",
+            hint=(
+                "inherit ghdag.llm.EngineOutputAdapterBase, "
+                "which has a default for every method"
             ),
         )
     ENGINE_SPECS[name] = spec
@@ -77,14 +97,19 @@ def load_engine_modules() -> None:
                 continue
             try:
                 importlib.import_module(module_name)
+            except ConfigError as exc:
+                if exc.code == "ENGINE_SPEC_INVALID":
+                    raise
+                raise ConfigError(
+                    f"Failed to import engine module {module_name!r}: {exc}",
+                    code="ENGINE_MODULE_IMPORT_FAILED",
+                    hint=_MODULE_IMPORT_HINT,
+                ) from exc
             except Exception as exc:
                 raise ConfigError(
                     f"Failed to import engine module {module_name!r}: {exc}",
                     code="ENGINE_MODULE_IMPORT_FAILED",
-                    hint=(
-                        "check engine_modules names in .ghdag/config.yml, PYTHONPATH, and that "
-                        "each module calls register_engine on import"
-                    ),
+                    hint=_MODULE_IMPORT_HINT,
                 ) from exc
             _LOADED_MODULES.add(module_name)
         _LOAD_COMPLETE = True

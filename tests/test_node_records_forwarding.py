@@ -18,7 +18,7 @@ from ghdag.dag.hooks import DefaultHooks
 from ghdag.schemas import load_schema
 
 
-class _Hook:
+class _Hook(DefaultHooks):
     def __init__(self):
         self.calls = []
 
@@ -26,7 +26,7 @@ class _Hook:
         self.calls.append((uuid, task, node, rows))
 
 
-class _RaisingHook:
+class _RaisingHook(DefaultHooks):
     def on_task_records(self, uuid, task, node, rows):
         raise RuntimeError("boom")
 
@@ -77,11 +77,6 @@ def test_audit_write_failure_still_forwards(tmp_path):
     n, _ = _forward([b"nope", b'{"a": 1}'], hook, tmp_path)
     assert n == 1
     assert len(hook.calls) == 1
-
-
-def test_hook_without_method(tmp_path):
-    n, _ = _forward([b'{"a": 1}'], object(), None)
-    assert n == 1
 
 
 def test_raising_hook_does_not_propagate(tmp_path):
@@ -136,6 +131,3 @@ def test_default_hooks_subclass_override_receives_records(tmp_path):
     assert hooks.calls == [("u", "n1", [{"a": 1, "node": "n1"}])]
 
 
-def test_hooks_without_method_cause_no_error(tmp_path):
-    n, _ = _forward([b'{"a": 1}'], object(), tmp_path / "a.jsonl")
-    assert n == 1

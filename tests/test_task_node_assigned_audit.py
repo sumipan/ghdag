@@ -12,6 +12,7 @@ import pytest
 
 from ghdag.core.models.dag import Task
 from ghdag.dag import DagConfig, DagEngine
+from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import _RunningProcess
 from ghdag.dag.task_launcher import TaskLauncher
 
@@ -108,7 +109,7 @@ def test_local_node_name_from_nodes_file(tmp_path):
 def test_record_follows_task_started_hook_order(tmp_path):
     seen: list[str] = []
 
-    class Hooks:
+    class Hooks(DefaultHooks):
         def on_task_start(self, uuid, task):
             seen.append("hook")
             assert _records(launcher) == []
@@ -200,7 +201,7 @@ def test_unwritable_audit_does_not_stop_launch(tmp_path):
 def test_old_signature_hook_still_called(tmp_path):
     calls: list[tuple[str, Task]] = []
 
-    class Hooks:
+    class Hooks(DefaultHooks):
         def on_task_start(self, uuid, task):
             calls.append((uuid, task))
 

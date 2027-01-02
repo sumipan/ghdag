@@ -13,6 +13,7 @@ import pytest
 
 from ghdag.cleanup.orchestrator import cleanup_queue
 from ghdag.cli.commands.run import _HookChain
+from ghdag.core.exceptions import ConfigError
 from ghdag.dag.audit_hooks import AuditHooks
 from ghdag.dag.engine import DagConfig, DagEngine
 from ghdag.dag.hooks import DefaultHooks
@@ -309,10 +310,13 @@ def test_hooks_without_method_used_directly(queue: Queue) -> None:
     check = queue.add("check", body=SKIP_FENCE)
     a = queue.add("a", depends=[check])
 
-    queue.run(HooksWithoutSkipMethod())
+    with pytest.raises(ConfigError) as ei:
+        queue.run(HooksWithoutSkipMethod())
 
-    assert queue.marker(check) == "0"
-    assert queue.marker(a) == "SKIPPED_BY_UPSTREAM"
+    assert ei.value.code == "HOOKS_INCOMPLETE"
+    assert "on_task_skipped_by_upstream" in ei.value.message
+    assert queue.marker(check) is None
+    assert queue.marker(a) is None
 
 
 def test_hooks_without_method_inside_hook_chain(queue: Queue) -> None:
@@ -320,13 +324,11 @@ def test_hooks_without_method_inside_hook_chain(queue: Queue) -> None:
     a = queue.add("a", depends=[check])
     recorder = RecordingHooks(queue.audit)
 
-    queue.run(_HookChain([HooksWithoutSkipMethod(), recorder]))
+    with pytest.raises(ConfigError) as ei:
+        _HookChain([HooksWithoutSkipMethod(), recorder])
 
-    assert queue.marker(a) == "SKIPPED_BY_UPSTREAM"
-    assert recorder.calls["on_task_skipped_by_upstream"] == [
-        (a, check, "no new items to process")
-    ]
-    assert len(queue.audit_events("task_skipped_by_upstream")) == 1
+    assert ei.value.code == "HOOKS_INCOMPLETE"
+    assert queue.marker(a) is None
 
 
 def _age(paths: list[Path], days: float) -> None:

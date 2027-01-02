@@ -14,7 +14,7 @@ from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import GhdagError
 from ghdag.core.models.metrics import QuotaWindow
 from ghdag.llm.adapters import get_output_adapter
-from ghdag.llm.adapters.base import optional_adapter_method
+from ghdag.llm.adapters.base import overrides_adapter_default
 from ghdag.llm.engines import validate_engine_model
 
 PROBE_PROMPT = "Reply with OK only."
@@ -68,9 +68,9 @@ def probe_quota_windows(
     resolved_model = validate_engine_model(engine, resolved_model)
 
     adapter = get_output_adapter(engine)
-    usage_probe = optional_adapter_method(adapter, "usage_probe_argv")
-    if usage_probe is not None:
-        argv = usage_probe()
+    probe_argv = adapter.usage_probe_argv()
+    if probe_argv is not None:
+        argv = probe_argv
         run_input: str | None = None
     else:
         permission = Permission(
@@ -115,9 +115,8 @@ def probe_quota_windows(
                 stderr=f"probe timed out after {timeout} seconds",
             )
 
-    quota_from_usage = optional_adapter_method(adapter, "quota_windows_from_usage")
-    if quota_from_usage is not None:
-        windows = quota_from_usage(completed.stdout, resolved_model)
+    if overrides_adapter_default(adapter, "quota_windows_from_usage"):
+        windows = adapter.quota_windows_from_usage(completed.stdout, resolved_model)
     else:
         windows = adapter.extract_quota_windows(
             completed.stdout.encode("utf-8"),

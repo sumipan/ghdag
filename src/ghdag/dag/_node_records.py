@@ -104,12 +104,8 @@ def forward_task_records(
     if not valid:
         return 0
 
-    callback = getattr(hooks, "on_task_records", None)
-    if not callable(callback):
-        return len(valid)
-
     try:
-        callback(uuid, task, node, valid)
+        hooks.on_task_records(uuid, task, node, valid)
     except Exception as exc:
         logger.exception(
             "on_task_records hook failed for task [%s]: %s",

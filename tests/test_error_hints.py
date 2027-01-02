@@ -143,3 +143,18 @@ def test_queue_dir_relative():
     assert ei.value.code == "STEP_CWD_INVALID"
     assert ei.value.exit_code == 3
     assert ei.value.hint
+
+
+def test_hooks_incomplete(monkeypatch, tmp_path):
+    (tmp_path / "incomplete_hooks_mod.py").write_text(
+        "class MyHooks:\n    def on_task_success(self, uuid, task, metrics):\n        pass\n"
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(ConfigError) as ei:
+        _load_hooks("incomplete_hooks_mod")
+    assert ei.value.code == "HOOKS_INCOMPLETE"
+    assert ei.value.exit_code == 3
+    assert "MyHooks" in ei.value.message
+    assert "on_task_records" in ei.value.message
+    assert "set_engine" in ei.value.message
+    assert "AuditHooks" in ei.value.hint and "DefaultHooks" in ei.value.hint

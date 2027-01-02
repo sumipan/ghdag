@@ -58,3 +58,27 @@ class EngineOutputAdapter(Protocol):
     ) -> FailureClass | None:
         """Infer a FailureClass from stdout/stderr on abnormal exit. Return None if unknown."""
         ...
+
+    def command_streams(self, command: str) -> bool:
+        """Whether *command* makes the engine emit stream events."""
+        ...
+
+    def extract_result_event_count(self, stdout: bytes, stderr: bytes) -> int | None:
+        """Count result events in stdout/stderr. Return None if not counted."""
+        ...
+
+    def reconstruct_stream_text(self, stdout: bytes) -> str | None:
+        """Rebuild the body text from stream output. Return None if unsupported."""
+        ...
+
+    def usage_probe_argv(self) -> list[str] | None:
+        """Return the argv of a usage command, or None to run the normal probe prompt."""
+        ...
+
+    def quota_windows_from_usage(self, stdout: str, model: str) -> tuple[QuotaWindow, ...]:
+        """Read quota windows from the output of the usage command."""
+        ...
+
+    def extract_final_text(self, stdout: bytes, stderr: bytes) -> bytes | None:
+        """Return the last assistant utterance. Return None if unsupported."""
+        ...

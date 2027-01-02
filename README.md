@@ -607,7 +607,7 @@ Background commands are turned off for claude: `CLAUDE_CODE_DISABLE_BACKGROUND_T
 
 `sandbox="container"` wraps the claude / cursor / codex CLI in the `docker run` prefix from `container_prefix`; only the worktree (`"$PWD"` at `/work`), `container_mounts` and the variables named in `container_env` reach the container (`container_readonly` adds `--read-only`; a `docker_bin` path is prepended to `PATH`). An empty `container_image` or a `NAME=value` entry in `container_env` raises `ConfigError` (`PERMISSION_INVALID`); `call`, `build_llm_cmd` and the `shell` engine reject the container sandbox (`SANDBOX_CONTAINER_UNSUPPORTED`). No preset uses it; derive one with `dataclasses.replace`.
 
-`register_engine(spec)` adds an `EngineSpec` to `ENGINE_SPECS` (name `^[a-z][a-z0-9_-]*$`; duplicates raise `ConfigError`). Call it from a module listed under `engine_modules` in [`.ghdag/config.yml`](#project-settings-ghdag); ghdag imports each module once per process, with the working directory on `sys.path`.
+`register_engine(spec)` adds an `EngineSpec` to `ENGINE_SPECS` (name `^[a-z][a-z0-9_-]*$`; duplicates raise `ConfigError`). An `output_adapter` class that lacks a method of `EngineOutputAdapter` raises `ConfigError` `ENGINE_SPEC_INVALID` and the engine is not registered. Call it from a module listed under `engine_modules` in [`.ghdag/config.yml`](#project-settings-ghdag); ghdag imports each module once per process, with the working directory on `sys.path`.
 
 `validate_engine_model` checks an engine / model pair without launching anything, the same check `ghdag llm` uses:
 
@@ -801,7 +801,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `LLM_ROUTE_EMPTY` | `ConfigError` | 3 | `ghdag.llm.call` with an empty `route` |
 | `LLM_PROMPT_REQUIRED` | `CliUsageError` | 2 | `ghdag llm` with no prompt argument, and stdin is a terminal or empty |
 | `ENGINE_UNKNOWN`, `MODEL_NOT_ALLOWED` | `ConfigError`, `EngineModelError` | 3 | An engine is not registered; a model is not in the allow-list or is empty |
-| `ENGINE_INPUT_MODE_INVALID`, `ENGINE_SPEC_INVALID` | `ConfigError` | 3 | An `EngineSpec` is built with an `input_mode` that is not an `InputMode` (raised when it is built), or an `output_adapter` / `permission_flag_builder` reference that is malformed, unimportable or not callable |
+| `ENGINE_INPUT_MODE_INVALID`, `ENGINE_SPEC_INVALID` | `ConfigError` | 3 | An `EngineSpec` is built with an `input_mode` that is not an `InputMode` (raised when it is built), an `output_adapter` / `permission_flag_builder` reference that is malformed, unimportable or not callable, or an output adapter class with missing methods (`register_engine` refuses it; the message lists them and a close match) |
 | `ENGINE_NAME_INVALID`, `ENGINE_ALREADY_REGISTERED` | `ConfigError` | 3 | `register_engine` with a name outside `^[a-z][a-z0-9_-]*$`, or a name already registered |
 | `ENGINE_MODULE_IMPORT_FAILED`, `CALL_OBSERVER_IMPORT_FAILED` | `ConfigError` | 3 | A module in `engine_modules` cannot be imported; a `call_observers` entry cannot be imported or is not callable |
 | `PERMISSION_INVALID` | `ConfigError` | 3 | A `sandbox`, `permission_mode` or `output_format` value outside the accepted words, empty `container_image`, `NAME=value` in `container_env`, `sandbox="readonly"` combined with bypass permissions, or `sandbox="container"` on an engine without stdin input |
@@ -828,6 +828,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `TOOLS_DIR_NOT_FOUND` | `GhdagError` | 1 | `ghdag tools list` when the `--path` directory does not exist |
 | `TOOLS_PATH_NOT_A_DIRECTORY` | `ToolRegistryError` | 3 | `ghdag tools list` (and `ToolRegistry.discover`) when `--path` exists but is not a directory |
 | `HOOKS_IMPORT_FAILED`, `HOOKS_CLASS_NOT_FOUND` | `GhdagError` | 1 | `ghdag run --hooks` cannot import the module, or finds no hook class in it |
+| `HOOKS_INCOMPLETE` | `ConfigError` | 3 | A hooks object (`DagEngine`, `ghdag run --hooks`, or a member of a chain) lacks a method of `DagHooks`; the message lists them, the hint says to inherit `AuditHooks` or `DefaultHooks` |
 | `TASK_NOT_RUNNING` | `GhdagError` | 1 | `ghdag dag cancel` when the UUID is not in `running/` and not a waiting exclusive gate |
 | `METRICS_INVALID_DATE` | `CliUsageError` | 2 | `ghdag metrics` with a `--since` / `--until` that is not `YYYY-MM-DD` |
 | `INPUT_FILE_UNREADABLE` | `GhdagError` | 1 | `ghdag metrics`, `ghdag audit-query` or `ghdag status` cannot read an input file: it is a directory, it is not readable, or it is not valid UTF-8 |
@@ -958,10 +959,10 @@ The `POST` endpoints require `Content-Type: application/json` and reject cross-s
 
 | Extension | Entry point | What you plug in |
 |---|---|---|
-| Task lifecycle | `DagHooks` (`ghdag.dag`); `ghdag run --hooks MODULE` | Implement its 11 methods (`on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_shutdown`, `check_promote_target`) or subclass `AuditHooks`, which also writes `audit.jsonl`. `on_task_records(uuid, task, node, records)` is optional: it receives the valid records a task wrote, and `DefaultHooks` / `AuditHooks` have a no-op default (notification only). The module exposes `HOOKS_CLASS`, or its first public class with `on_task_success` is used |
+| Task lifecycle | `DagHooks` (`ghdag.dag`); `ghdag run --hooks MODULE` | Implement all 13 methods (`on_task_start`, `on_task_success`, `on_task_failure`, `on_task_rejected`, `on_task_dep_failed`, `on_task_empty_result`, `on_task_cancelled`, `on_task_skipped_by_upstream`, `on_task_progress`, `on_task_records`, `on_shutdown`, `check_promote_target`, `set_engine`) or subclass `AuditHooks` (also writes `audit.jsonl`) or `ghdag.dag.hooks.DefaultHooks` (logging only) and override what you need. A hooks object that lacks a method is refused with `HOOKS_INCOMPLETE` when it is handed to `DagEngine` or loaded by `--hooks`. `on_task_records(uuid, task, node, records)` receives the valid records a task wrote (notification only). The module exposes `HOOKS_CLASS`, or its first public class with `on_task_success` is used |
 | Handler context | workflow `context_hook` | Shell command that prints a JSON object (schema `context-hook-output`) merged into template variables before enqueue |
 | Order text | `OrderBuilder` (`ghdag.pipeline`) on `TaskQueue` | `build_order(step_id, context) -> str`; swaps or extends how step templates become order files |
-| Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter implements `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error` and `classify_failure`. Subclass `EngineOutputAdapterBase` (`ghdag.llm`), which gives a default for all eleven methods. Five are optional: `command_streams` (the command has the flags for stream output), `extract_result_event_count` (count of result events), `reconstruct_stream_text` (body rebuilt from stream-json), `usage_probe_argv` (command for the quota probe) and `quota_windows_from_usage` (windows parsed from its output). An inherited default behaves like a missing method |
+| Engines | `register_engine`, `EngineSpec`, `EngineOutputAdapter` (`ghdag.llm`); `engine_modules` in `.ghdag/config.yml` | Register an `EngineSpec` from a module listed in the project settings; the adapter class implements all twelve methods of `EngineOutputAdapter`: `extract_result_text`, `extract_token_usage`, `extract_quota_windows`, `extract_session_id`, `extract_error`, `classify_failure` and the six below. `register_engine` refuses a class that lacks one (`ENGINE_SPEC_INVALID`). Subclass `EngineOutputAdapterBase` (`ghdag.llm`), which gives a default for every method. Six have a useful default: `command_streams` (the command has the flags for stream output), `extract_result_event_count` (count of result events), `reconstruct_stream_text` (body rebuilt from stream-json), `usage_probe_argv` (command for the quota probe) and `quota_windows_from_usage` (windows parsed from its output) and `extract_final_text` (last assistant utterance). An inherited default behaves like a missing method |
 | Issue backend | `ForgePort` (`ghdag.forge`); `forge` in `.ghdag/config.yml` | `GitHubClient` (`github`, default) and `LocalForge` (`local`, with `forge_root`) implement it |
 | UI strings and state labels | `.ghdag/language.yml` | YAML language pack loaded at process start |
 | Capacity / pause | `ghdag quota drain` / `ghdag quota resume` | Stop or allow new launches per engine without stopping the runner |
@@ -1134,6 +1135,7 @@ Every Python module under `src/ghdag/`.
 | `core/models/metrics.py` | `TaskMetrics`, `TokenUsage`, `FailureClass`, `QuotaWindow` |
 | `core/models/workflow.py` | Workflow YAML dataclasses |
 | `core/ports/__init__.py` | Exports `ForgePort` |
+| `core/ports/contract.py` | `protocol_methods`, `require_methods`: completeness check of an adapter class or hooks object against its Protocol |
 | `core/ports/dag_hooks.py` | `DagHooks` Protocol |
 | `core/ports/forge.py` | `ForgePort` Protocol |
 | `core/ports/order.py` | `OrderBuilder` Protocol |
@@ -1195,8 +1197,8 @@ Every Python module under `src/ghdag/`.
 | `llm/quota_probe.py` | `probe_quota_windows`: one-shot CLI probe for quota usage windows (`QuotaProbeUnsupportedError`) |
 | `llm/registry.py` | `register_engine`, `load_engine_modules`: engine registration and module loading |
 | `llm/session.py` | `SessionRecord`, `SessionStore` |
-| `llm/adapters/__init__.py` | `get_output_adapter`, `EngineOutputAdapterBase` re-export |
-| `llm/adapters/base.py` | `EngineOutputAdapterBase` and the optional-method lookup |
+| `llm/adapters/__init__.py` | `get_output_adapter`, `resolve_output_adapter_class`, `EngineOutputAdapterBase` re-export |
+| `llm/adapters/base.py` | `EngineOutputAdapterBase` and `overrides_adapter_default` |
 | `llm/adapters/claude_json.py` | claude JSON / stream-json output adapter |
 | `llm/adapters/codex.py` | codex `--json` output adapter |
 | `llm/adapters/codex_jsonl.py` | codex JSONL stream helpers |

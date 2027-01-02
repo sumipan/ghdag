@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import IO
 
 from ghdag.core.exceptions import ConfigError, RunnerLockedError
+from ghdag.core.ports.contract import require_methods
 from ghdag.core.vocabulary import (
     DONE_CANCELLED,
     DONE_DEP_FAILED,
@@ -33,7 +34,7 @@ from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
 from ._util import _extract_tee_target, _runner_state_dir, skip_downstream_reason
 from .circuit_breaker import CircuitBreakerPolicy
 from .fanout_manager import FanOutManager
-from .hooks import DagHooks, DefaultHooks
+from .hooks import HOOKS_INCOMPLETE_HINT, DagHooks, DefaultHooks
 from .models import DagConfig, Task
 from .parser import validate_dependencies
 from .task_launcher import TaskLauncher
@@ -43,6 +44,14 @@ logger = logging.getLogger(__name__)
 
 class DagEngine:
     def __init__(self, config: DagConfig, hooks: DagHooks | None = None) -> None:
+        if hooks is not None:
+            require_methods(
+                hooks,
+                DagHooks,
+                kind="hooks class",
+                code="HOOKS_INCOMPLETE",
+                hint=HOOKS_INCOMPLETE_HINT,
+            )
         self._config = config
         if hooks is None:
             self._hooks: DagHooks = DefaultHooks()
@@ -555,12 +564,13 @@ class DagEngine:
                 if origin is None:
                     continue
                 source_uuid, reason = origin
-                hook = getattr(self._hooks, "on_task_skipped_by_upstream", None)
                 state_mark_done_after(
                     self._config.exec_done_dir,
                     uuid,
                     DONE_SKIPPED_BY_UPSTREAM,
-                    lambda: hook(uuid, task, source_uuid, reason) if callable(hook) else None,
+                    lambda: self._hooks.on_task_skipped_by_upstream(
+                        uuid, task, source_uuid, reason
+                    ),
                 )
                 known_done.add(uuid)
                 known_skipped.add(uuid)

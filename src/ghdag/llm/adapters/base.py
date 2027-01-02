@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
 from ghdag.core.models.metrics import FailureClass, QuotaWindow, TokenUsage
-from ghdag.core.ports.output import EngineError
+from ghdag.core.ports.output import EngineError, EngineOutputAdapter
 
-__all__ = ["EngineOutputAdapterBase", "optional_adapter_method"]
+__all__ = ["EngineOutputAdapterBase", "overrides_adapter_default"]
 
 
 class EngineOutputAdapterBase:
@@ -63,14 +60,17 @@ class EngineOutputAdapterBase:
         """Default: ``()`` (the windows are read with ``extract_quota_windows``)."""
         return ()
 
+    def extract_final_text(self, stdout: bytes, stderr: bytes) -> bytes | None:
+        """Default: ``None`` (the last assistant utterance is not supported)."""
+        return None
 
-def optional_adapter_method(adapter: object, name: str) -> Callable[..., Any] | None:
-    """Return the adapter's own implementation of an optional method, or None.
 
-    None when the attribute is missing, or when the adapter is an
-    EngineOutputAdapterBase and the method is the base-class default.
+def overrides_adapter_default(adapter: EngineOutputAdapter, name: str) -> bool:
+    """Whether the adapter implements *name* itself instead of the base-class default.
+
+    False only when the adapter is an EngineOutputAdapterBase and the method is
+    the base-class function.
     """
     if isinstance(adapter, EngineOutputAdapterBase):
-        if getattr(type(adapter), name, None) is getattr(EngineOutputAdapterBase, name, None):
-            return None
-    return getattr(adapter, name, None)
+        return getattr(type(adapter), name) is not getattr(EngineOutputAdapterBase, name)
+    return True

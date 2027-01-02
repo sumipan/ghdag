@@ -114,26 +114,22 @@ _RESUME_ERROR_RE = re.compile(
 def _command_supports_streaming(engine: str | None, command: str) -> bool:
     """Whether the command has the flags required for stream output."""
     from ghdag.llm.adapters import get_output_adapter
-    from ghdag.llm.adapters.base import optional_adapter_method
 
     if not isinstance(engine, str):
         return False
     adapter = get_output_adapter(engine)
-    command_streams = optional_adapter_method(adapter, "command_streams")
-    if command_streams is None:
-        return False
-    return bool(command_streams(command))
+    return bool(adapter.command_streams(command))
 
 
 def _engine_emits_stream_events(engine: str | None) -> bool:
     """Whether the engine can append per-line events to jobs/events on the DAG path."""
     from ghdag.llm.adapters import get_output_adapter
-    from ghdag.llm.adapters.base import optional_adapter_method
+    from ghdag.llm.adapters.base import overrides_adapter_default
 
     if not isinstance(engine, str):
         return False
     adapter = get_output_adapter(engine)
-    return optional_adapter_method(adapter, "command_streams") is not None
+    return overrides_adapter_default(adapter, "command_streams")
 
 
 def _should_use_line_reader(engine: str | None, command: str, annotations: dict) -> bool:
@@ -470,9 +466,7 @@ class TaskLauncher:
         )
 
     def _report_orphan_cancelled(self, uuid: str, task: Task) -> None:
-        on_cancel = getattr(self._hooks, "on_task_cancelled", None)
-        if on_cancel is not None:
-            on_cancel(uuid, task)
+        self._hooks.on_task_cancelled(uuid, task)
 
     @property
     def quota_gate(self) -> QuotaGate:
@@ -526,9 +520,7 @@ class TaskLauncher:
                 events_path = self._events_path(uuid)
 
                 def _on_event(event: dict, _uuid: str = uuid) -> None:
-                    cb = getattr(self._hooks, "on_task_progress", None)
-                    if cb is not None:
-                        cb(_uuid, event)
+                    self._hooks.on_task_progress(_uuid, event)
 
                 t_stdout = threading.Thread(
                     target=_stdout_line_reader_redacting,

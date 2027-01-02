@@ -165,3 +165,72 @@ def test_notify_call_observers_continues_after_failure():
         event,
     )
     assert calls == [("a", event), ("c", event)]
+
+
+def _adapter_spec(name, modname_):
+    return dataclasses.replace(new_spec(name), output_adapter=f"{modname_}:A")
+
+
+def test_register_engine_refuses_incomplete_adapter(tmp_path, monkeypatch, modname):
+    write_module(
+        tmp_path,
+        modname,
+        """
+        from ghdag.llm import EngineOutputAdapterBase
+        class A(EngineOutputAdapterBase):
+            usage_probe_argv = None
+        class B:
+            pass
+        """,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spec = dataclasses.replace(new_spec("zz-bad-adapter"), output_adapter=f"{modname}:B")
+    with pytest.raises(ConfigError) as ei:
+        registry.register_engine(spec)
+    assert ei.value.code == "ENGINE_SPEC_INVALID"
+    assert f"{modname}.B" in ei.value.message
+    assert "usage_probe_argv" in ei.value.message
+    assert "EngineOutputAdapterBase" in ei.value.hint
+    assert "zz-bad-adapter" not in ENGINE_SPECS
+    assert "zz-bad-adapter" not in engines.ENGINE_DEFAULTS
+
+
+def test_register_engine_suggests_misspelled_method(tmp_path, monkeypatch, modname):
+    write_module(
+        tmp_path,
+        modname,
+        """
+        from ghdag.llm import EngineOutputAdapterBase
+        class A:
+            pass
+        for _n in (
+            "extract_result_text", "extract_token_usage", "extract_quota_windows",
+            "extract_session_id", "extract_error", "classify_failure",
+            "command_streams", "extract_result_event_count", "reconstruct_stream_text",
+            "quota_windows_from_usage", "extract_final_text",
+        ):
+            setattr(A, _n, getattr(EngineOutputAdapterBase, _n))
+        A.usage_probe_arg = EngineOutputAdapterBase.usage_probe_argv
+        """,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    with pytest.raises(ConfigError) as ei:
+        registry.register_engine(_adapter_spec("zz-typo-adapter", modname))
+    assert "did you mean usage_probe_arg for usage_probe_argv?" in ei.value.message
+    assert "zz-typo-adapter" not in ENGINE_SPECS
+
+
+def test_register_engine_accepts_adapter_subclass_and_none(tmp_path, monkeypatch, modname):
+    write_module(
+        tmp_path,
+        modname,
+        """
+        from ghdag.llm import EngineOutputAdapterBase
+        class A(EngineOutputAdapterBase):
+            pass
+        """,
+    )
+    monkeypatch.syspath_prepend(str(tmp_path))
+    registry.register_engine(_adapter_spec("zz-good-adapter", modname))
+    registry.register_engine(dataclasses.replace(new_spec("zz-no-adapter"), output_adapter=None))
+    assert "zz-good-adapter" in ENGINE_SPECS and "zz-no-adapter" in ENGINE_SPECS

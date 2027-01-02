@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking
+
+- An engine output adapter or a DAG hooks object that lacks a method is now refused instead of being skipped at run time. `register_engine` raises `ENGINE_SPEC_INVALID` for an `output_adapter` class that lacks a method of `EngineOutputAdapter` (now twelve methods, including `command_streams`, `extract_result_event_count`, `reconstruct_stream_text`, `usage_probe_argv`, `quota_windows_from_usage` and `extract_final_text`). `DagEngine`, `ghdag run --hooks` and each member of a hook chain raise the new `HOOKS_INCOMPLETE` (exit code 3) for a hooks object that lacks a method of `DagHooks` (now thirteen methods, including `on_task_records` and `set_engine`). Migration: inherit `ghdag.llm.EngineOutputAdapterBase` for adapters, and `ghdag.dag.AuditHooks` or `ghdag.dag.hooks.DefaultHooks` for hooks; override only what you need. `optional_adapter_method` is replaced by `overrides_adapter_default`.
+
 ### Added
 
 - `GHDAG_REDO_MAX` is set for every launch of a step with a valid `redo` definition, the first run included. It holds the `max` of the definition (number of reruns allowed). `ghdag.dag.ENV_MAX` exports the name.

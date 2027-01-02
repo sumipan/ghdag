@@ -1,4 +1,4 @@
-"""EngineOutputAdapterBase, optional_adapter_method, and inherited-default equivalence."""
+"""EngineOutputAdapterBase, overrides_adapter_default, and inherited-default equivalence."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from ghdag.dag.task_launcher import _command_supports_streaming, _engine_emits_s
 from ghdag.llm import EngineOutputAdapterBase
 from ghdag.llm import engines, quota_probe
 from ghdag.llm.adapters import get_output_adapter
-from ghdag.llm.adapters.base import optional_adapter_method
+from ghdag.llm.adapters.base import overrides_adapter_default
 from ghdag.llm.adapters.claude_json import ClaudeJsonAdapter
 from ghdag.llm.adapters.codex import CodexAdapter
 from ghdag.llm.adapters.codex_jsonl import CodexJsonlAdapter
@@ -32,9 +32,10 @@ METHODS = (
     "reconstruct_stream_text",
     "usage_probe_argv",
     "quota_windows_from_usage",
+    "extract_final_text",
 )
 PROBE_SPEC = next(s for s in ENGINE_SPECS.values() if s.quota_probe_model is not None)
-_SIX = '''
+_TWELVE = '''
 class {name}:
     def extract_result_text(self, stdout, stderr):
         return stdout
@@ -48,6 +49,18 @@ class {name}:
         return None
     def classify_failure(self, returncode, stdout, stderr):
         return None
+    def command_streams(self, command):
+        return False
+    def extract_result_event_count(self, stdout, stderr):
+        return None
+    def reconstruct_stream_text(self, stdout):
+        return None
+    def usage_probe_argv(self):
+        return None
+    def quota_windows_from_usage(self, stdout, model):
+        return ()
+    def extract_final_text(self, stdout, stderr):
+        return None
 '''
 
 
@@ -59,21 +72,20 @@ def test_base_is_public_and_complete():
     assert isinstance(EngineOutputAdapterBase(), EngineOutputAdapter)
 
 
-def test_optional_adapter_method():
+def test_overrides_adapter_default():
     class Overrides(EngineOutputAdapterBase):
         def command_streams(self, command):
             return True
 
-    class Plain:
+    class Complete:
         def command_streams(self, command):
             return False
 
-    assert optional_adapter_method(EngineOutputAdapterBase(), "command_streams") is None
-    bound = optional_adapter_method(Overrides(), "command_streams")
-    assert bound is not None and bound("x") is True
-    assert optional_adapter_method(Overrides(), "usage_probe_argv") is None
-    assert optional_adapter_method(Plain(), "command_streams") is not None
-    assert optional_adapter_method(Plain(), "usage_probe_argv") is None
+    assert overrides_adapter_default(EngineOutputAdapterBase(), "command_streams") is False
+    assert overrides_adapter_default(Overrides(), "command_streams") is True
+    assert overrides_adapter_default(Overrides(), "usage_probe_argv") is False
+    assert overrides_adapter_default(Complete(), "command_streams") is True
+    assert overrides_adapter_default(Complete(), "usage_probe_argv") is True
 
 
 @pytest.mark.parametrize(
@@ -104,13 +116,15 @@ def _inherit_src():
 
 
 def _plain_src():
-    return _SIX.format(name="A", windows="()")
+    return _TWELVE.format(name="A", windows="()")
 
 
 @pytest.mark.parametrize("source", [_inherit_src, _plain_src], ids=["inherits", "plain"])
 def test_inherited_default_equals_missing_method(tmp_path, monkeypatch, source):
     name = _register(tmp_path, monkeypatch, "zz-" + source.__name__.strip("_"), source(), "A")
-    assert _engine_emits_stream_events(name) is False
+    # A complete adapter that does not inherit the base implements
+    # command_streams itself, so it counts as streaming-capable.
+    assert _engine_emits_stream_events(name) is (source is _plain_src)
     assert _command_supports_streaming(name, "cmd") is False
 
     captured = {}

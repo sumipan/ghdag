@@ -11,7 +11,12 @@ from .models import Task
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["DagHooks", "DefaultHooks"]
+__all__ = ["DagHooks", "DefaultHooks", "HOOKS_INCOMPLETE_HINT"]
+
+HOOKS_INCOMPLETE_HINT = (
+    "inherit ghdag.dag.AuditHooks (writes audit.jsonl) or "
+    "ghdag.dag.hooks.DefaultHooks (logging only); override only the methods you need"
+)
 
 
 class DefaultHooks:
@@ -58,4 +63,8 @@ class DefaultHooks:
         Opt-in: only returns a non-None value when a hook subclass overrides this.
         Callers must never auto-promote without an explicit non-None return value.
         """
+        return None
+
+    def set_engine(self, engine: object) -> None:
+        """Receive the DagEngine before it runs; the default does nothing."""
         return None

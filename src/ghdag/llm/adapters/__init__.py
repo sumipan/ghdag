@@ -7,7 +7,7 @@ and TokenUsage from an engine-specific stdout format.
 from __future__ import annotations
 
 import importlib
-from typing import Protocol, cast, runtime_checkable
+from typing import cast
 
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.exceptions import ConfigError
@@ -22,23 +22,17 @@ class _PassthroughAdapter(EngineOutputAdapterBase):
 _DEFAULT_ADAPTER = _PassthroughAdapter()
 
 
-@runtime_checkable
-class _FinalTextCapability(Protocol):
-    def extract_final_text(self, stdout: bytes, stderr: bytes) -> bytes | None: ...
-
-
 def extract_final_text(
     adapter: EngineOutputAdapter,
     stdout: bytes,
     stderr: bytes,
 ) -> bytes | None:
     """Return the last assistant utterance when the adapter supports it, else ``None``."""
-    if isinstance(adapter, _FinalTextCapability):
-        return adapter.extract_final_text(stdout, stderr)
-    return None
+    return adapter.extract_final_text(stdout, stderr)
 
 
-def _load_output_adapter(ref: str) -> EngineOutputAdapter:
+def resolve_output_adapter_class(ref: str) -> type:
+    """Resolve a ``module.path:ClassName`` ref to the adapter class."""
     module_path, _, class_name = ref.partition(":")
     if not module_path or not class_name:
         raise ConfigError(
@@ -46,9 +40,26 @@ def _load_output_adapter(ref: str) -> EngineOutputAdapter:
             code="ENGINE_SPEC_INVALID",
             hint="use module.path:ClassName for output_adapter",
         )
-    module = importlib.import_module(module_path)
-    adapter_cls = getattr(module, class_name)
-    return cast(EngineOutputAdapter, adapter_cls())
+    try:
+        module = importlib.import_module(module_path)
+    except ImportError as exc:
+        raise ConfigError(
+            f"cannot import output_adapter module {module_path!r}: {exc}",
+            code="ENGINE_SPEC_INVALID",
+            hint="use an importable module.path:ClassName for output_adapter",
+        ) from exc
+    adapter_cls = getattr(module, class_name, None)
+    if not isinstance(adapter_cls, type):
+        raise ConfigError(
+            f"output_adapter {ref!r}: {module_path!r} has no class {class_name!r}",
+            code="ENGINE_SPEC_INVALID",
+            hint="use module.path:ClassName for output_adapter",
+        )
+    return adapter_cls
+
+
+def _load_output_adapter(ref: str) -> EngineOutputAdapter:
+    return cast(EngineOutputAdapter, resolve_output_adapter_class(ref)())
 
 
 def get_output_adapter(engine: str | None) -> EngineOutputAdapter:
@@ -69,4 +80,5 @@ __all__ = [
     "EngineOutputAdapterBase",
     "get_output_adapter",
     "extract_final_text",
+    "resolve_output_adapter_class",
 ]
