@@ -20,6 +20,7 @@ from ghdag.core.vocabulary import (
 from ghdag.io import exec_jsonl
 from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
+from ghdag.io.redact import redact_text
 from ghdag.io.done import (
     load_done_from_dir,
     load_skipped_by_upstream_from_dir,
@@ -140,7 +141,7 @@ class DagEngine:
                             line=s.lineno,
                             code=s.code,
                             message=s.message,
-                            head=s.text[:200],
+                            head=redact_text(s.text).text[:200],
                         )
                         self._recorded_skips.add(key)
                 self._tasks = {t.uuid: t for t in task_list}

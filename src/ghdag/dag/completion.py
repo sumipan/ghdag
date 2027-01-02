@@ -24,6 +24,7 @@ from ghdag.core.vocabulary import (
     PIPELINE_WAIT_SLOT,
     PIPELINE_WAIT_SLOT_INVALID,
 )
+from ghdag.io.redact import redact_text
 
 
 class CircuitAction(str, Enum):
@@ -349,7 +350,7 @@ def _nonzero_decision(
             quarantine=True,
         )
     if classified == FailureClass.INTERACTIVE_PROMPT:
-        question = facts.failure_output[:200]
+        question = redact_text(facts.failure_output).text[:200]
         return CompletionDecision(
             done=DONE_INTERACTIVE_PROMPT,
             metrics_status="failure",

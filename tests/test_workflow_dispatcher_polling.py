@@ -417,3 +417,17 @@ def test_render_live_uses_trampoline(env):
     assert "templates/s.md" in text
     assert text.startswith("python -m ghdag.workflow.render")
     assert build_live_trampoline("x", {}).startswith("python -m ghdag.workflow.render")
+
+
+def test_context_hook_logs_and_error_have_no_token(env, caplog):
+    token = "ghp_" + "A" * 36
+    script = env.tmp / "hook.py"
+    script.write_text(f"import sys\nsys.stderr.write('bad {token}')\nsys.exit(1)\n")
+    reload_with(env, 10, hook=f"{sys.executable} {script} {token}")
+    make_issue(env, "p:a-ready")
+    with caplog.at_level("DEBUG"):
+        env.disp.run(max_iterations=1)
+    assert any("context_hook" in r.getMessage() for r in caplog.records)
+    assert all(token not in r.getMessage() for r in caplog.records)
+    for rec in events(env, "dispatcher_dispatch_failed"):
+        assert token not in json.dumps(rec)

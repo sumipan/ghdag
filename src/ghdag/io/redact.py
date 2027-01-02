@@ -8,13 +8,25 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+# A whole PEM block. A line break is a real newline or its JSON escape, so a key
+# inside a JSON string is matched and the JSON stays valid. The END line is
+# optional so cut-off text is redacted up to its end.
+_PRIVATE_KEY_PATTERN = (
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"(?:(?:\r?\n|(?:\\r)?\\n)+[A-Za-z0-9+/=]+(?=\r?\n|(?:\\r)?\\n|\"|$))*"
+    r"(?:(?:\r?\n|(?:\\r)?\\n)+-----END [A-Z ]*PRIVATE KEY-----)?"
+)
+
 _DEFAULT_NAMED_PATTERNS: tuple[tuple[str, str], ...] = (
     ("xox_token", r"xox[abpr]-[A-Za-z0-9-]+"),
     ("xapp_token", r"xapp-[A-Za-z0-9-]+"),
     ("ghp", r"ghp_[A-Za-z0-9]{36}"),
-    ("github_pat", r"github_pat_[A-Za-z0-9_]{80,}"),
+    ("github_token", r"gh[os]_[A-Za-z0-9]{36,}"),
+    ("github_pat", r"github_pat_[A-Za-z0-9_]{20,}"),
     ("google_api_key", r"AIza[0-9A-Za-z_-]{35}"),
-    ("private_key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("private_key", _PRIVATE_KEY_PATTERN),
+    ("anthropic_sk", r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}"),
+    ("openai_project_sk", r"(?<![A-Za-z0-9])sk-proj-[A-Za-z0-9_-]{20,}"),
     ("openai_sk", r"sk-[A-Za-z0-9]{20,}"),
     ("aws_access_key", r"AKIA[0-9A-Z]{16}"),
     ("x_access_token_url", r"x-access-token:[^@\s]+@"),

@@ -447,3 +447,19 @@ def test_required_resume_without_session_fails_launch(tmp_path: Path) -> None:
     assert launcher.running_count == 0
     assert _done(config, uuid).startswith(DONE_RESUME_UNAVAILABLE_PREFIX)
     assert DONE_RESUME_UNAVAILABLE_PREFIX in result.read_text(encoding="utf-8")
+
+
+def test_launch_log_redacts_command_but_process_gets_raw(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    init_redact_patterns(None)
+    token = "ghp_" + "A" * 36
+    launcher, _config = _make(tmp_path)
+    out = tmp_path / "out.txt"
+    uuid, task = _task(f"echo {token} > {out}")
+    with caplog.at_level(logging.DEBUG):
+        assert launcher.launch(uuid, task) is True
+        _wait_file(out, launcher)
+    assert any("Launching" in r.getMessage() for r in caplog.records)
+    assert all(token not in r.getMessage() for r in caplog.records)
+    assert out.read_text(encoding="utf-8").strip() == token

@@ -28,6 +28,7 @@ from ghdag.io.audit import (
     write_rate_limit_audit,
 )
 from ghdag.io.audit_query import detect_correlation_bursts
+from ghdag.io.redact import redact_text
 from ghdag.pipeline.llm_pipeline import build_order_builders
 from ghdag.pipeline.order import OrderBuilder
 from ghdag.pipeline.state import build_idempotency_key
@@ -934,7 +935,7 @@ class WorkflowDispatcher:
             ContextHookError: if the hook exits non-zero or stdout is not valid JSON
         """
         full_cmd = f"{hook_cmd} {shlex.quote(str(issue_number))}"
-        logger.info("Running context_hook: %s", full_cmd)
+        logger.info("Running context_hook: %s", redact_text(full_cmd).text)
         run_kwargs: dict = {
             "shell": True,
             "capture_output": True,
@@ -945,7 +946,7 @@ class WorkflowDispatcher:
             run_kwargs["env"] = {**os.environ, "GHDAG_WORKFLOW_DIR": workflow_dir}
         result = subprocess.run(full_cmd, **run_kwargs)
         if result.returncode != 0:
-            stderr_tail = result.stderr.strip()[-_CONTEXT_HOOK_STDERR_TAIL:]
+            stderr_tail = redact_text(result.stderr.strip()).text[-_CONTEXT_HOOK_STDERR_TAIL:]
             logger.warning(
                 "context_hook failed (rc=%d): %s; fix the context_hook command",
                 result.returncode,

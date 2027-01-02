@@ -475,7 +475,7 @@ def _apply_completion_state(
                 uuid, exit_ctx.task.retry + counts.engine_retries + 1
             ),
             failure_class=FailureClass.ENGINE_ERROR,
-            stderr_excerpt=(stderr_text[:200] if stderr_text else None),
+            stderr_excerpt=(redact_text(stderr_text).text[:200] if stderr_text else None),
         )
 
 

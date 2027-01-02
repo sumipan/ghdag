@@ -531,3 +531,27 @@ def test_engine_error_result_file_has_no_secret(env):
     text = (env.tmp / "result.md").read_text()
     assert secret not in text
     assert "[REDACTED:ghp]" in text
+
+
+def test_engine_quota_error_token_not_in_quota_gate_file(env):
+    token = "ghp_" + "A" * 36
+    stdout = json.dumps(
+        {"type": "result", "is_error": True, "result": f"quota exhausted {token}"}
+    ).encode()
+    env.run(env.ctx("partial\n", engine="claude", stdout=stdout))
+    text = (env.tmp / "quota-gate.json").read_text()
+    assert "claude" in text
+    assert token not in text
+    assert "A" * 5 not in text
+
+
+def test_retry_audit_stderr_excerpt_has_no_token_fragment(env):
+    token = "ghp_" + "A" * 36
+    stderr = "e" * 190 + token
+    ctx = env.ctx("partial\n", engine="claude", returncode=1, stdout=_OVERLOADED, stderr=stderr)
+    facts, path = read_completion_facts(ctx)
+    facts = replace(facts, retry=0)
+    env.run(ctx, facts=facts, path=path)
+    (rec,) = _task_retry_records(env)
+    assert rec["stderr_excerpt"]
+    assert "A" * 5 not in rec["stderr_excerpt"]

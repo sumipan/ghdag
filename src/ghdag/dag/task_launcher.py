@@ -682,7 +682,7 @@ class TaskLauncher:
         if redo_info is not None:
             task.command = self.redo.redo_command(task.command, launch_engine, redo_info)
 
-        logger.info("Launching [%s]: %s", uuid, task.command)
+        logger.info("Launching [%s]: %s", uuid, redact_text(task.command).text)
 
         command_before_resume = task.command
         resume_resolution = apply_resume(

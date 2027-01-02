@@ -18,6 +18,7 @@ from ghdag.core.timefmt import record_now, record_utc
 from ghdag.io import audit_query as _audit_query
 from ghdag.io.atomic import atomic_write_text, file_lock
 from ghdag.io.audit import append_audit_record
+from ghdag.io.redact import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,8 @@ class QuotaGate:
     ) -> QuotaReportResult:
         engine_name = _require_non_empty(engine, "engine")
         observed = _require_aware(observed_at, "observed_at")
+        if reason:
+            reason = redact_text(reason).text
         if status not in {"available", "paused"}:
             _raise_quota_invalid(
                 "status must be 'available' or 'paused'",
@@ -1613,7 +1616,7 @@ def _audit_quota_report_skipped(
                 "schema_version": 1,
                 "event_type": "quota_report_skipped",
                 "uuid": task_uuid,
-                "line": line[:200],
+                "line": redact_text(line).text[:200],
                 "reason": reason,
                 "correlation_id": task_uuid,
                 "timestamp": record_now(),

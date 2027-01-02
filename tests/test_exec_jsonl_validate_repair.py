@@ -319,3 +319,16 @@ def test_round_trip_task_list(tmp_path):
         done_dir=tmp_path / "done",
     )
     assert exec_jsonl.parse(exec_jsonl.read(path)) == [Task(**values)]
+
+
+def test_parse_with_skipped_warnings_redact_token(caplog: pytest.LogCaptureFixture) -> None:
+    from ghdag.io.redact import init_redact_patterns
+
+    init_redact_patterns(None)
+    token = "ghp_" + "A" * 36
+    line = "{bad " + token
+    with caplog.at_level("DEBUG"):
+        _tasks, skipped = exec_jsonl.parse_with_skipped(line + "\n")
+    assert caplog.records
+    assert all(token not in r.getMessage() for r in caplog.records)
+    assert [s.text for s in skipped] == [line]

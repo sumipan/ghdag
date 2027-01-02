@@ -16,6 +16,7 @@ from ghdag.core.ports.quota import QuotaAdmissionPort
 from ghdag.io.atomic import file_lock
 from ghdag.io.audit import AuditContext, write_audit_log
 from ghdag.io.done import is_done
+from ghdag.io.redact import redact_text
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +196,7 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             message = (
                 f"Skipping invalid JSON line (repair exec.jsonl): {line}"
             )
-            logger.warning(message)
+            logger.warning(redact_text(message).text)
             skipped.append(
                 SkippedLine(
                     lineno=lineno,
@@ -210,7 +211,7 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             message = (
                 f"Skipping line that is not a JSON object (repair exec.jsonl): {line}"
             )
-            logger.warning(message)
+            logger.warning(redact_text(message).text)
             skipped.append(
                 SkippedLine(
                     lineno=lineno,
@@ -225,7 +226,7 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             message = (
                 f"Skipping line missing 'uuid' (repair exec.jsonl): {line}"
             )
-            logger.warning(message)
+            logger.warning(redact_text(message).text)
             skipped.append(
                 SkippedLine(
                     lineno=lineno,
@@ -239,7 +240,7 @@ def parse_with_skipped(text: str) -> tuple[list[Task], list[SkippedLine]]:
             message = (
                 f"Skipping line missing 'command' (repair exec.jsonl): {line}"
             )
-            logger.warning(message)
+            logger.warning(redact_text(message).text)
             skipped.append(
                 SkippedLine(
                     lineno=lineno,

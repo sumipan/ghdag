@@ -629,3 +629,21 @@ def test_first_signal_during_breaker_wait_terminates_task(tmp_path: Path) -> Non
     assert hooks.shutdowns == [signal.SIGTERM]
     assert marker(tmp_path, long_task["uuid"]) is None
     assert "interrupted_at" in (_running_json(tmp_path, long_task["uuid"]) or {})
+
+
+def test_skipped_line_audit_head_has_no_token_fragment(tmp_path: Path) -> None:
+    token = "ghp_" + "A" * 36
+    bad = "{bad " + "x" * 185 + token
+    assert bad.index(token) == 190
+    rec = quick(tmp_path, "a")
+    path = write_exec(tmp_path, rec)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(bad + "\n")
+    hooks = Hooks()
+    hooks.callbacks[("success", rec["uuid"])] = stop
+    engine = run_engine(tmp_path, hooks)
+    audit = Path(DagConfig(exec_jsonl_path=tmp_path / "exec.jsonl").audit_path)
+    recs = [json.loads(x) for x in audit.read_text().splitlines() if x]
+    skipped = [r for r in recs if r.get("event_type") == "exec_line_skipped"]
+    assert skipped
+    assert all("A" * 5 not in r["head"] for r in skipped)

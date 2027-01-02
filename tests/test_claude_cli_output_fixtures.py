@@ -25,6 +25,7 @@ _HEADER_RE = re.compile(
 )
 _FORBIDDEN_FIXTURE_RE = re.compile(
     r"(?:ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}|sk-[A-Za-z0-9]{20,}|"
+    r"sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|gh[os]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|"
     r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|/(?:work|home|Users|tmp)(?:/[A-Za-z0-9._-]+)+)"
 )
 _UNKNOWN_MODEL_BODY = (

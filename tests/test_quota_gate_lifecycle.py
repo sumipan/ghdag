@@ -310,3 +310,21 @@ def test_read_quota_reports_skips_malformed_lines(tmp_path):
     )
     reports = read_quota_reports(path)
     assert [r.op for r in reports] == ["reset_auth_strike"]
+
+
+def test_report_redacts_reason_in_state_file(gate, tmp_path):
+    token = "ghp_" + "A" * 36
+    result = pause(gate, reason=f"failed with {token}")
+    assert token not in (tmp_path / "quota.json").read_text()
+    assert token not in (result.reason or "")
+
+
+def test_skipped_report_line_cut_leaves_no_fragment(gate, tmp_path):
+    audit = tmp_path / "audit.jsonl"
+    token = "ghp_" + "A" * 36
+    line = "{bad " + "x" * 185 + token
+    assert line.index(token) == 190
+    apply_task_reports(gate, [line], task_uuid="u-1", audit_path=audit)
+    rec = read_jsonl(audit)[0]
+    assert rec["event_type"] == "quota_report_skipped"
+    assert "A" * 5 not in rec["line"]

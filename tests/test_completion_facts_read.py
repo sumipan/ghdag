@@ -317,3 +317,17 @@ def test_engine_error_message_is_read_from_raw_stdout(tmp_path):
     facts, _ = read_completion_facts(ctx)
     assert facts.engine_error is not None
     assert facts.engine_error.message == f"overloaded {SECRET}"
+
+
+def test_interactive_prompt_message_has_no_token_fragment(tmp_path):
+    from ghdag.dag.completion import decide_completion
+
+    token = "ghp_" + "A" * 36
+    text = "p" * 189 + " " + token + " Which file should I edit?"
+    stdout = json.dumps({"type": "result", "result": text}).encode()
+    ctx = make_ctx(tmp_path, None, engine="claude", returncode=1, stdout=stdout)
+    facts, _ = read_completion_facts(ctx)
+    assert facts.failure_class == FailureClass.INTERACTIVE_PROMPT
+    decision = decide_completion(facts, max_retry=1, task_timeout=None)
+    assert decision.hook is not None and decision.hook.message
+    assert "A" * 5 not in decision.hook.message
