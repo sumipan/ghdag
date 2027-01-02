@@ -732,7 +732,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `RecoverError` | `GhdagError` | `RECOVER_NOT_POSSIBLE` | 1 | `ghdag.dag.recover` | A recover plan, or its execution, is not possible |
 | `ToolRegistryError` | `GhdagError` | `TOOL_REGISTRY_INVALID` | 3 | `ghdag.tool.exceptions` | Tool definition naming violation, duplicate name, a file that fails to import, or a missing or invalid module-level tool variable |
 | `OwnershipError` | `GhdagError`, `ValueError` | `VCS_OWNERSHIP` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A sink path is absolute, contains `..` or is outside `allow_prefixes`, no paths were given, or the commit subject does not start with `<owner>(` |
-| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, a leftover rebase state has unmerged paths, or local changes block the rebased branch |
+| `GitCommandError` | `GhdagError`, `RuntimeError` | `GIT_COMMAND_FAILED` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | A git command inside a sink failed, a rebase refused to start, a leftover rebase state has unmerged paths, local changes block the rebased branch, or a local file could not be saved to `inbox/` after a rebase conflict |
 | `ConflictError` | `GhdagError`, `RuntimeError` | `VCS_CONFLICT` | 1 | `ghdag.vcs.sink` (public: `ghdag.vcs`) | The rebase onto the remote conflicted; the local versions were saved under `inbox/` (`inbox_paths`) |
 
 ### CLI exit codes
@@ -904,8 +904,9 @@ Domain failures return `isError: true` with a `GhdagError.to_dict()` body, other
 A sink commits fixed path prefixes for one owner. `.ghdag/vcs.yml` is described by `ghdag schema show vcs-config` ([VCS sink config](#vcs-sink-config-vcsyml)); `get_sink(name)` returns a `NullSink` when the file is absent.
 
 - `commit(paths, message)` accepts only relative paths under `allow_prefixes`, with no `..`, and a subject starting `<owner>(`; otherwise `OwnershipError` is raised before git runs.
+- Each `allow_prefixes` entry is a directory (or one file) inside the repository: `docs` and `docs/` mean the same and do not match `docs-private/`; `.` is the whole repository.
 - It commits only those paths with `Layer:` and `Host:` trailers, then fetches and pushes directly when the remote has not moved; otherwise it rebases in a temporary linked work tree and moves the branch with `git reset --keep`, without stashing (a local change to a file that the incoming commits also change stops the call with `GitCommandError`). A rejected push is retried twice. Sinks on one repository take turns through a lock file. Nothing to commit returns `CommitResult(skipped=True, reason="no changes")`. The push policy is `immediate`, `debounce:<sec>` or `manual`, and `flush()` pushes what was held back.
-- A rebase conflict saves the local files under `<repo_root>/inbox/`, resets to the remote and raises `ConflictError` (`inbox_paths`). Audit events are `vcs_commit`, `vcs_skipped` and `vcs_conflict`.
+- A rebase conflict saves the local files under `<repo_root>/inbox/`, resets to the remote and raises `ConflictError` (`inbox_paths`). When a local file cannot be saved to `inbox/`, the sink raises `GitCommandError` and leaves the branch and work tree as they were. Audit events are `vcs_commit`, `vcs_skipped` and `vcs_conflict`.
 - A rebase left by an interrupted run is cleared with `git rebase --quit` before staging; the result has `recovered_rebase=True` and `autostash_ref` (restore with `git stash apply <sha>`). With unmerged paths the sink raises `GitCommandError` and changes nothing.
 
 ```python

@@ -46,7 +46,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Path prefixes the sink may commit."
+          "description": "Directories (or single files) inside the repository the sink may commit; \"docs\" and \"docs/\" are the same, \".\" is the whole repository."
         },
         "remote": {
           "type": "string",

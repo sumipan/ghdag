@@ -191,6 +191,14 @@ class NullSink:
         return CommitResult(committed=False, pushed=False, skipped=True, reason=self.reason)
 
 
+def _under_prefix(path: str, prefix: str) -> bool:
+    """True if path is the prefix itself or inside it as a directory."""
+    if prefix == ".":
+        return True
+    base = prefix.rstrip("/")
+    return path == base or path.startswith(base + "/")
+
+
 class GitSink:
     """Commit a fixed set of owned paths to one repository and sync with its remote."""
 
@@ -351,7 +359,7 @@ class GitSink:
                     f"path must be relative to repo_root without '..': {p!r}",
                     hint="paths must be relative to repo_root without '..'",
                 )
-            if not any(prefix == "." or p.startswith(prefix) for prefix in self.allow_prefixes):
+            if not any(_under_prefix(p, prefix) for prefix in self.allow_prefixes):
                 raise OwnershipError(
                     f"path {p!r} is outside allow_prefixes {list(self.allow_prefixes)} "
                     f"of sink {self.name!r}",
@@ -505,6 +513,16 @@ class GitSink:
         self._git("rebase", "--quit")
         return _Recovery(True, autostash or None)
 
+    def _changed_since(self, upstream: str) -> list[tuple[str, str]]:
+        """Return (status letter, path) pairs changed between upstream and HEAD."""
+        out = self._git(
+            "diff", "-z", "--no-renames", "--name-status", f"{upstream}...HEAD"
+        ).stdout
+        fields = out.split("\0")
+        if fields and fields[-1] == "":
+            fields.pop()
+        return [(fields[i][:1], fields[i + 1]) for i in range(0, len(fields) - 1, 2)]
+
     def _handle_rebase_failure(
         self,
         upstream: str,
@@ -528,23 +546,41 @@ class GitSink:
                 f"git rebase failed: {_first_line(rebase.stderr or rebase.stdout)}",
                 hint=f"run 'git rebase {upstream}' in {self.repo_root} to see the full stderr",
             )
-        changed = self._git("diff", "--name-only", f"{upstream}...HEAD").stdout.split()
+        changed = self._changed_since(upstream)
         inbox = self.repo_root / "inbox"
         stamp = file_stamp(datetime.now().astimezone(), FILE_STAMP_LOCAL_T)
         saved: list[Path] = []
-        for rel in changed:
+        for status, rel in changed:
+            if status == "D":
+                continue  # deleted in HEAD: nothing to save
             show = subprocess.run(
                 ["git", "show", f"HEAD:{rel}"],
                 cwd=self.repo_root,
                 env={k: v for k, v in os.environ.items() if k not in _GIT_ENV_STRIP},
                 capture_output=True,
             )
+            reason: str | None = None
             if show.returncode != 0:
-                continue  # deleted in HEAD: nothing to save
-            inbox.mkdir(parents=True, exist_ok=True)
-            dest = inbox / f"{stamp}-{rel.replace('/', '__')}"
-            dest.write_bytes(show.stdout)
-            saved.append(dest)
+                reason = _first_line(show.stderr.decode("utf-8", errors="replace"))
+            else:
+                dest = inbox / f"{stamp}-{rel.replace('/', '__')}"
+                try:
+                    inbox.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(show.stdout)
+                except OSError as exc:
+                    reason = str(exc)
+                else:
+                    saved.append(dest)
+            if reason is not None:
+                raise GitCommandError(
+                    f"rebase onto {upstream} conflicted and the local version of {rel!r} "
+                    f"could not be saved to inbox/: {reason}",
+                    hint=(
+                        "the local commit is still on the branch and the work tree is unchanged; "
+                        f"run 'git rebase {upstream}' in {self.repo_root} and resolve the "
+                        "conflict by hand"
+                    ),
+                )
         self._git("reset", "--keep", upstream)
         raise ConflictError(
             f"rebase onto {upstream} conflicted; saved {len(saved)} file(s) to inbox/",
