@@ -932,7 +932,7 @@ print(sink.commit(["docs/entry.md"], "docs(entry): add entry"))
 | `GET /api/correlation-bursts` | The busiest correlation IDs (`hours` 1, `top_n` 20) |
 | `POST /api/retry`, `POST /api/stop` | Body `{"uuid": "..."}`: delete the done marker, or write the cancel marker; `404` when there is no such task |
 
-The `POST` endpoints require `Content-Type: application/json` and reject cross-site requests. No endpoint sends CORS headers.
+The `POST` endpoints require `Content-Type: application/json` and reject cross-site requests. They also answer `403` unless the `Host` header names a loopback name (`localhost`, `127.0.0.0/8`, `::1`) or the `--host` value; a wildcard `--host` (`0.0.0.0`, `::`) allows loopback names only. No endpoint sends CORS headers.
 
 ### Quota state (`quota-gate.json`)
 

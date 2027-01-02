@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 import pytest
@@ -142,3 +143,23 @@ def test_build_rows_skips_broken_and_non_object_lines(tmp_path):
     assert order == [UUID_A, UUID_B]
     assert [r.uuid for r in rows] == [UUID_A, UUID_B]
     assert set(tasks) == {UUID_A, UUID_B}
+
+
+def test_build_rows_skips_non_string_uuid_or_command(tmp_path, caplog):
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    rec_a = {"uuid": UUID_A, "command": CMD_A, "depends": []}
+    rec_b = {"uuid": UUID_B, "command": CMD_B, "depends": []}
+    bad = [{"uuid": UUID_C, "command": None}, {"uuid": None, "command": CMD_C}]
+    (jobs / "exec.jsonl").write_text(
+        "".join(json.dumps(r) + "\n" for r in [rec_a, *bad, rec_b]),
+        encoding="utf-8",
+    )
+    with caplog.at_level(logging.WARNING, logger="ghdag.ui.monitor"):
+        rows, _, order = build_rows(tmp_path)
+    assert order == [UUID_A, UUID_B]
+    assert [r.uuid for r in rows] == [UUID_A, UUID_B]
+    warnings = [r for r in caplog.records if r.name == "ghdag.ui.monitor"]
+    assert len(warnings) == 1
+    msg = warnings[0].getMessage()
+    assert "2 record(s)" in msg and str(jobs / "exec.jsonl") in msg

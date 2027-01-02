@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `pr_merge` no longer deletes a branch of the base repository when the pull request comes from a fork.
 - Creating `POST` calls (issues, comments, pull requests and so on) are not repeated after a failure with an unknown outcome; the error carries a hint.
 - A 403 or 429 with `Retry-After` now raises `RateLimitError` and is waited for within `rate_limit_max_wait_sec`.
+- `ghdag ui`: `POST /api/retry` and `POST /api/stop` now check the `Host` header. Requests sent under any host name other than a loopback name (`localhost`, `127.0.0.0/8`, `::1`) or the `--host` value are refused with `403`, which closes DNS rebinding from another site.
+- `ghdag ui`: `/api/rows` and `/api/stream` no longer fail for the whole file when a record has a `uuid` or `command` that is not a string (for example `null`). Those records are skipped and one warning names the file and the count.
 
 ## 0.171.3 - 2027-01-02
 

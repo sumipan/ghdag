@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.resources
+import ipaddress
 import json
 import logging
 import math
@@ -181,12 +182,63 @@ def _request_cancel(repo_root: Path, uuid: str) -> tuple[bool, str]:
         return False, str(e)
 
 
+def _host_name_from_header(value: str) -> str | None:
+    """Return the lowercased host name of a Host header, or None when malformed."""
+    value = value.strip()
+    if not value:
+        return None
+    if value.startswith("["):
+        end = value.find("]")
+        if end < 0:
+            return None
+        name = value[1:end]
+        rest = value[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port = rest[1:]
+            if not (port.isascii() and port.isdigit()):
+                return None
+        try:
+            ipaddress.IPv6Address(name)
+        except ValueError:
+            return None
+        return name.lower()
+    if value.count(":") > 1:
+        return None
+    name, sep, port = value.partition(":")
+    if sep and not (port.isascii() and port.isdigit()):
+        return None
+    if not name or "]" in name:
+        return None
+    return name.lower()
+
+
+def _is_allowed_host(name: str, bind_host: str | None) -> bool:
+    """True for loopback names and for the configured (non-wildcard) bind host."""
+    if name == "localhost":
+        return True
+    try:
+        if ipaddress.ip_address(name).is_loopback:
+            return True
+    except ValueError:
+        pass
+    if bind_host is None:
+        return False
+    configured = bind_host.strip().lower().strip("[]")
+    if configured in ("", "0.0.0.0", "::"):
+        return False
+    return name == configured
+
+
 class _Handler(BaseHTTPRequestHandler):
     repo_root: Path
     poll_interval: float
     max_visible: int
     github_base_url: str | None
     language_pack: LanguagePack | None = None
+    # Host name the server was launched with. None means loopback names only.
+    bind_host: str | None = None
 
     def log_message(self, format, *args):
         logger.debug(format, *args)
@@ -281,6 +333,11 @@ class _Handler(BaseHTTPRequestHandler):
                 415,
                 {"ok": False, "error": "Unsupported Media Type"},
             )
+            return True
+
+        host_name = _host_name_from_header(self.headers.get("Host", ""))
+        if host_name is None or not _is_allowed_host(host_name, self.bind_host):
+            self._send_json_response(403, {"ok": False, "error": "Forbidden"})
             return True
 
         origin = self.headers.get("Origin")
@@ -481,6 +538,7 @@ def run_server(
     _Handler.poll_interval = poll_interval
     _Handler.max_visible = max_visible
     _Handler.github_base_url = _get_github_base_url(repo_root)
+    _Handler.bind_host = host
 
     class _ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
         daemon_threads = True

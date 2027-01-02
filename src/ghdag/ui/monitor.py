@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
 from collections import defaultdict
@@ -30,6 +31,8 @@ from ghdag.pipeline.status import (
     state_label,
     task_status,
 )
+
+logger = logging.getLogger(__name__)
 
 QUEUE_TS = re.compile(r"(?:queue|jobs)/(\d{14})")
 
@@ -365,9 +368,15 @@ def _parse_exec_jsonl(path: str) -> tuple[dict[str, MonitorTask], list[str]]:
     file_order: list[str] = []
     records, _ = read_jsonl(path)
 
+    skipped = 0
     for data in records:
-        uuid = data.get("uuid", "").strip()
-        command = data.get("command", "").strip()
+        uuid_raw = data.get("uuid", "")
+        command_raw = data.get("command", "")
+        if not isinstance(uuid_raw, str) or not isinstance(command_raw, str):
+            skipped += 1
+            continue
+        uuid = uuid_raw.strip()
+        command = command_raw.strip()
         if not uuid or not command:
             continue
         depends_raw = data.get("depends", [])
@@ -395,6 +404,11 @@ def _parse_exec_jsonl(path: str) -> tuple[dict[str, MonitorTask], list[str]]:
             model=model,
         )
 
+    if skipped:
+        logger.warning(
+            "skipped %d record(s) with a non-string uuid or command in %s; fix or remove those records",
+            skipped, path,
+        )
     return tasks, file_order
 
 

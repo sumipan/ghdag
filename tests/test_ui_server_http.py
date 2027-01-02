@@ -26,7 +26,7 @@ TOOL_PATH = "/tmp/some/file.py"
 
 
 @pytest.fixture
-def base_url(tmp_path):
+def served(tmp_path):
     jobs = tmp_path / "jobs"
     for sub in ("done", "running", "events"):
         (jobs / sub).mkdir(parents=True)
@@ -60,11 +60,16 @@ def base_url(tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}"
+        yield f"http://127.0.0.1:{server.server_address[1]}", Handler
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.fixture
+def base_url(served):
+    return served[0]
 
 
 def _get_json(url):
@@ -162,3 +167,66 @@ def test_api_rows_state_filter_and_unknown_route(base_url):
     exc.value.close()
     assert exc.value.code == 404
     assert _post(base_url, "/nope", {}) == 404
+
+
+def _post_with_host(base, path, body, host, extra=None):
+    """POST with an explicit Host header (urllib keeps a caller-set Host)."""
+    return _post(base, path, body, headers={"Host": host, **(extra or {})})
+
+
+@pytest.mark.parametrize("with_origin", [True, False])
+def test_foreign_host_retry_is_forbidden(base_url, tmp_path, with_origin):
+    done = tmp_path / "jobs" / "done" / UUID_A
+    extra = {"Origin": "http://evil.example:8080"} if with_origin else None
+    status = _post_with_host(base_url, "/api/retry", {"uuid": UUID_A},
+                             "evil.example:8080", extra)
+    assert status == 403
+    assert done.exists()
+
+
+@pytest.mark.parametrize("with_origin", [True, False])
+def test_foreign_host_stop_is_forbidden(base_url, tmp_path, with_origin):
+    extra = {"Origin": "http://evil.example:8080"} if with_origin else None
+    status = _post_with_host(base_url, "/api/stop", {"uuid": UUID_B},
+                             "evil.example:8080", extra)
+    assert status == 403
+    assert not (tmp_path / "jobs" / "cancel" / UUID_B).exists()
+
+
+@pytest.mark.parametrize("host", ["[::1", "host:abc", "::1", ":80", "[::1]x"])
+def test_malformed_host_is_forbidden(base_url, tmp_path, host):
+    assert _post_with_host(base_url, "/api/stop", {"uuid": UUID_B}, host) == 403
+    assert not (tmp_path / "jobs" / "cancel" / UUID_B).exists()
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1:8080", "localhost:8080", "LOCALHOST", "[::1]:8080", "127.0.0.5"],
+)
+def test_loopback_host_is_allowed(base_url, tmp_path, host):
+    assert _post_with_host(base_url, "/api/stop", {"uuid": UUID_B}, host) == 200
+    assert (tmp_path / "jobs" / "cancel" / UUID_B).exists()
+
+
+def test_configured_bind_host_is_allowed(served, tmp_path):
+    base, handler = served
+    handler.bind_host = "ghdag.internal"
+    assert _post_with_host(base, "/api/stop", {"uuid": UUID_B}, "ghdag.internal:9000") == 200
+    assert _post_with_host(base, "/api/retry", {"uuid": UUID_A}, "evil.example") == 403
+
+
+@pytest.mark.parametrize("wildcard", ["0.0.0.0", "::", ""])
+def test_wildcard_bind_host_does_not_widen(served, tmp_path, wildcard):
+    base, handler = served
+    handler.bind_host = wildcard
+    assert _post_with_host(base, "/api/stop", {"uuid": UUID_B}, wildcard or "evil.example") == 403
+    assert _post_with_host(base, "/api/stop", {"uuid": UUID_B}, "evil.example") == 403
+    assert _post_with_host(base, "/api/stop", {"uuid": UUID_B}, "127.0.0.1") == 200
+
+
+def test_api_rows_skips_null_command_record(base_url, tmp_path):
+    exec_path = tmp_path / "jobs" / "exec.jsonl"
+    with exec_path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps({"uuid": "dddddddd-0000-0000-0000-000000000004", "command": None}) + "\n")
+    status, rows = _get_json(base_url + "/api/rows")
+    assert status == 200
+    assert {r["uuid"] for r in rows} == {UUID_A, UUID_B, UUID_C}
