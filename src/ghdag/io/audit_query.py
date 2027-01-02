@@ -481,9 +481,9 @@ def find_audit_gaps(
     unlinks markers); markers older than the oldest record read (every marker
     when no record was read); markers within 60 seconds of ``now``; markers
     whose body is ``ORPHAN_ARCHIVED`` or ``SKIPPED_MISSING_INPUT``, which have
-    no record by design. Markers written by ``maintenance.repair_jobs_done``
-    (``0``, ``REJECTED_FINAL``, ``EMPTY_RESULT``) have no record and cannot be
-    told from real markers, so they are reported as ``done_without_terminal``.
+    no record by design. A marker written by hand or by another tool with no
+    matching record (``0``, ``REJECTED_FINAL``, ``EMPTY_RESULT``) cannot be told
+    from a real marker, so it is reported as ``done_without_terminal``.
 
     ``since`` (epoch seconds) keeps kind 1 only if its last start is at or
     after it, and kind 2 only if the marker mtime is at or after it.

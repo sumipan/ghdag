@@ -768,7 +768,7 @@ Codes that a class does not carry as its default. The exception is the type rais
 | `FORGE_UNKNOWN` | `ConfigError` | 3 | `forge` in `.ghdag/config.yml` is neither `github` nor `local` |
 | `FORGE_ROOT_MISSING` | `ConfigError` | 3 | `forge: local` without `forge_root` in `.ghdag/config.yml` |
 | `FORGE_REPO_MISSING` | `GhdagError` | 1 | No repository: no `repo` argument and no `repositories` in `.ghdag/config.yml` |
-| `FORGE_REPO_INVALID`, `FORGE_CLOSE_REASON_INVALID`, `LOCAL_FORGE_NUMBER_INVALID` | `ConfigError` | 3 | A repository is not `owner/repo`; an Issue close reason is not allowed; a `LocalForge` number is below 1 |
+| `FORGE_REPO_INVALID`, `FORGE_CLOSE_REASON_INVALID` | `ConfigError` | 3 | A repository is not `owner/repo`; an Issue close reason is not allowed |
 | `GITHUB_NODE_ID_MISSING` | `GitHubGraphQLError` | 4 | `GitHubClient.pr_ready` found a PR without `node_id` |
 | `GITHUB_CLI_JQ_MISSING`, `GITHUB_CLI_API_UNSUPPORTED` | `GitHubCliError` | 1 | `github_cli` got a `--jq` query the built-in evaluator cannot run and no `jq` binary exists; `github_cli api` path is not a typed route and the forge has no `api_request` |
 | `GITHUB_CLI_REPO_NOT_FOUND` | `GitHubCliError` | 1 | `github_cli repo view` got 404; other lookup failures carry the code of the underlying `GitHubApiError` |
@@ -1083,7 +1083,6 @@ Every Python module under `src/ghdag/`.
 | `__main__.py` | `python -m ghdag` entry point |
 | `github_cli.py` | `gh`-style CLI over `get_forge()` |
 | `github_client.py` | `GitHubClient`: REST / GraphQL client with ETag cache, pagination and rate-limit handling |
-| `maintenance.py` | Validation and repair of `exec.jsonl` and done markers |
 | `operations.py` | `Operation`, `OPERATIONS`, `mcp_operations`: CLI command and MCP tool table |
 | `quota.py` | `QuotaGate`: engine pauses, drain mode, per-engine limits, launch admission |
 | `status.py` | `issue_status`, `issue_statuses`, `running_tasks`, `read_exclusive_gate` and their dataclasses; step status helpers `compute_step_status`, `read_step_records`, `to_recover_status` |

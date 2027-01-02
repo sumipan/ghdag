@@ -105,7 +105,6 @@ forbidden_modules = [
   "ghdag.cli",
   "ghdag.ui",
   "ghdag.cleanup",
-  "ghdag.maintenance",
   "ghdag.tool",
 ]
 
@@ -147,7 +146,6 @@ name = "ops must not import the execution packages"
 type = "forbidden"
 source_modules = [
   "ghdag.cleanup",
-  "ghdag.maintenance",
   "ghdag.tool",
 ]
 forbidden_modules = [

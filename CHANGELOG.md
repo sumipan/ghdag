@@ -15,6 +15,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `GHDAG_REDO_MAX` is set for every launch of a step with a valid `redo` definition, the first run included. It holds the `max` of the definition (number of reruns allowed). `ghdag.dag.ENV_MAX` exports the name.
 - `ghdag.llm.EngineOutputAdapterBase`, a base class for engine output adapters with a documented default for all eleven methods (an inherited default behaves like a missing method). Built-in adapters inherit it. `DefaultHooks` and `AuditHooks` have a no-op `on_task_records`.
+
+### Removed
+
+- `ghdag.maintenance` (`repair_exec_jsonl`, `repair_jobs_done`). Use `ghdag.io.exec_jsonl.repair` instead of `repair_exec_jsonl`; it takes the same arguments and returns the same count. `repair_jobs_done` has no replacement.
+- `LocalForge._force_next_number` and the error code `LOCAL_FORGE_NUMBER_INVALID`, which only that test seam raised.
+
 ## 0.171.3 - 2027-01-02
 
 ### Changed

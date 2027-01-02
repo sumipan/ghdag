@@ -166,17 +166,6 @@ class LocalForge:
         self._write_text(path, "".join(f"{ln}\n" for ln in out_lines))
         return found
 
-    def _force_next_number(self, number: int) -> None:
-        """Test seam: set counter so the next allocate returns ``number``."""
-        if number < 1:
-            raise ConfigError(
-                "number must be >= 1",
-                code="LOCAL_FORGE_NUMBER_INVALID",
-                hint=f"pass a positive issue/PR number (got {number})",
-            )
-        self._ensure_layout()
-        self._counter_path.write_text(f"{number - 1}\n", encoding="utf-8")
-
     def _load_issue(self, number: int) -> dict[str, Any]:
         path = self._issue_path(number)
         if not path.exists():
