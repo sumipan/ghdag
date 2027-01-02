@@ -272,8 +272,15 @@ def test_every_missing_order_file_is_named(env: Env) -> None:
     assert ei.value.exit_code == 1
 
 
-def test_dry_run_missing_order_file_raises(env: Env) -> None:
+def test_dry_run_missing_order_files_match_real_run(env: Env) -> None:
     plan = env.plan()
-    (env.queue / f"20260101000000-shell-order-{U['c']}.md").unlink()
-    with pytest.raises(RecoverError, match="step-c"):
+    for n in "bc":
+        (env.queue / f"20260101000000-shell-order-{U[n]}.md").unlink()
+    with pytest.raises(RecoverError) as dry:
         env.execute(plan, dry_run=True)
+    with pytest.raises(RecoverError) as real:
+        env.execute(plan)
+    assert "step-b" in str(dry.value) and "step-c" in str(dry.value)
+    assert dry.value.code == "RECOVER_NOT_POSSIBLE"
+    assert dry.value.exit_code == 1
+    assert str(dry.value) == str(real.value)
