@@ -17,14 +17,30 @@ def _status_args(path, *extra):
 
 def test_metrics_not_utf8(tmp_path, capsys):
     (tmp_path / "metrics.jsonl").write_bytes(b"\xff\xfe\n")
-    with pytest.raises(SystemExit) as exc_info:
-        main(["metrics", str(tmp_path)])
+    main(["metrics", str(tmp_path)])
+    err = capsys.readouterr().err
+    assert "metrics.jsonl" in err
+    assert "skipped 1 unreadable" in err
+    assert "line 1" in err
+    assert "Traceback" not in err
+
+
+def test_metrics_unreadable_file(tmp_path, capsys):
+    import os
+
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root can read any file")
+    path = tmp_path / "metrics.jsonl"
+    path.write_text('{"uuid": "a", "timestamp": "2026-01-01T00:00:00"}\n')
+    path.chmod(0)
+    try:
+        with pytest.raises(SystemExit) as exc_info:
+            main(["metrics", str(tmp_path)])
+    finally:
+        path.chmod(0o644)
     assert exc_info.value.code != 0
     err = capsys.readouterr().err
     assert err.startswith("error[INPUT_FILE_UNREADABLE]:")
-    assert "metrics.jsonl" in err
-    assert "hint:" in err
-    assert "Traceback" not in err
 
 
 def test_audit_query_directory(tmp_path, capsys):

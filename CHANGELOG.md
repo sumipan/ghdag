@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `audit.jsonl` and `metrics.jsonl` readers now decode each line on its own: a line that is not UTF-8 is skipped with the usual warning instead of stopping the read. `read_task_exit_events(..., since=...)` counts a record whose `timestamp` is not an ISO 8601 string as a broken line instead of raising. `ghdag metrics` and the dashboard token totals now warn about broken rows (not JSON, not an object, wrong-typed `uuid`, `timestamp` or `finished_at`) instead of dropping them silently, and `ghdag metrics` no longer stops on non-UTF-8 bytes.
 - The stdin input check, SSH launch, audit, repair and redo now read a `< file` redirect with shell quoting: `awk '$1 < 5' data.txt` no longer ends as `SKIPPED_MISSING_INPUT`, and a quoted order path with a space is read whole.
 - An argv order path with a space is no longer quoted twice when it is pushed to a node.
 - `render: live` steps run the trampoline with the interpreter that runs ghdag, so they no longer need a `python` command on `PATH`.

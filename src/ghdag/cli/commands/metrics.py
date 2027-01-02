@@ -15,6 +15,7 @@ from typing import Any
 from ghdag.core.exceptions import CliUsageError, GhdagError, input_file_unreadable
 from ghdag.core.timefmt import record_date
 from ghdag.metrics.parsers import numeric_or_zero
+from ghdag.metrics.recorder import _MetricsLines
 
 _NUMERIC_FIELDS = (
     "cost_usd",
@@ -45,12 +46,13 @@ def _parse_optional_date(value: str | None, flag: str) -> date | None:
         ) from exc
 
 
-def _is_task_row(row: object) -> bool:
-    if not isinstance(row, dict):
-        return False
-    uuid = row.get("uuid")
-    timestamp = row.get("timestamp")
-    return isinstance(uuid, str) and isinstance(timestamp, str)
+def _row_problem(row: dict[str, Any]) -> str | None:
+    """Return why a row is broken, or ``None`` (a row to skip silently is not broken)."""
+    if "uuid" in row and not isinstance(row["uuid"], str):
+        return "uuid is not a string"
+    if "uuid" in row and "timestamp" in row and not isinstance(row["timestamp"], str):
+        return "timestamp is not a string"
+    return None
 
 
 def _group_key(row: dict[str, Any], group_by: str) -> Any:
@@ -79,32 +81,30 @@ def summarize(
     totals = _new_bucket()
     groups: dict[Any, dict[str, float]] = defaultdict(_new_bucket)
 
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            try:
-                parsed = json.loads(stripped)
-            except json.JSONDecodeError:
-                continue
-            if not _is_task_row(parsed):
-                continue
+    lines = _MetricsLines(path)
+    for lineno, parsed in lines.rows():
+        problem = _row_problem(parsed)
+        if problem is not None:
+            lines.reject(lineno, problem)
+            continue
+        if "uuid" not in parsed or "timestamp" not in parsed:
+            continue
 
-            day = parsed["timestamp"][:10]
-            if since is not None and day < record_date(since):
-                continue
-            if until is not None and day > record_date(until):
-                continue
+        day = parsed["timestamp"][:10]
+        if since is not None and day < record_date(since):
+            continue
+        if until is not None and day > record_date(until):
+            continue
 
-            key = _group_key(parsed, group_by)
-            bucket = groups[key]
-            bucket["count"] += 1
-            totals["count"] += 1
-            for field in _NUMERIC_FIELDS:
-                amount = numeric_or_zero(parsed.get(field))
-                bucket[field] += amount
-                totals[field] += amount
+        key = _group_key(parsed, group_by)
+        bucket = groups[key]
+        bucket["count"] += 1
+        totals["count"] += 1
+        for field in _NUMERIC_FIELDS:
+            amount = numeric_or_zero(parsed.get(field))
+            bucket[field] += amount
+            totals[field] += amount
+    lines.report()
 
     rows: list[dict[str, Any]] = []
     total_cost = totals["cost_usd"]
@@ -213,7 +213,7 @@ def cmd_metrics(args: argparse.Namespace) -> int:
         )
     except GhdagError:
         raise
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
         raise input_file_unreadable(metrics_path, exc) from exc
 
     if args.output_json:

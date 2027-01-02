@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import traceback
 from dataclasses import fields
 from numbers import Real
 from pathlib import Path
+from typing import Any, Iterator
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
+from ghdag.io import audit_query as _audit_query
 from ghdag.io.atomic import append_jsonl
 from ghdag.io.audit import epoch_ts
 
@@ -23,6 +24,27 @@ def _is_number(value: object) -> bool:
     return isinstance(value, Real) and not isinstance(value, bool)
 
 
+class _MetricsLines:
+    """The one reader of ``metrics.jsonl`` lines: decoding, counting, reporting."""
+
+    def __init__(self, path: Path) -> None:
+        self._tally = _audit_query._UnreadableLines(path)
+        self._line = ""
+
+    def rows(self) -> Iterator[tuple[int, dict[str, Any]]]:
+        for lineno, line, row in _audit_query._iter_json_objects(
+            self._tally.path, self._tally,
+        ):
+            self._line = line
+            yield lineno, row
+
+    def reject(self, lineno: int, reason: str) -> None:
+        self._tally.skip(lineno, reason, self._line)
+
+    def report(self) -> None:
+        _audit_query._report_unreadable(self._tally, logger)
+
+
 def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
     """Read task metric rows from a metrics JSONL file."""
     metrics_path = Path(path)
@@ -30,108 +52,79 @@ def read_metrics_records(path: str | Path) -> list[TaskMetrics]:
         return []
 
     results: list[TaskMetrics] = []
-    skipped = 0
-    first_reason: str | None = None
-    with open(metrics_path, encoding="utf-8") as f:
-        for lineno, line in enumerate(f, start=1):
-            stripped = line.strip()
-            if not stripped:
-                continue
-            try:
-                data = json.loads(stripped)
-            except json.JSONDecodeError:
-                skipped += 1
-                if first_reason is None:
-                    first_reason = f"line {lineno}: not JSON"
-                continue
-            if not isinstance(data, dict):
-                skipped += 1
-                if first_reason is None:
-                    first_reason = f"line {lineno}: not an object"
-                continue
-            uuid = data.get("uuid")
-            status = data.get("status")
-            if not isinstance(uuid, str) or not isinstance(status, str):
-                skipped += 1
-                if first_reason is None:
-                    first_reason = f"line {lineno}: uuid or status is not a string"
-                continue
-            wall_time_sec = data.get("wall_time_sec")
-            started_at = data.get("started_at")
-            finished_at = data.get("finished_at")
-            if not all(_is_number(v) for v in (wall_time_sec, started_at, finished_at)):
-                skipped += 1
-                if first_reason is None:
-                    first_reason = (
-                        f"line {lineno}: wall_time_sec, started_at or finished_at is not a number"
-                    )
-                continue
+    lines = _MetricsLines(metrics_path)
+    for lineno, data in lines.rows():
+        uuid = data.get("uuid")
+        status = data.get("status")
+        if not isinstance(uuid, str) or not isinstance(status, str):
+            lines.reject(lineno, "uuid or status is not a string")
+            continue
+        wall_time_sec = data.get("wall_time_sec")
+        started_at = data.get("started_at")
+        finished_at = data.get("finished_at")
+        if not all(_is_number(v) for v in (wall_time_sec, started_at, finished_at)):
+            lines.reject(
+                lineno, "wall_time_sec, started_at or finished_at is not a number",
+            )
+            continue
 
-            field_values: dict[str, object] = {}
-            for name in _TASK_METRICS_FIELD_NAMES:
-                if name == "additional_tags":
-                    continue
-                if name in data:
-                    field_values[name] = data[name]
+        field_values: dict[str, object] = {}
+        for name in _TASK_METRICS_FIELD_NAMES:
+            if name == "additional_tags":
+                continue
+            if name in data:
+                field_values[name] = data[name]
 
-            fc_raw = field_values.get("failure_class")
-            failure_class = None
-            if fc_raw is not None:
-                if isinstance(fc_raw, str):
-                    try:
-                        failure_class = FailureClass[fc_raw]
-                    except KeyError:
-                        failure_class = None
-                else:
+        fc_raw = field_values.get("failure_class")
+        failure_class = None
+        if fc_raw is not None:
+            if isinstance(fc_raw, str):
+                try:
+                    failure_class = FailureClass[fc_raw]
+                except KeyError:
                     failure_class = None
-                field_values["failure_class"] = failure_class
+            else:
+                failure_class = None
+            field_values["failure_class"] = failure_class
 
-            extra: dict[str, str] = {}
-            for key, value in data.items():
-                if key in _TASK_METRICS_FIELD_NAMES or key in _RECORD_SKIP_KEYS:
-                    continue
-                if isinstance(value, str):
-                    extra[key] = value
-
-            try:
-                results.append(
-                    TaskMetrics(
-                        uuid=uuid,
-                        engine=field_values.get("engine"),  # type: ignore[arg-type]
-                        model=field_values.get("model"),  # type: ignore[arg-type]
-                        wall_time_sec=float(wall_time_sec),  # type: ignore[arg-type]
-                        token_count=field_values.get("token_count"),  # type: ignore[arg-type]
-                        status=status,
-                        started_at=float(started_at),  # type: ignore[arg-type]
-                        finished_at=float(finished_at),  # type: ignore[arg-type]
-                        correlation_id=field_values.get("correlation_id"),  # type: ignore[arg-type]
-                        failure_class=failure_class,
-                        failure_class_reason=field_values.get("failure_class_reason"),  # type: ignore[arg-type]
-                        request_id=field_values.get("request_id"),  # type: ignore[arg-type]
-                        cost_usd=field_values.get("cost_usd"),  # type: ignore[arg-type]
-                        cache_read_tokens=field_values.get("cache_read_tokens"),  # type: ignore[arg-type]
-                        cache_creation_tokens=field_values.get("cache_creation_tokens"),  # type: ignore[arg-type]
-                        additional_tags=extra or None,
-                        stderr_path=field_values.get("stderr_path"),  # type: ignore[arg-type]
-                        input_tokens=field_values.get("input_tokens"),  # type: ignore[arg-type]
-                        output_tokens=field_values.get("output_tokens"),  # type: ignore[arg-type]
-                        num_turns=field_values.get("num_turns"),  # type: ignore[arg-type]
-                        session_id=field_values.get("session_id"),  # type: ignore[arg-type]
-                        token_count_version=field_values.get("token_count_version"),  # type: ignore[arg-type]
-                    ),
-                )
-            except (TypeError, ValueError) as exc:
-                skipped += 1
-                if first_reason is None:
-                    first_reason = f"line {lineno}: TaskMetrics rejected the row: {exc}"
+        extra: dict[str, str] = {}
+        for key, value in data.items():
+            if key in _TASK_METRICS_FIELD_NAMES or key in _RECORD_SKIP_KEYS:
                 continue
-    if skipped:
-        logger.warning(
-            "skipped %d unreadable row(s) in %s; first: %s; repair or remove those rows",
-            skipped,
-            metrics_path,
-            first_reason,
-        )
+            if isinstance(value, str):
+                extra[key] = value
+
+        try:
+            results.append(
+                TaskMetrics(
+                    uuid=uuid,
+                    engine=field_values.get("engine"),  # type: ignore[arg-type]
+                    model=field_values.get("model"),  # type: ignore[arg-type]
+                    wall_time_sec=float(wall_time_sec),  # type: ignore[arg-type]
+                    token_count=field_values.get("token_count"),  # type: ignore[arg-type]
+                    status=status,
+                    started_at=float(started_at),  # type: ignore[arg-type]
+                    finished_at=float(finished_at),  # type: ignore[arg-type]
+                    correlation_id=field_values.get("correlation_id"),  # type: ignore[arg-type]
+                    failure_class=failure_class,
+                    failure_class_reason=field_values.get("failure_class_reason"),  # type: ignore[arg-type]
+                    request_id=field_values.get("request_id"),  # type: ignore[arg-type]
+                    cost_usd=field_values.get("cost_usd"),  # type: ignore[arg-type]
+                    cache_read_tokens=field_values.get("cache_read_tokens"),  # type: ignore[arg-type]
+                    cache_creation_tokens=field_values.get("cache_creation_tokens"),  # type: ignore[arg-type]
+                    additional_tags=extra or None,
+                    stderr_path=field_values.get("stderr_path"),  # type: ignore[arg-type]
+                    input_tokens=field_values.get("input_tokens"),  # type: ignore[arg-type]
+                    output_tokens=field_values.get("output_tokens"),  # type: ignore[arg-type]
+                    num_turns=field_values.get("num_turns"),  # type: ignore[arg-type]
+                    session_id=field_values.get("session_id"),  # type: ignore[arg-type]
+                    token_count_version=field_values.get("token_count_version"),  # type: ignore[arg-type]
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            lines.reject(lineno, f"TaskMetrics rejected the row: {exc}")
+            continue
+    lines.report()
     return results
 
 

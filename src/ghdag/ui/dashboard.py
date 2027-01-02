@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import time
 from collections import defaultdict
 from datetime import datetime
@@ -12,6 +11,7 @@ from ghdag.config.project import resolve_settings
 from ghdag.core.timefmt import record_epoch_local
 from ghdag.io.audit_query import read_task_exit_events
 from ghdag.metrics.parsers import numeric_or_zero
+from ghdag.metrics.recorder import _MetricsLines
 
 __all__ = [
     "aggregate_task_status",
@@ -93,19 +93,20 @@ def aggregate_task_status(
     }
 
 
-def _metrics_row_in_period(row: object, since_epoch: float) -> bool:
-    if not isinstance(row, dict):
-        return False
-    uuid = row.get("uuid")
-    if not isinstance(uuid, str):
-        return False
-    finished_at = row.get("finished_at")
-    if not isinstance(finished_at, (int, float)):
-        return False
+def _metrics_row_problem(row: dict, since_epoch: float) -> tuple[bool, str | None]:
+    """Return ``(use_row, broken_reason)``; a row skipped silently is not broken."""
+    if "uuid" not in row:
+        return False, None
+    if not isinstance(row["uuid"], str):
+        return False, "uuid is not a string"
+    if "finished_at" not in row:
+        return False, None
+    finished_at = row["finished_at"]
+    if isinstance(finished_at, bool) or not isinstance(finished_at, (int, float)):
+        return False, "finished_at is not a number"
     if finished_at < since_epoch:
-        return False
-    correlation_id = row.get("correlation_id")
-    return bool(correlation_id)
+        return False, None
+    return bool(row.get("correlation_id")), None
 
 
 def aggregate_token_usage(
@@ -124,22 +125,20 @@ def aggregate_token_usage(
     )
     task_counts: dict[str, int] = defaultdict(int)
 
-    with open(metrics_path, encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            try:
-                row = json.loads(stripped)
-            except json.JSONDecodeError:
-                continue
-            if not _metrics_row_in_period(row, since_epoch):
-                continue
-            cid = str(row["correlation_id"])
-            bucket = sums[cid]
-            for field in _TOKEN_COST_FIELDS:
-                bucket[field] += numeric_or_zero(row.get(field))
-            task_counts[cid] += 1
+    lines = _MetricsLines(metrics_path)
+    for lineno, row in lines.rows():
+        use_row, problem = _metrics_row_problem(row, since_epoch)
+        if problem is not None:
+            lines.reject(lineno, problem)
+            continue
+        if not use_row:
+            continue
+        cid = str(row["correlation_id"])
+        bucket = sums[cid]
+        for field in _TOKEN_COST_FIELDS:
+            bucket[field] += numeric_or_zero(row.get(field))
+        task_counts[cid] += 1
+    lines.report()
 
     sorted_items = sorted(
         sums.items(),

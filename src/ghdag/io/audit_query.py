@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, Iterator, cast
 
 from ghdag.core.timefmt import record_epoch
 from ghdag.io.done import read_done_content
@@ -78,6 +78,36 @@ def _report_unreadable(tally: _UnreadableLines, log: logging.Logger) -> None:
         tally.count, path, tally.first, _UNREADABLE_HINT,
     )
 
+
+def _iter_json_objects(
+    path: Path, tally: _UnreadableLines,
+) -> Iterator[tuple[int, str, dict[str, Any]]]:
+    """Yield ``(lineno, line, object)`` for each JSON-object line of ``path``.
+
+    Each line is decoded as strict UTF-8 on its own. Lines that are not UTF-8,
+    not JSON or not objects are counted in ``tally`` and skipped; blank lines
+    are ignored. ``line`` is the decoded text, for ``tally.skip`` by a caller.
+    """
+    with open(path, "rb") as f:
+        for lineno, raw in enumerate(f, start=1):
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                tally.skip(lineno, "not UTF-8", raw.decode("utf-8", "replace"))
+                continue
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                rec = json.loads(stripped)
+            except json.JSONDecodeError:
+                tally.skip(lineno, "not JSON", line)
+                continue
+            if not isinstance(rec, dict):
+                tally.skip(lineno, "not an object", line)
+                continue
+            yield lineno, line, rec
+
 __all__ = [
     "RateLimitSnapshot",
     "detect_correlation_bursts",
@@ -124,8 +154,8 @@ def read_audit_records(
 ) -> list[dict]:
     """Return JSON-object audit lines in chronological order across rotated files.
 
-    Blank lines are ignored. Lines that are not JSON or not JSON objects are
-    skipped; each file with skipped lines logs one warning with the path, the
+    Blank lines are ignored. Lines that are not valid UTF-8, not JSON or not
+    JSON objects are skipped; each file with skipped lines logs one warning with the path, the
     count, the first reason and a hint, and the same damage in the same file is
     warned about only once per process. An unfinished last line (no trailing
     newline) is logged at debug only.
@@ -137,26 +167,14 @@ def read_audit_records(
     results: list[dict] = []
     for path in files:
         tally = _UnreadableLines(path)
-        with open(path, encoding="utf-8") as f:
-            for lineno, line in enumerate(f, start=1):
-                stripped = line.strip()
-                if not stripped:
+        for _lineno, _line, rec in _iter_json_objects(path, tally):
+            if event_type is not None:
+                row_type = rec.get("event_type")
+                if row_type is None:
+                    row_type = rec.get("event")
+                if row_type != event_type:
                     continue
-                try:
-                    rec = json.loads(stripped)
-                except json.JSONDecodeError:
-                    tally.skip(lineno, "not JSON", line)
-                    continue
-                if not isinstance(rec, dict):
-                    tally.skip(lineno, "not an object", line)
-                    continue
-                if event_type is not None:
-                    row_type = rec.get("event_type")
-                    if row_type is None:
-                        row_type = rec.get("event")
-                    if row_type != event_type:
-                        continue
-                results.append(rec)
+            results.append(rec)
         _report_unreadable(tally, logger)
     return results
 
@@ -270,8 +288,10 @@ def read_task_exit_events(
     Reads rotated files (audit.*.jsonl) + current (audit.jsonl) concatenated in
     chronological order. Filters are ANDed. ``since`` is an ISO 8601 timestamp
     compared as epoch. ``limit`` slices from the tail (newest side) of the result
-    list. Returns an empty list if no file exists. Lines that are not JSON or not
-    JSON objects are skipped; each file with skipped lines logs one warning with
+    list. Returns an empty list if no file exists. When ``since`` is given, a
+    record without ``timestamp`` is left out silently, and a ``timestamp`` that
+    is not an ISO 8601 string is counted as an unreadable line and left out.
+    Lines that are not valid UTF-8, not JSON or not JSON objects are skipped; each file with skipped lines logs one warning with
     the path, the count, the first reason and a hint, and the same damage in the
     same file is warned about only once per process. An unfinished last line (no
     trailing newline) is logged at debug only.
@@ -283,42 +303,32 @@ def read_task_exit_events(
     results = []
     for path in files:
         tally = _UnreadableLines(path)
-        with open(path, encoding="utf-8") as f:
-            for lineno, line in enumerate(f, start=1):
-                stripped = line.strip()
-                if not stripped:
+        for lineno, line, rec in _iter_json_objects(path, tally):
+            if since is not None:
+                ts_str = rec.get("timestamp")
+                if ts_str is None:
+                    continue
+                if not isinstance(ts_str, str):
+                    tally.skip(lineno, "timestamp is not an ISO 8601 string", line)
                     continue
                 try:
-                    rec = json.loads(stripped)
-                except json.JSONDecodeError:
-                    tally.skip(lineno, "not JSON", line)
+                    ts_epoch = datetime.fromisoformat(ts_str).timestamp()
+                except ValueError:
+                    tally.skip(lineno, "timestamp is not an ISO 8601 string", line)
                     continue
-                if not isinstance(rec, dict):
-                    tally.skip(lineno, "not an object", line)
+                if ts_epoch < since:
                     continue
-
-                if uuid is not None and rec.get("uuid") != uuid:
+            if uuid is not None and rec.get("uuid") != uuid:
+                continue
+            if correlation_id is not None and rec.get("correlation_id") != correlation_id:
+                continue
+            if event_type is not None:
+                row_type = rec.get("event_type")
+                if row_type is None:
+                    row_type = rec.get("event")
+                if row_type != event_type:
                     continue
-                if correlation_id is not None and rec.get("correlation_id") != correlation_id:
-                    continue
-                if event_type is not None:
-                    row_type = rec.get("event_type")
-                    if row_type is None:
-                        row_type = rec.get("event")
-                    if row_type != event_type:
-                        continue
-                if since is not None:
-                    ts_str = rec.get("timestamp")
-                    if ts_str is None:
-                        continue
-                    try:
-                        ts_epoch = datetime.fromisoformat(ts_str).timestamp()
-                    except ValueError:
-                        continue
-                    if ts_epoch < since:
-                        continue
-
-                results.append(rec)
+            results.append(rec)
         _report_unreadable(tally, logger)
 
     if limit is not None:
