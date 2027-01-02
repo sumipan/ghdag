@@ -7,29 +7,27 @@ VALID = "```ghdag\nstatus: ok\n```\n"
 INVALID = "```ghdag\nbogus_key: 1\n```\n"
 
 
-def test_closed_then_unclosed():
-    text = "intro\n" + VALID + "middle\n" + OPEN
-    rest, block = split_reply_block(text)
-    assert block is not None and block.status == "ok"
-    assert rest == "intro\nmiddle\n" + OPEN
-    assert block == parse_reply_block(text)
-
-
-def test_invalid_closed_then_unclosed():
-    text = "intro\n" + INVALID + "tail\n" + OPEN
+@pytest.mark.parametrize(
+    "text",
+    [
+        "intro\n" + VALID + "middle\n" + OPEN,
+        "intro\n" + INVALID + "tail\n" + OPEN,
+        OPEN,
+    ],
+    ids=["closed-then-open", "invalid-then-open", "only-open"],
+)
+def test_open_trailing_fence_raises(text):
     with pytest.raises(ReplyBlockError) as ei:
         split_reply_block(text)
-    assert ei.value.remainder == "intro\ntail\n" + OPEN
+    assert ei.value.remainder == text
+    with pytest.raises(ReplyBlockError):
+        parse_reply_block(text)
 
 
 def test_invalid_closed_alone():
     with pytest.raises(ReplyBlockError) as ei:
         split_reply_block("intro\n" + INVALID)
     assert ei.value.remainder == "intro\n"
-
-
-def test_only_unclosed():
-    assert split_reply_block(OPEN) == (OPEN, None)
 
 
 def test_closed_alone():

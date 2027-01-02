@@ -160,7 +160,7 @@ These entries live in the queue directory (`jobs/`, next to `exec.jsonl`), excep
 
 ### Reply block
 
-A step can end its result with a fenced YAML block whose info string is `ghdag`. If there are several, only the last closed one counts. For claude, every reply of the run is joined first (in printed order, a blank line between, empty replies left out), so the last closed block in the joined text counts and its `status` is used: a block in a later reply wins over one in an earlier reply, and a block in the first reply is found when later replies have none. It is read only when the process exits `0` and the engine output reports no error.
+A step can end its result with a fenced YAML block whose info string is `ghdag`. If there are several, the last block counts; if it is not closed, the block is invalid. For claude, every reply of the run is joined first (in printed order, a blank line between, empty replies left out), so the last block in the joined text counts and its `status` is used: a block in a later reply wins over one in an earlier reply, and a block in the first reply is found when later replies have none. It is read only when the process exits `0` and the engine output reports no error.
 
 ````text
 ```ghdag
@@ -178,7 +178,7 @@ reason: the referenced file does not exist
 | `wait_quota` | The quota of an engine is used up | `engines` | `after` (with time zone), `reason` | No done marker. The engines are paused until `after`, or for `DagConfig.quota_pause_ttl_seconds` (3600 s) without it. The task starts again when the quota gate admits one of them |
 | `wait_slot` | An engine has no free slot | `engines` | `reason` | No done marker. The engines are not paused. The task starts again when one of them has a free slot |
 
-- `ghdag schema show reply-block` prints the schema. An unknown key, or a key that the table does not allow for that `status`, makes the block invalid: `PIPELINE_FAILED:REPLY_BLOCK_FAILED` after one [repair turn](#runner-lifecycle) when a session is stored. An engine name that ghdag does not know in `wait_quota` / `wait_slot` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID`.
+- `ghdag schema show reply-block` prints the schema. An unknown key, or a key that the table does not allow for that `status`, makes the block invalid, as does a block that is not closed, a key that is not a string, or a value YAML cannot read (such as an impossible date): `PIPELINE_FAILED:REPLY_BLOCK_FAILED` after one [repair turn](#runner-lifecycle) when a session is stored. An engine name that ghdag does not know in `wait_quota` / `wait_slot` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID`.
 - Without a block, exit code `0` means success, except for an empty LLM result (`EMPTY_RESULT`). So an LLM that only writes "I could not do it" in prose succeeds. Tell it in the order which block to return in that case, or check the result in a later step.
 
 ### Redo range
@@ -538,7 +538,7 @@ Execution and inspection:
 | `ghdag.dag.DagEngine` | `(config: DagConfig, hooks: DagHooks \| None = None)`; `.run()` blocks until shutdown |
 | `ghdag.pipeline.wait_result` | `(exec_done_dir, jobs_dir, uuid, *, timeout) -> TaskResult`; raises `TaskResultTimeoutError` after `timeout` seconds |
 | `ghdag.pipeline.read_result` | `(exec_done_dir, jobs_dir, uuid) -> TaskResult \| None`; `None` while there is no done marker |
-| `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; text without its last reply block, and that block; an invalid block raises `ReplyBlockError` |
+| `ghdag.dag.split_reply_block` | `(text) -> tuple[str, ReplyBlock \| None]`; text without its last reply block, and that block; an invalid block, or an open last `ghdag` fence, raises `ReplyBlockError` |
 | `ghdag.dag.pipeline_status_from_reply_block` | `(block: ReplyBlock) -> str \| None`; maps a reply status to a pipeline status |
 | `ghdag.dag.plan_recover` | `(*, state_dir, exec_jsonl_path, workflow_name, handler_name, issue_number, queue_dir, done_dir, from_step=None, running_uuids=None) -> RecoverPlan` |
 | `ghdag.dag.execute_recover` | `(plan, *, queue_dir, done_dir, dry_run=False, running_uuids=None, keep_results=False, now=None) -> RecoverResult` |

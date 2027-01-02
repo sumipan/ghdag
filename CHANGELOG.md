@@ -11,6 +11,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - An engine output adapter or a DAG hooks object that lacks a method is now refused instead of being skipped at run time. `register_engine` raises `ENGINE_SPEC_INVALID` for an `output_adapter` class that lacks a method of `EngineOutputAdapter` (now twelve methods, including `command_streams`, `extract_result_event_count`, `reconstruct_stream_text`, `usage_probe_argv`, `quota_windows_from_usage` and `extract_final_text`). `DagEngine`, `ghdag run --hooks` and each member of a hook chain raise the new `HOOKS_INCOMPLETE` (exit code 3) for a hooks object that lacks a method of `DagHooks` (now thirteen methods, including `on_task_records` and `set_engine`). Migration: inherit `ghdag.llm.EngineOutputAdapterBase` for adapters, and `ghdag.dag.AuditHooks` or `ghdag.dag.hooks.DefaultHooks` for hooks; override only what you need. `optional_adapter_method` is replaced by `overrides_adapter_default`.
 
+- `ghdag.dag.split_reply_block` now raises `ReplyBlockError` (with `remainder` equal to the input) for a text that ends in an open `ghdag` fence, where it returned `(text, None)` or the earlier closed block. Migration: catch `ReplyBlockError`, as for any other invalid block.
+
+### Fixed
+
+- A reply block with a non-string key or an impossible date (`after: 2026-13-45`) now raises `ReplyBlockError` and gets a repair turn instead of closing as `UNKNOWN_FAILURE`. A result cut off inside its reply block no longer succeeds.
+
 ### Added
 
 - `GHDAG_REDO_MAX` is set for every launch of a step with a valid `redo` definition, the first run included. It holds the `max` of the definition (number of reruns allowed). `ghdag.dag.ENV_MAX` exports the name.

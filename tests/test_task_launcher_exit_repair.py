@@ -26,6 +26,12 @@ from ghdag.io.task_counts import read_counts
 from ghdag.llm.session import SessionStore
 
 BAD = "printf '```ghdag\\nstatus: bogus\\n```\\n'"
+BAD_REPLIES = [
+    pytest.param(BAD, id="unknown-status"),
+    pytest.param("printf '```ghdag\\nstatus: failed\\n'", id="open-fence"),
+    pytest.param("printf '```ghdag\\nstatus: ok\\n1: x\\n```\\n'", id="non-string-key"),
+    pytest.param("printf '```ghdag\\nstatus: ok\\nafter: 2026-13-45\\n```\\n'", id="impossible-date"),
+]
 GOOD = "printf '```ghdag\\nstatus: ok\\n```\\n'"
 
 
@@ -147,19 +153,20 @@ def test_shell_failure_result_write_error_keeps_exit_code(
 # 2. Repair turn under the same uuid ---------------------------------------
 
 
-def test_bad_reply_gets_repair_turn_with_same_uuid(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bad", BAD_REPLIES)
+def test_bad_reply_gets_repair_turn_with_same_uuid(tmp_path: Path, bad: str) -> None:
     launcher, config = _make(tmp_path)
     order = tmp_path / "order.md"
     order.write_text("do it\n", encoding="utf-8")
     result = tmp_path / "result.md"
-    script = _script(tmp_path, f"if grep -q violated; then {GOOD}; else {BAD}; fi")
+    script = _script(tmp_path, f"if grep -q violated; then {GOOD}; else {bad}; fi")
     uuid, task = _task(f"sh {script} x < {order} | tee {result}", engine="claude")
     _record_session(tmp_path, uuid)
     assert launcher.launch(uuid, task) is True
     _drain(launcher)
     assert _done(config, uuid) == "0"
     assert "status: ok" in result.read_text()
-    assert "status: bogus" in (tmp_path / "result.md.repair1.md").read_text()
+    assert (tmp_path / "result.md.repair1.md").read_text().startswith("```ghdag")
     orders = list(tmp_path.glob(f"*-claude-order-{uuid}-repair1.md"))
     assert len(orders) == 1
     assert "--resume 'sid'" in task.command
@@ -169,12 +176,13 @@ def test_bad_reply_gets_repair_turn_with_same_uuid(tmp_path: Path) -> None:
     assert [(e["uuid"], e["turn"]) for e in turns] == [(uuid, 1)]
 
 
-def test_repair_turn_unavailable_without_session(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bad", BAD_REPLIES)
+def test_repair_turn_unavailable_without_session(tmp_path: Path, bad: str) -> None:
     launcher, config = _make(tmp_path)
     order = tmp_path / "order.md"
     order.write_text("do it\n", encoding="utf-8")
     uuid, task = _task(
-        f"sh {_script(tmp_path, BAD)} x < {order} | tee {tmp_path / 'result.md'}",
+        f"sh {_script(tmp_path, bad)} x < {order} | tee {tmp_path / 'result.md'}",
         engine="claude",
     )
     assert launcher.launch(uuid, task) is True

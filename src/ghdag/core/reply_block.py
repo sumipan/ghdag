@@ -132,16 +132,38 @@ def _scan_fences(
     return last_closed, in_ghdag, generic_depth
 
 
+def _reply_fence(lines: list[str]) -> _ClosedGhdagFence | None:
+    """Return the last closed top-level ghdag fence; raise when the last one is open."""
+    closed, open_ = _last_closed_ghdag_fence(lines)
+    if open_:
+        raise ReplyBlockError(
+            "reply block is not closed",
+            hint="end the reply block with a line of three backticks",
+        )
+    return closed
+
+
 def find_reply_block(text: str) -> str | None:
-    """Return YAML body of the last top-level REPLY_BLOCK_INFO fence, or None."""
-    closed, _ = _last_closed_ghdag_fence(text.splitlines())
+    """Return YAML body of the last top-level REPLY_BLOCK_INFO fence, or None.
+
+    Raises :class:`ReplyBlockError` when the last such fence is not closed.
+    """
+    closed = _reply_fence(text.splitlines())
     return closed.body if closed is not None else None
 
 
 def split_reply_fence(text: str) -> tuple[str, str | None]:
-    """Return the text without the last top-level ghdag fence, and the fence body."""
+    """Return the text without the last top-level ghdag fence, and the fence body.
+
+    Without a fence returns ``(text, None)``. An open last fence raises
+    :class:`ReplyBlockError` whose ``remainder`` is the unchanged text.
+    """
     lines = text.splitlines()
-    closed, _ = _last_closed_ghdag_fence(lines)
+    try:
+        closed = _reply_fence(lines)
+    except ReplyBlockError as exc:
+        exc.remainder = text
+        raise
     if closed is None:
         return (text, None)
     kept = text.splitlines(keepends=True)
@@ -150,13 +172,13 @@ def split_reply_fence(text: str) -> tuple[str, str | None]:
 
 
 def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
-    """Split the last closed top-level ghdag fence from surrounding prose.
+    """Split the last top-level ghdag fence from surrounding prose.
 
     Returns the text with that fence removed (whitespace preserved) and the parsed
-    block, the same block :func:`parse_reply_block` returns. A closed block followed
-    by an unclosed ghdag fence is returned and removed; the unclosed fence stays in
-    the text. Without a closed fence returns ``(text, None)``. An invalid block
-    raises :class:`ReplyBlockError` whose ``remainder`` is the text without it.
+    block, the same block :func:`parse_reply_block` returns. Without a fence
+    returns ``(text, None)``. An open last fence raises :class:`ReplyBlockError`
+    whose ``remainder`` equals the input; an invalid block raises it with
+    ``remainder`` set to the text without the block.
     """
     remainder, fence_body = split_reply_fence(text)
     if fence_body is None:
@@ -170,7 +192,10 @@ def split_reply_block(text: str) -> tuple[str, ReplyBlock | None]:
 
 
 def parse_reply_block(text: str) -> ReplyBlock | None:
-    """Parse the last top-level reply block; None if absent."""
+    """Parse the last top-level reply block; None if absent.
+
+    Raises :class:`ReplyBlockError` when the last ghdag fence is not closed.
+    """
     body = find_reply_block(text)
     if body is None:
         return None
@@ -201,8 +226,11 @@ def is_rejected_reply(text: str) -> bool:
 def _parse_reply_body(body: str) -> ReplyBlock:
     try:
         data = yaml.safe_load(body)
-    except yaml.YAMLError as exc:
-        raise ReplyBlockError(f"invalid YAML in reply block: {exc}") from exc
+    except (yaml.YAMLError, ValueError) as exc:
+        raise ReplyBlockError(
+            f"invalid YAML in reply block: {exc}",
+            hint="use a real date and time, or quote the value",
+        ) from exc
 
     if not isinstance(data, dict):
         raise ReplyBlockError(
@@ -210,7 +238,11 @@ def _parse_reply_body(body: str) -> ReplyBlock:
             hint="use keys such as status, reason, code, engines, after, children, problems",
         )
 
-    unknown = sorted(set(data) - _ALLOWED_KEYS)
+    unknown = sorted(
+        k if isinstance(k, str) else repr(k)
+        for k in data
+        if not (isinstance(k, str) and k in _ALLOWED_KEYS)
+    )
     if unknown:
         raise ReplyBlockError(
             f"unknown key(s) in reply block: {', '.join(unknown)}",

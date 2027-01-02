@@ -104,6 +104,28 @@ def test_body_level_errors(body: str) -> None:
     assert info.value.code == ReplyBlockError.code
 
 
+def test_non_string_key_is_reported() -> None:
+    with pytest.raises(ReplyBlockError, match="unknown key"):
+        parse_reply_block(_fenced("status: ok\n1: x"))
+
+
+def test_non_string_key_mixed_with_unknown_string_key() -> None:
+    with pytest.raises(ReplyBlockError) as info:
+        parse_reply_block(_fenced("status: ok\non: x\nbogus: y"))
+    assert "True" in str(info.value) and "bogus" in str(info.value)
+
+
+def test_impossible_date_is_reported() -> None:
+    with pytest.raises(ReplyBlockError, match="invalid YAML"):
+        parse_reply_block(_fenced("status: wait_quota\nengines: [a]\nafter: 2026-13-45"))
+
+
+def test_open_fence_inside_never_closed_generic_fence_is_ignored() -> None:
+    text = f"{TICKS}markdown\n{TICKS}{REPLY_BLOCK_INFO}\nstatus: ok\n"
+    assert parse_reply_block(text) is None
+    assert split_reply_block(text) == (text, None)
+
+
 # 3. Field rules per status -------------------------------------------------
 
 _RULES = [

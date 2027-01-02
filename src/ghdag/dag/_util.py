@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Literal
 from ghdag.core.reply_block import (
     ReplyBlock,
     ReplyBlockError,
-    find_reply_block,
     is_rejected_reply,
     parse_reply_block,
 )
@@ -54,8 +53,6 @@ class WaitReplyParseError:
 
 def _parse_reply(content: str) -> ReplyBlock | ReplyBlockError | None:
     """Parse a reply block when present in the result body."""
-    if find_reply_block(content) is None:
-        return None
     try:
         return parse_reply_block(content)
     except ReplyBlockError as exc:

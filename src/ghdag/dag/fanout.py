@@ -9,7 +9,7 @@ from typing import Any
 from ghdag.core.capabilities import PERMISSIONS
 from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.exceptions import ConfigError
-from ghdag.core.reply_block import find_reply_block, parse_reply_block
+from ghdag.core.reply_block import parse_reply_block
 from ghdag.core.vocabulary import FANOUT_SEPARATOR
 
 _FANOUT_CHILDREN_HINT = "children must be a list of {id, command} mappings"
@@ -233,9 +233,6 @@ def parse_fanout_spec(result_path: str | None) -> FanOutSpec | None:
         with open(result_path, encoding="utf-8") as f:
             content = f.read()
     except OSError:
-        return None
-
-    if find_reply_block(content) is None:
         return None
 
     return _fanout_from_reply_block(content)
