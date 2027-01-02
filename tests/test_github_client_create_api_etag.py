@@ -22,6 +22,8 @@ from ghdag.core.exceptions import (
 )
 from ghdag.github_client import GitHubClient
 
+DROP = "drop"
+
 
 @dataclass
 class Seen:
@@ -70,6 +72,10 @@ def fake() -> Any:
                 reply = state.responder(seen)
             else:
                 reply = state.script.pop(0)
+            if reply == DROP:
+                self.close_connection = True
+                self.connection.close()
+                return
             code, headers, body = reply
             self.send_response(code)
             for k, v in headers.items():
@@ -432,8 +438,11 @@ def test_api_request_post_not_repeated_on_503(fake: Fake, tmp_path: Path) -> Non
 def test_add_sub_issue_not_repeated_on_drop(fake: Fake, tmp_path: Path) -> None:
     from ghdag.core.exceptions import NetworkError
 
-    fake.script = [status(502)] * 3
-    c = make_client(fake, tmp_path)
-    with pytest.raises((GitHubApiError, NetworkError)):
+    fake.script = [DROP] * 3
+    waits: list[float] = []
+    c = make_client(fake, tmp_path, waits)
+    with pytest.raises(NetworkError) as info:
         c.add_sub_issue(1, 99)
     assert len(fake.seen) == 1
+    assert waits == []
+    assert "may have been applied" in (info.value.hint or "")
