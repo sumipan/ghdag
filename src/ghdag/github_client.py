@@ -12,6 +12,7 @@ import http.client
 import io
 import json
 import logging
+import math
 import os
 import random
 import re
@@ -60,6 +61,10 @@ _TRANSIENT_EXCEPTIONS = (
     TimeoutError,
 )
 _MAX_ATTEMPTS = 3
+_UNKNOWN_OUTCOME_HINT = (
+    "the request may have been applied on GitHub; check the result "
+    "(for example the issue or comment list) before sending it again"
+)
 _BACKOFF_BASE_SEC = 1.0
 _BACKOFF_CAP_SEC = 8.0
 _RATE_LIMIT_MAX_WAIT_SEC = 900
@@ -69,6 +74,47 @@ _ETAG_MEMORY_MAX_ENTRIES = 2000
 _ETAG_DISK_MAX_BYTES = 256 * 1024 * 1024
 _ETAG_ENTRY_MAX_BYTES = 16 * 1024 * 1024
 _ETAG_PRUNE_INTERVAL_SEC = 60.0
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int]:
+    parts = urllib.parse.urlsplit(url)
+    scheme = parts.scheme.lower()
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    return (scheme, (parts.hostname or "").lower(), port or _DEFAULT_PORTS.get(scheme, 0))
+
+
+class _SameOriginAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow redirects but never send Authorization to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and _origin(newurl) != _origin(req.full_url):
+            new.remove_header("Authorization")
+        return new
+
+
+_OPENER = urllib.request.build_opener(_SameOriginAuthRedirectHandler)
+
+
+def _urlopen(req: urllib.request.Request, timeout: float) -> Any:
+    return _OPENER.open(req, timeout=timeout)
+
+
+def _is_graphql_mutation(query: str) -> bool:
+    rest = query
+    while True:
+        rest = rest.lstrip()
+        if rest.startswith("#"):
+            _, _, rest = rest.partition("\n")
+            continue
+        break
+    return re.match(r"mutation\b", rest) is not None
 
 
 def _backoff_sleep(
@@ -96,13 +142,7 @@ def _rate_limit_wait_seconds(headers: Any, now: float) -> tuple[float, int | Non
         if retry_after is not None:
             try:
                 wait = float(retry_after)
-                reset_raw = headers.get("X-RateLimit-Reset")
-                if reset_raw is not None:
-                    try:
-                        reset_at = int(reset_raw)
-                    except (TypeError, ValueError):
-                        reset_at = None
-                return wait, reset_at
+                return wait, math.ceil(now + wait)
             except (TypeError, ValueError):
                 pass  # Non-numeric Retry-After falls back to X-RateLimit-Reset.
         reset_raw = headers.get("X-RateLimit-Reset")
@@ -420,7 +460,10 @@ class GitHubClient:
         raw: bool = False,
         return_link_header: bool = False,
         etag: bool | None = None,
+        replay_safe: bool | None = None,
     ) -> Any:
+        if replay_safe is None:
+            replay_safe = method.upper() != "POST"
         if etag is None:
             # Conditional GETs answered with 304 do not count against the rate limit.
             etag = method.upper() == "GET" and not raw
@@ -470,7 +513,7 @@ class GitHubClient:
 
             for attempt in range(_MAX_ATTEMPTS):
                 try:
-                    with urllib.request.urlopen(req, timeout=120) as resp:
+                    with _urlopen(req, timeout=120) as resp:
                         payload = resp.read()
                         response_headers = getattr(resp, "headers", None)
                         link_header = (
@@ -495,7 +538,11 @@ class GitHubClient:
                                 link = exc.headers.get("Link") if exc.headers else None
                                 return cached_body, link
                             return cached_body
-                    if exc.code in _TRANSIENT_HTTP_STATUS and attempt < _MAX_ATTEMPTS - 1:
+                    if (
+                        exc.code in _TRANSIENT_HTTP_STATUS
+                        and replay_safe
+                        and attempt < _MAX_ATTEMPTS - 1
+                    ):
                         retry_after = exc.headers.get("Retry-After") if exc.headers else None
                         _backoff_sleep(attempt, retry_after, sleep=self._wait)
                         continue
@@ -507,11 +554,12 @@ class GitHubClient:
                     error_msg = f"GitHub API {method} {url} failed ({exc.code}): {detail}"
                     if exc.code == 401:
                         raise AuthError(error_msg, status_code=401) from exc
-                    if exc.code == 403:
+                    if exc.code in (403, 429):
                         remaining = (
                             exc.headers.get("X-RateLimit-Remaining") if exc.headers else None
                         )
-                        if remaining == "0":
+                        retry_after_hdr = exc.headers.get("Retry-After") if exc.headers else None
+                        if remaining == "0" or retry_after_hdr is not None:
                             wait, reset_at = _rate_limit_wait_seconds(
                                 exc.headers, time.time()
                             )
@@ -523,22 +571,33 @@ class GitHubClient:
                                     self._wait(wait)
                                 break  # outer rate-limit retry
                             raise RateLimitError(
-                                error_msg, status_code=403, reset_at=reset_at
+                                error_msg, status_code=exc.code, reset_at=reset_at
                             ) from exc
-                        raise PermissionDeniedError(error_msg, status_code=403) from exc
+                        if exc.code == 403:
+                            raise PermissionDeniedError(error_msg, status_code=403) from exc
+                    if exc.code in _TRANSIENT_HTTP_STATUS and not replay_safe:
+                        raise GitHubApiError(
+                            error_msg, status_code=exc.code, hint=_UNKNOWN_OUTCOME_HINT
+                        ) from exc
                     raise GitHubApiError(error_msg, status_code=exc.code) from exc
                 except _TRANSIENT_EXCEPTIONS as exc:
                     # urlopen may let connection drops through without wrapping them in URLError
                     # (a raw RemoteDisconnected was actually raised)
-                    if attempt < _MAX_ATTEMPTS - 1:
+                    if replay_safe and attempt < _MAX_ATTEMPTS - 1:
                         _backoff_sleep(attempt, sleep=self._wait)
                         continue
-                    raise NetworkError(f"Network error: {exc}") from exc
+                    raise NetworkError(
+                        f"Network error: {exc}",
+                        hint=None if replay_safe else _UNKNOWN_OUTCOME_HINT,
+                    ) from exc
                 except urllib.error.URLError as exc:
-                    if attempt < _MAX_ATTEMPTS - 1:
+                    if replay_safe and attempt < _MAX_ATTEMPTS - 1:
                         _backoff_sleep(attempt, sleep=self._wait)
                         continue
-                    raise NetworkError(f"Network error: {exc.reason}") from exc
+                    raise NetworkError(
+                        f"Network error: {exc.reason}",
+                        hint=None if replay_safe else _UNKNOWN_OUTCOME_HINT,
+                    ) from exc
             if succeeded:
                 break
 
@@ -753,6 +812,7 @@ class GitHubClient:
                         "POST",
                         f"/repos/{self._owner}/{self._repo}/issues/{number}/labels",
                         body=add,
+                        replay_safe=True,
                     )
                 for label in remove:
                     enc = urllib.parse.quote(label, safe="")
@@ -1055,8 +1115,19 @@ class GitHubClient:
             pr = self._request(
                 "GET", f"/repos/{owner}/{repo_name}/pulls/{number}", repo=repo
             )
-            ref = (pr.get("head") or {}).get("ref")
-            if ref:
+            head = pr.get("head") or {}
+            ref = head.get("ref")
+            head_full = (head.get("repo") or {}).get("full_name")
+            base_full = f"{owner}/{repo_name}"
+            if ref and not (isinstance(head_full, str) and head_full.lower() == base_full.lower()):
+                logger.info(
+                    "pr_merge #%s: not deleting branch %s: head repository %s is not %s",
+                    number,
+                    ref,
+                    head_full,
+                    base_full,
+                )
+            elif ref:
                 try:
                     self._request(
                         "DELETE",
@@ -1136,7 +1207,7 @@ class GitHubClient:
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with _urlopen(req, timeout=60) as resp:
             result = json.loads(resp.read().decode())
         if result.get("errors"):
             raise GitHubGraphQLError(f"GraphQL error: {result['errors']}", status_code=200)
@@ -1146,11 +1217,14 @@ class GitHubClient:
 
         Shares auth headers, transient retries and rate-limit handling with
         ``_request``. A non-empty ``errors`` field raises ``GitHubApiError``.
+        Queries share transient retries and rate-limit handling with ``_request``;
+        mutations are not repeated after a failure with an unknown outcome.
         """
         result = self._request(
             "POST",
             self._graphql_url,
             body={"query": query, "variables": variables or {}},
+            replay_safe=not _is_graphql_mutation(query),
         )
         if not isinstance(result, dict):
             return {}
@@ -1184,7 +1258,7 @@ class GitHubClient:
 
         zip_url = f"{self._api_base}/repos/{owner}/{repo_name}/actions/runs/{run_id}/logs"
         req = urllib.request.Request(zip_url, headers=self._headers())
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with _urlopen(req, timeout=120) as resp:
             zdata = resp.read()
 
         texts: list[str] = []

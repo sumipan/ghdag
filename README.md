@@ -709,7 +709,7 @@ Every exception type is a `GhdagError` subclass, so `except GhdagError` catches 
 | `CliUsageError` | `GhdagError` | `CLI_USAGE` | 2 | `ghdag.core.exceptions` | Invalid CLI argument combination |
 | `GitHubApiError` | `GhdagError` | `GITHUB_API_ERROR` | 4 | `ghdag.core.exceptions` (public: `ghdag.forge`) | A GitHub API call failed; has `status_code` |
 | `AuthError` | `GitHubApiError` | `GITHUB_AUTH` | 4 | `ghdag.core.exceptions` | 401, or no token configured |
-| `RateLimitError` | `GitHubApiError` | `GITHUB_RATE_LIMIT` | 4 | `ghdag.core.exceptions` | Rate limit exhausted; has `reset_at` (epoch seconds) |
+| `RateLimitError` | `GitHubApiError` | `GITHUB_RATE_LIMIT` | 4 | `ghdag.core.exceptions` | Rate limit (403/429); has `reset_at` (epoch seconds) |
 | `PermissionDeniedError` | `GitHubApiError` | `GITHUB_PERMISSION_DENIED` | 4 | `ghdag.core.exceptions` | 403 / 404 on a private resource |
 | `NetworkError` | `GitHubApiError` | `GITHUB_NETWORK` | 4 | `ghdag.core.exceptions` | Timeout, DNS or connection failure |
 | `GitHubGraphQLError` | `GitHubApiError`, `RuntimeError` | `GITHUB_GRAPHQL_ERROR` | 4 | `ghdag.core.exceptions` | `GitHubClient.pr_ready` got a GraphQL `errors` response, or the PR has no `node_id` (`GITHUB_NODE_ID_MISSING`) |
@@ -895,7 +895,9 @@ Domain failures return `isError: true` with a `GhdagError.to_dict()` body, other
 
 - `GitHubClient` uses `urllib` for REST and GraphQL, takes its token from the argument, `GITHUB_TOKEN` or `GH_TOKEN`, and follows `Link: rel="next"` pagination.
 - With `etag_cache_path` or `etag_cache` it keeps one file per ETag entry, shared across processes and pruned oldest-first above 256 MiB.
-- On a rate-limit 403 it sleeps until the reset when that is within `rate_limit_max_wait_sec` (default `900`, `0` never sleeps) and retries once; otherwise it raises `RateLimitError(reset_at=...)`.
+- A 403 or 429 with `Retry-After`, or a 403 with `X-RateLimit-Remaining: 0`, is a rate limit: the client waits when that is within `rate_limit_max_wait_sec` (default `900`, `0` never waits) and retries once; otherwise it raises `RateLimitError` with `status_code` and `reset_at`.
+- `GET`, `PUT`, `PATCH`, `DELETE`, GraphQL queries and label additions are retried after 502/503/504 or a dropped connection. Other `POST` calls (creating issues, comments, pull requests, milestones, dispatches, re-runs, GraphQL mutations) are not; they raise with a hint to check the result before sending again.
+- On a redirect to another scheme, host or port the `Authorization` header is dropped.
 
 ### Git sinks
 

@@ -416,3 +416,24 @@ def test_oversized_disk_etag_entry_is_not_stored(
     c._request("GET", "/u/a")
     c._request("GET", "/u/a")
     assert "if-none-match" not in fake.seen[1].headers
+
+
+def test_api_request_post_not_repeated_on_503(fake: Fake, tmp_path: Path) -> None:
+    fake.script = [status(503)] * 3
+    waits: list[float] = []
+    c = make_client(fake, tmp_path, waits)
+    with pytest.raises(GitHubApiError) as info:
+        c.api_request("/repos/o/r/issues", method="POST", fields={"title": "t"})
+    assert len(fake.seen) == 1
+    assert waits == []
+    assert "may have been applied" in (info.value.hint or "")
+
+
+def test_add_sub_issue_not_repeated_on_drop(fake: Fake, tmp_path: Path) -> None:
+    from ghdag.core.exceptions import NetworkError
+
+    fake.script = [status(502)] * 3
+    c = make_client(fake, tmp_path)
+    with pytest.raises((GitHubApiError, NetworkError)):
+        c.add_sub_issue(1, 99)
+    assert len(fake.seen) == 1

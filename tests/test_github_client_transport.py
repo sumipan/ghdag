@@ -6,6 +6,8 @@ import http.client
 import io
 import json
 import threading
+import zipfile
+import contextlib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
@@ -19,8 +21,10 @@ from ghdag.core.exceptions import (
     AuthError,
     GitHubApiError,
     NetworkError,
+    PermissionDeniedError,
     RateLimitError,
 )
+from ghdag import github_client
 from ghdag.github_client import GitHubClient
 
 DROP = "drop"
@@ -55,8 +59,8 @@ def status(code: int, headers: dict[str, str] | None = None, body: Any = None) -
     return (code, headers or {}, json.dumps(body or {"message": "m"}).encode())
 
 
-@pytest.fixture
-def fake() -> Any:
+@contextlib.contextmanager
+def _serve() -> Any:
     state: Fake
 
     class Handler(BaseHTTPRequestHandler):
@@ -86,7 +90,7 @@ def fake() -> Any:
             self.end_headers()
             self.wfile.write(body)
 
-        do_GET = do_POST = do_PATCH = do_DELETE = _handle
+        do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = _handle
 
         def log_message(self, *args: Any) -> None:
             pass
@@ -101,6 +105,18 @@ def fake() -> Any:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.fixture
+def fake() -> Any:
+    with _serve() as state:
+        yield state
+
+
+@pytest.fixture
+def other() -> Any:
+    with _serve() as state:
+        yield state
 
 
 @pytest.fixture(autouse=True)
@@ -154,7 +170,7 @@ def test_defaults_target_github_and_retry_waits_through_injected_sleep(
             raise reply
         return reply
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(github_client, "_urlopen", fake_urlopen)
     client = GitHubClient(
         token="tok-abcdefgh",
         repo="o/r",
@@ -304,3 +320,155 @@ def test_graphql_errors_raise_api_error(fake: Fake, tmp_path: Path) -> None:
     fake.script = [ok({"errors": [{"message": "bad"}]})]
     with pytest.raises(GitHubApiError):
         make_client(fake, tmp_path, []).graphql("query { v }")
+
+
+def _now() -> float:
+    import time
+
+    return time.time()
+
+
+def test_redirect_to_other_origin_drops_authorization(
+    fake: Fake, other: Fake, tmp_path: Path
+) -> None:
+    fake.script = [(302, {"Location": f"{other.base}/x"}, b"")]
+    other.script = [ok({"a": 1})]
+    client = make_client(fake, tmp_path, [])
+    assert client._request("GET", "/thing") == {"a": 1}
+    assert "authorization" in fake.seen[0].headers
+    assert "authorization" not in other.seen[0].headers
+
+
+def test_redirect_same_origin_keeps_authorization(fake: Fake, tmp_path: Path) -> None:
+    fake.script = [(302, {"Location": f"{fake.base}/y"}, b""), ok({"a": 1})]
+    client = make_client(fake, tmp_path, [])
+    assert client._request("GET", "/thing") == {"a": 1}
+    assert len(fake.seen) == 2
+    assert all("authorization" in s.headers for s in fake.seen)
+
+
+def test_run_logs_failed_redirect_drops_authorization(
+    fake: Fake, other: Fake, tmp_path: Path
+) -> None:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("build/1.txt", "boom line\n")
+
+    def responder(seen: Seen) -> Reply:
+        if seen.path.endswith("/logs"):
+            return (302, {"Location": f"{other.base}/zip"}, b"")
+        return ok({"jobs": [{"id": 5, "name": "build", "conclusion": "failure"}]})
+
+    fake.responder = responder
+    other.script = [(200, {}, buf.getvalue())]
+    client = make_client(fake, tmp_path, [])
+    text = client.run_logs_failed(1)
+    assert "boom line" in text
+    assert "authorization" not in other.seen[0].headers
+
+
+@pytest.mark.parametrize("head_repo", [{"full_name": "fork/r"}, None])
+def test_pr_merge_skips_delete_for_fork_and_deleted_fork(
+    fake: Fake, tmp_path: Path, head_repo: Any
+) -> None:
+    fake.script = [ok({"merged": True}), ok({"head": {"ref": "feat", "repo": head_repo}})]
+    client = make_client(fake, tmp_path, [])
+    assert client.pr_merge(3) is None
+    assert [s.method for s in fake.seen] == ["PUT", "GET"]
+
+
+def test_pr_merge_deletes_same_repo_branch(fake: Fake, tmp_path: Path) -> None:
+    fake.script = [
+        ok({"merged": True}),
+        ok({"head": {"ref": "feat", "repo": {"full_name": "O/R"}}}),
+        (204, {}, b""),
+    ]
+    client = make_client(fake, tmp_path, [])
+    client.pr_merge(3)
+    assert fake.seen[-1].method == "DELETE"
+    assert fake.seen[-1].path == "/repos/o/r/git/refs/heads/feat"
+
+
+@pytest.mark.parametrize("call", ["issue_create", "issue_comment"])
+@pytest.mark.parametrize("reply", [502, 503, 504, DROP])
+def test_create_calls_not_repeated_on_unknown_outcome(
+    fake: Fake, tmp_path: Path, call: str, reply: Any
+) -> None:
+    fake.script = [reply if reply == DROP else status(reply)] * 3
+    waits: list[float] = []
+    client = make_client(fake, tmp_path, waits)
+    with pytest.raises((GitHubApiError, NetworkError)) as ei:
+        if call == "issue_create":
+            client.issue_create("t", "b")
+        else:
+            client.issue_comment(1, "b")
+    assert len(fake.seen) == 1
+    assert waits == []
+    assert "may have been applied" in (ei.value.hint or "")
+    if reply != DROP:
+        assert ei.value.status_code == reply
+
+
+def test_replay_safe_calls_still_retried(fake: Fake, tmp_path: Path) -> None:
+    waits: list[float] = []
+    client = make_client(fake, tmp_path, waits)
+    fake.script = [status(503), ok({"data": {"x": 1}})]
+    assert client.graphql("query { x }") == {"x": 1}
+    assert len(fake.seen) == 2
+    fake.seen.clear()
+    fake.script = [status(503), ok([])]
+    client._converge_labels(1, ["a"], [])
+    assert len(fake.seen) == 2
+    fake.seen.clear()
+    fake.script = [status(503), status(503), status(503)]
+    with pytest.raises(GitHubApiError):
+        client.graphql("mutation { x }")
+    assert len(fake.seen) == 1
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_secondary_rate_limit_403_and_429_wait_and_retry(
+    fake: Fake, tmp_path: Path, code: int
+) -> None:
+    headers = {"Retry-After": "5"}
+    if code == 403:
+        headers["X-RateLimit-Remaining"] = "10"
+    fake.script = [status(code, headers), ok({"a": 1})]
+    waits: list[float] = []
+    client = make_client(fake, tmp_path, waits)
+    assert client._request("GET", "/thing") == {"a": 1}
+    assert waits == [5.0]
+    assert len(fake.seen) == 2
+
+
+@pytest.mark.parametrize("code", [403, 429])
+def test_secondary_rate_limit_beyond_max_wait_raises(
+    fake: Fake, tmp_path: Path, code: int
+) -> None:
+    fake.script = [status(code, {"Retry-After": "60"})]
+    waits: list[float] = []
+    client = make_client(fake, tmp_path, waits, rate_limit_max_wait_sec=10)
+    before = _now()
+    with pytest.raises(RateLimitError) as ei:
+        client._request("GET", "/thing")
+    assert ei.value.status_code == code
+    assert ei.value.reset_at is not None
+    assert before + 60 <= ei.value.reset_at <= before + 62
+    assert len(fake.seen) == 1
+    assert waits == []
+
+
+def test_secondary_rate_limit_on_post_retries_once(fake: Fake, tmp_path: Path) -> None:
+    fake.script = [status(403, {"Retry-After": "1"}), (201, {}, b'{"number": 1}')]
+    waits: list[float] = []
+    client = make_client(fake, tmp_path, waits)
+    assert client.issue_create("t", "b") == 1
+    assert len(fake.seen) == 2
+
+
+def test_403_without_retry_after_is_permission_denied(fake: Fake, tmp_path: Path) -> None:
+    fake.script = [status(403, {"X-RateLimit-Remaining": "10"})]
+    client = make_client(fake, tmp_path, [])
+    with pytest.raises(PermissionDeniedError):
+        client._request("GET", "/thing")
+    assert len(fake.seen) == 1

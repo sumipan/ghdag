@@ -1,13 +1,13 @@
 import io
 import json
 import subprocess
-import urllib.request
 import pytest
 from ghdag.core.exceptions import ConfigError, ForgeCapabilityError, GhdagError, GitHubApiError, GitHubGraphQLError, InputFileNotFoundError
 from ghdag.dag._process_host import NodeInputError, _normalize_rel
 from ghdag.files.append import md_append
 from ghdag.files.reader import md_read
 from ghdag.forge.local import LocalForge
+import ghdag.github_client as github_client_module
 from ghdag.github_client import GitHubClient
 from ghdag.pipeline.order import TemplateOrderBuilder
 from ghdag.vcs import GitCommandError, LocalGitSink
@@ -44,7 +44,7 @@ def test_pr_ready(tmp_path, monkeypatch):
     exc = _raises("GITHUB_NODE_ID_MISSING", lambda: client.pr_ready(7), GitHubGraphQLError, RuntimeError)
     assert str(exc) == "PR #7: node_id not found" and isinstance(exc, GitHubApiError)
     monkeypatch.setattr(GitHubClient, "_request", lambda self, *a, **k: {"node_id": "N"})
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps({"errors": ["boom"]}).encode()))
+    monkeypatch.setattr(github_client_module, "_urlopen", lambda *a, **k: io.BytesIO(json.dumps({"errors": ["boom"]}).encode()))
     exc = _raises("GITHUB_GRAPHQL_ERROR", lambda: client.pr_ready(7), GitHubGraphQLError, GitHubApiError, hint=False)
     assert str(exc) == "GraphQL error: ['boom']" and exc.status_code == 200 and isinstance(exc, RuntimeError)
 def test_missing_path_sites(tmp_path):

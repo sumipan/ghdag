@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A fan-out child id must now consist of ASCII letters, digits, `_` and `-`; other ids (for example with `/` or `.`) are refused at parse time instead of writing files outside the queue directory.
 - `depends` of a command child in a reply block is kept in its queued record, so the child waits for its siblings.
+- `GitHubClient` no longer sends the `Authorization` header to another scheme, host or port when a request is redirected.
+- `pr_merge` no longer deletes a branch of the base repository when the pull request comes from a fork.
+- Creating `POST` calls (issues, comments, pull requests and so on) are not repeated after a failure with an unknown outcome; the error carries a hint.
+- A 403 or 429 with `Retry-After` now raises `RateLimitError` and is waited for within `rate_limit_max_wait_sec`.
 
 ## 0.171.3 - 2027-01-02
 

@@ -75,7 +75,7 @@ class AuthError(GitHubApiError):
 
 
 class RateLimitError(GitHubApiError):
-    """Rate limit exceeded (403 + X-RateLimit-Remaining: 0)."""
+    """Rate limit exceeded (403 or 429 with `Retry-After`, or `X-RateLimit-Remaining: 0`)."""
 
     code = "GITHUB_RATE_LIMIT"
 
