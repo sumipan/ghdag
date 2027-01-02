@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A fan-out child id must now consist of ASCII letters, digits, `_` and `-`; other ids (for example with `/` or `.`) are refused at parse time instead of writing files outside the queue directory.
+- `depends` of a command child in a reply block is kept in its queued record, so the child waits for its siblings.
+
 ## 0.171.3 - 2027-01-02
 
 ### Changed

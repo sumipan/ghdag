@@ -647,3 +647,52 @@ def test_skipped_line_audit_head_has_no_token_fragment(tmp_path: Path) -> None:
     skipped = [r for r in recs if r.get("event_type") == "exec_line_skipped"]
     assert skipped
     assert all("A" * 5 not in r["head"] for r in skipped)
+
+
+def _parent_with_reply(tmp_path: Path, reply: str) -> dict:
+    body = tmp_path / "reply-body.md"
+    body.write_text(f"work done\n\n```ghdag\n{reply}```\n", encoding="utf-8")
+    return record(tmp_path, "parent", f"cp {body} RESULT")
+
+
+@pytest.mark.parametrize("kind", ["command", "prompt"])
+def test_fanout_rejects_unsafe_child_id_without_writing_outside_queue(
+    tmp_path: Path, kind: str
+) -> None:
+    queue = tmp_path / "q1" / "q2" / "q3"
+    queue.mkdir(parents=True)
+    child = {"id": "x/../../../evil/pwn", kind: "echo hi"}
+    parent = _parent_with_reply(
+        queue, f"status: ok\nchildren: {json.dumps([child])}\n"
+    )
+    write_exec(queue, parent)
+    hooks = Hooks()
+    hooks.callbacks[("success", parent["uuid"])] = stop
+    hooks.callbacks[("failure", parent["uuid"])] = stop
+    run_engine(queue, hooks)
+    assert "FANOUT_PARSE_FAILED" in (marker(queue, parent["uuid"]) or "")
+    lines = (queue / "exec.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len([x for x in lines if x.strip()]) == 1
+    assert list(tmp_path.rglob("*evil*")) == []
+    assert list(tmp_path.rglob("pwn*")) == []
+
+
+def test_fanout_command_child_waits_for_sibling_depends(tmp_path: Path) -> None:
+    flag = tmp_path / "a.finished"
+    children = [
+        {"id": "a", "command": f"sleep 0.3; touch {flag}"},
+        {"id": "b", "command": f"test -f {flag}", "depends": ["a"]},
+    ]
+    parent = _parent_with_reply(
+        tmp_path, f"status: ok\nchildren: {json.dumps(children)}\n"
+    )
+    write_exec(tmp_path, parent)
+    a_uuid = f"{parent['uuid']}--fo--a"
+    b_uuid = f"{parent['uuid']}--fo--b"
+    hooks = Hooks()
+    hooks.callbacks[("success", parent["uuid"])] = stop
+    hooks.callbacks[("failure", parent["uuid"])] = stop
+    run_engine(tmp_path, hooks)
+    assert marker(tmp_path, a_uuid) == "0"
+    assert marker(tmp_path, b_uuid) == "0"
+    assert hooks.stamp("start", b_uuid) >= hooks.stamp("success", a_uuid)

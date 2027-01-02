@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from ghdag.core.models.dag import DagConfig, Task
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
@@ -16,6 +17,7 @@ from ghdag.dag.fanout_manager import FanOutManager
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.io import exec_jsonl
 from ghdag.io.audit import AuditWriteError
+from ghdag.schemas import load_schema
 from ghdag.io.done import load_done_from_dir, load_succeeded_from_dir
 
 PARENT = "parent"
@@ -147,6 +149,39 @@ def test_parse_rejects_malformed_child(tmp_path, child):
         parse_fanout_spec(_write_result(tmp_path, [child]))
 
 
+_UNSAFE_IDS = ["x/../../../evil/pwn", "a/b", "..", "a.b", "a b", "a\n", "", "\u00e9"]
+_SAFE_IDS = ["a", "A-1", "step_2", "x-y_Z9"]
+
+
+@pytest.mark.parametrize("child_id", _UNSAFE_IDS)
+def test_parse_rejects_unsafe_child_id(tmp_path, child_id):
+    with pytest.raises(FanoutError) as exc:
+        parse_fanout_spec(_write_result(tmp_path, [{"id": child_id, "command": "x"}]))
+    assert "ASCII letters, digits" in str(exc.value)
+
+
+@pytest.mark.parametrize("child_id", _SAFE_IDS)
+def test_parse_accepts_safe_child_id(tmp_path, child_id):
+    spec = parse_fanout_spec(_write_result(tmp_path, [{"id": child_id, "command": "x"}]))
+    assert spec is not None and spec.children[0].id == child_id
+
+
+def test_schema_child_id_pattern_matches_validator(tmp_path):
+    validator = Draft202012Validator(load_schema("reply-block"))
+    # "a\n" is left out: jsonschema evaluates `$` with Python's re, which
+    # (unlike ECMA-262) matches before a trailing newline; the validator
+    # uses fullmatch and refuses it (see test_parse_rejects_unsafe_child_id).
+    for child_id in [i for i in _UNSAFE_IDS if i != "a\n"] + _SAFE_IDS:
+        reply = {"status": "ok", "children": [{"id": child_id, "command": "x"}]}
+        schema_ok = validator.is_valid(reply)
+        try:
+            parse_fanout_spec(_write_result(tmp_path, [{"id": child_id, "command": "x"}]))
+            parser_ok = True
+        except FanoutError:
+            parser_ok = False
+        assert schema_ok == parser_ok, child_id
+
+
 def test_parse_rejects_duplicate_ids(tmp_path):
     path = _write_result(tmp_path, [{"id": "a", "command": "x"}, {"id": "a", "command": "y"}])
     with pytest.raises(FanoutError, match="Duplicate"):
@@ -197,6 +232,25 @@ def test_spawn_command_children_inherit_annotations(env):
     ann = env.queued()[_uuid("a")].annotations
     assert ann["workflow_dir"] == "/wf"
     assert ann["node_label"] == "lbl"
+
+
+@pytest.mark.parametrize(
+    "annotations", [None, {"workflow_dir": "/wf", "node_label": "lbl"}]
+)
+def test_spawn_command_children_keep_depends(env, annotations):
+    task = env.parent_task(annotations=annotations) if annotations else env.parent_task()
+    env.manager().spawn(
+        PARENT,
+        task,
+        _spec(
+            FanOutItem(id="a", command="echo a"),
+            FanOutItem(id="b", command="echo b", depends=("a",)),
+        ),
+        _metrics(),
+    )
+    queued = env.queued()
+    assert queued[_uuid("a")].depends == []
+    assert queued[_uuid("b")].depends == [_uuid("a")]
 
 
 # --- 4. spawn: prompt children ------------------------------------------

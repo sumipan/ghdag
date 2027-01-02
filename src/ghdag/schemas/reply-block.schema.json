@@ -53,7 +53,9 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Sibling id; becomes --fo--{id} under the parent uuid."
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Sibling id of ASCII letters, digits, `_` and `-` only; must not contain `--fo--`; becomes `--fo--{id}` under the parent uuid."
           },
           "prompt": {
             "type": "string",
@@ -76,7 +78,7 @@
           "depends": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Sibling ids this child depends on."
+            "description": "Sibling ids this child depends on; entries are ids of other children in the same reply, and command and prompt children both wait for them."
           },
           "permission": {
             "type": "string",

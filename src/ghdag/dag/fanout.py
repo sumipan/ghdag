@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,6 +12,8 @@ from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
 from ghdag.core.exceptions import ConfigError
 from ghdag.core.reply_block import find_reply_block, parse_reply_block
 from ghdag.core.vocabulary import FANOUT_SEPARATOR
+
+_CHILD_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 _FANOUT_CHILDREN_HINT = "children must be a list of {id, command} mappings"
 
@@ -51,10 +54,17 @@ class FanOutSpec:
 
 
 def _validate_child_id(child_id: str, index: int) -> None:
+    if _CHILD_ID_RE.fullmatch(child_id) is None:
+        raise FanoutError(
+            f"child #{index}: id {child_id!r} must contain only ASCII letters, "
+            "digits, '_' and '-'",
+            hint="use an id such as step_1 or lint-a; allowed characters: A-Z a-z 0-9 _ -",
+        )
     if FANOUT_SEPARATOR in child_id:
         raise FanoutError(
             f"child #{index}: id {child_id!r} contains reserved separator "
-            f"{FANOUT_SEPARATOR!r}"
+            f"{FANOUT_SEPARATOR!r}",
+            hint=f"remove {FANOUT_SEPARATOR!r} from the id, e.g. use step_1 or lint-a",
         )
 
 
@@ -241,9 +251,11 @@ def parse_fanout_spec(result_path: str | None) -> FanOutSpec | None:
     return _fanout_from_reply_block(content)
 
 
-def build_child_jsonl_record(child_uuid: str, command: str) -> str:
+def build_child_jsonl_record(
+    child_uuid: str, command: str, depends: list[str]
+) -> str:
     """Build a minimal exec.jsonl line for a reply-block command fan-out child."""
-    return json.dumps({"uuid": child_uuid, "command": command, "depends": []})
+    return json.dumps({"uuid": child_uuid, "command": command, "depends": depends})
 
 
 def build_child_record_json(record: dict[str, object]) -> str:

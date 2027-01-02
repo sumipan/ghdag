@@ -95,6 +95,7 @@ class FanOutManager:
                     inherited_annotations=inherited_annotations,
                 )
             elif workflow_dir is not None or inherited_annotations:
+                depends = _resolve_depends_uuids(parent_uuid, child.depends)
                 annotations = dict(inherited_annotations)
                 if workflow_dir is not None:
                     annotations["workflow_dir"] = workflow_dir
@@ -102,12 +103,13 @@ class FanOutManager:
                     {
                         "uuid": child_uuid,
                         "command": child.command or "",
-                        "depends": [],
+                        "depends": depends,
                         "annotations": annotations,
                     }
                 )
             else:
-                line = build_child_jsonl_record(child_uuid, child.command or "")
+                depends = _resolve_depends_uuids(parent_uuid, child.depends)
+                line = build_child_jsonl_record(child_uuid, child.command or "", depends)
             staged_children.append((child_uuid, line))
 
         # Validate/build every child before appending any record.  In particular,

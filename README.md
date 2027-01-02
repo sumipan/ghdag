@@ -179,6 +179,7 @@ reason: the referenced file does not exist
 | `wait_slot` | An engine has no free slot | `engines` | `reason` | No done marker. The engines are not paused. The task starts again when one of them has a free slot |
 
 - `ghdag schema show reply-block` prints the schema. An unknown key, or a key that the table does not allow for that `status`, makes the block invalid: `PIPELINE_FAILED:REPLY_BLOCK_FAILED` after one [repair turn](#runner-lifecycle) when a session is stored. An engine name that ghdag does not know in `wait_quota` / `wait_slot` gives `PIPELINE_FAILED:WAIT_QUOTA_INVALID` / `PIPELINE_FAILED:WAIT_SLOT_INVALID`.
+- A child `id` in `children` uses only ASCII letters, digits, `_` and `-` and must not contain `--fo--`. `depends` lists sibling ids and applies to command and prompt children. An invalid id gets a repair turn when a session is stored, otherwise `FANOUT_PARSE_FAILED`.
 - Without a block, exit code `0` means success, except for an empty LLM result (`EMPTY_RESULT`). So an LLM that only writes "I could not do it" in prose succeeds. Tell it in the order which block to return in that case, or check the result in a later step.
 
 ### Redo range
