@@ -11,14 +11,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `GHDAG_REDO_MAX` is set for every launch of a step with a valid `redo` definition, the first run included. It holds the `max` of the definition (number of reruns allowed). `ghdag.dag.ENV_MAX` exports the name.
 - `ghdag.llm.EngineOutputAdapterBase`, a base class for engine output adapters with a documented default for all eleven methods (an inherited default behaves like a missing method). Built-in adapters inherit it. `DefaultHooks` and `AuditHooks` have a no-op `on_task_records`.
+## 0.171.3 - 2027-01-02
 
 ### Changed
 
 - WARNING messages under `src/ghdag` now end with the next step. These records are lowered: `ghdag.dag.orphans`: "invalid `started_at`" → INFO; `ghdag.dag.redo_manager`: "interrupted redo rewind" → INFO; `ghdag.dag.task_launcher`: "stall guard SIGTERM" → INFO; `ghdag.dag.task_launcher`: "SIGKILL after grace period" → INFO; `ghdag.github_client`: "failed to serialize ETag cache entry" → DEBUG; `ghdag.llm.engines`: "[stall-guard] engine=cursor sent SIGTERM" → INFO; `ghdag.workflow.dispatcher`: "poll_once: list_all_issues(open) rate limited" → INFO.
+- dag: share runner path, first-line and timestamp helpers
 
 ### Fixed
 
 - `read_audit_records`, `read_task_exit_events` and `read_quota_reports` now log a warning (path, count, first reason) for unreadable lines they skip; an unfinished last line is logged at debug. `read_task_exit_events` no longer returns non-object lines or raises `AttributeError` on them.
+- io: log skipped unreadable lines in audit and quota JSONL readers
+- dag: keep TaskLauncher._pid_path delegate and restore tests
+- dag: end warning messages with the next step and lower handled records to info
+- dag: end launcher, gate and record warnings with the next step
+- io: end audit, atomic, done, counts and exec warnings with the next step
+- logging: end warnings in client, engines, dispatcher, render and metrics with the next step
 
 ## 0.171.2 - 2027-01-01
 
