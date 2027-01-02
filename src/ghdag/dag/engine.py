@@ -20,7 +20,6 @@ from ghdag.core.vocabulary import (
 from ghdag.io import exec_jsonl
 from ghdag.io.atomic import atomic_write_text
 from ghdag.io.audit import AuditContext, write_exec_line_skipped_audit
-from ghdag.io.redact import redact_text
 from ghdag.io.done import (
     load_done_from_dir,
     load_skipped_by_upstream_from_dir,
@@ -28,6 +27,7 @@ from ghdag.io.done import (
 )
 from ghdag.io.done import mark_done as state_mark_done
 from ghdag.io.done import mark_done_after as state_mark_done_after
+from ghdag.io.redact import redact_text
 from ghdag.quota import QuotaGate
 from ghdag.status import EXCLUSIVE_STATE_FILE, read_exclusive_gate
 
