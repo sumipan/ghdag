@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A 403 or 429 with `Retry-After` now raises `RateLimitError` and is waited for within `rate_limit_max_wait_sec`.
 - `ghdag ui`: `POST /api/retry` and `POST /api/stop` now check the `Host` header. Requests sent under any host name other than a loopback name (`localhost`, `127.0.0.0/8`, `::1`) or the `--host` value are refused with `403`, which closes DNS rebinding from another site.
 - `ghdag ui`: `/api/rows` and `/api/stream` no longer fail for the whole file when a record has a `uuid` or `command` that is not a string (for example `null`). Those records are skipped and one warning names the file and the count.
+- `LocalForge` no longer loses concurrent changes to one Issue, pull request or the milestone list: `issue_update`, `add_sub_issue`, `remove_sub_issue`, `issue_close`, `reopen_issue`, `pr_update`, `pr_merge` and `milestone_create` now hold a record or milestone lock from read to write.
+- `ghdag dag recover` checks the order files of all steps to rerun before it archives a result or removes a done marker, so a missing order file no longer leaves earlier steps reset; the error names every missing step.
 
 ## 0.171.3 - 2027-01-02
 

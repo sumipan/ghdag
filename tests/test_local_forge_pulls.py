@@ -300,3 +300,49 @@ def test_checks_command_nonzero_is_failure(tmp_path: Path) -> None:
     )
     n = int(forge.pr_create("main", "feat", "t", "b").rsplit("/", 1)[1])
     assert forge.pr_checks(n)[0]["conclusion"] == "failure"
+
+
+def test_concurrent_issue_update_and_pr_update_both_survive(tmp_path: Path) -> None:
+    import threading
+
+    base = LocalForge(tmp_path)
+    number = int(base.pr_create("main", "feat", "t0", "b").rsplit("/", 1)[1])
+    labels = [f"l{i}" for i in range(40)]
+    titles = [f"title{i}" for i in range(40)]
+    barrier = threading.Barrier(4)
+    errors: list[BaseException] = []
+
+    def label_writer(chunk):
+        f = LocalForge(tmp_path)
+        try:
+            barrier.wait()
+            for name in chunk:
+                f.issue_update(number, labels_add=[name])
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def title_writer(chunk):
+        f = LocalForge(tmp_path)
+        try:
+            barrier.wait()
+            for t in chunk:
+                f.pr_update(number, title=t)
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [
+        threading.Thread(target=label_writer, args=(labels[0::2],)),
+        threading.Thread(target=label_writer, args=(labels[1::2],)),
+        threading.Thread(target=title_writer, args=(titles[0::2],)),
+        threading.Thread(target=title_writer, args=(titles[1::2],)),
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors
+    fresh = LocalForge(tmp_path)
+    issue = fresh.issue_get(number)
+    assert {x["name"] for x in issue["labels"]} == set(labels)
+    assert issue["title"] in titles
+    assert fresh.pr_get(number)["title"] == issue["title"]

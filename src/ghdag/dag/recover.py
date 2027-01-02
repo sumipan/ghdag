@@ -164,16 +164,21 @@ def execute_recover(
         order_path = _resolve_order_path(info, queue_path)
         if order_path is None or not order_path.is_file():
             expected = _expected_order_path(info.uuid, queue_path)
-            msg = (
+            errors.append(
                 f"order file missing for step '{info.step_name}' "
                 f"(uuid={uuid}, expected={expected})"
             )
-            errors.append(msg)
-            errors.append(
-                "  → Recover is not possible. Start a new run with: "
-                "ghdag trigger --issue <N> --handler <handler> --redispatch --reason \"...\""
-            )
-            raise RecoverError("\n".join(errors))
+    if errors:
+        errors.append(
+            "  → Recover is not possible. Start a new run with: "
+            "ghdag trigger --issue <N> --handler <handler> --redispatch --reason \"...\""
+        )
+        raise RecoverError("\n".join(errors))
+
+    for uuid in plan.rerun_uuids:
+        if uuid in running:
+            continue
+        info = next(s for s in plan.steps if s.uuid == uuid)
 
         result_src: str | None = None
         result_dst: str | None = None

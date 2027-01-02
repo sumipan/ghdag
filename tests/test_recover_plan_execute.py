@@ -236,3 +236,44 @@ def test_running_uuids_from_queue_dir(tmp_path: Path) -> None:
     (tmp_path / "running" / "x.json").write_text("{}", encoding="utf-8")
     (tmp_path / "running" / "y.txt").write_text("", encoding="utf-8")
     assert running_uuids_from_queue_dir(tmp_path) == {"x"}
+
+
+def _snapshot(env: Env) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(env.queue.parent)): p.read_bytes()
+        for p in env.queue.parent.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_missing_later_order_file_changes_nothing(env: Env) -> None:
+    for n in "bcd":
+        env.result(n).write_text(n, encoding="utf-8")
+    plan = env.plan()
+    assert plan.rerun_uuids.index(U["b"]) < plan.rerun_uuids.index(U["c"])
+    (env.queue / f"20260101000000-shell-order-{U['c']}.md").unlink()
+    before = _snapshot(env)
+    with pytest.raises(RecoverError, match="step-c"):
+        env.execute(plan)
+    assert _snapshot(env) == before
+    assert not [p for p in env.queue.parent.rglob("*") if ".prev-" in p.name]
+
+
+def test_every_missing_order_file_is_named(env: Env) -> None:
+    plan = env.plan()
+    for n in "bc":
+        (env.queue / f"20260101000000-shell-order-{U[n]}.md").unlink()
+    with pytest.raises(RecoverError) as ei:
+        env.execute(plan)
+    msg = str(ei.value)
+    assert "step-b" in msg and "step-c" in msg
+    assert msg.count("Recover is not possible") == 1
+    assert ei.value.code == "RECOVER_NOT_POSSIBLE"
+    assert ei.value.exit_code == 1
+
+
+def test_dry_run_missing_order_file_raises(env: Env) -> None:
+    plan = env.plan()
+    (env.queue / f"20260101000000-shell-order-{U['c']}.md").unlink()
+    with pytest.raises(RecoverError, match="step-c"):
+        env.execute(plan, dry_run=True)

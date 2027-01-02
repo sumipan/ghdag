@@ -5,9 +5,12 @@ Data layout under ``<root>/.forge/``:
 - ``issues/<n>.json`` — title / body / labels / state / milestone
 - ``issues/<n>.comments.jsonl`` — one JSON object per comment
 - ``issues/<n>.comments.lock`` — per-Issue comment write lock (``flock`` via ``ghdag.io.file_lock``; file stays)
+- ``issues/<n>.lock`` — per-number record write lock for ``issues/<n>.json`` and ``pulls/<n>.json`` (file stays)
 - ``pulls/<n>.json`` — head / base / state / merged / title / body
 - ``milestones.json`` — milestone list
-- ``counter`` — shared Issue/PR number allocator (``flock`` via ``ghdag.io.file_lock``; file stays)
+- ``milestones.lock`` — milestone list write lock (file stays)
+- ``counter`` — shared Issue/PR number allocator
+- ``counter.lock`` — lock for ``counter`` (``flock`` via ``ghdag.io.file_lock``; file stays)
 """
 
 from __future__ import annotations
@@ -125,6 +128,22 @@ class LocalForge:
         lock_path = self._issues_dir / f"{number}.comments.lock"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         with self._forge_lock(lock_path, "comment lock"):
+            yield
+
+    @contextlib.contextmanager
+    def _record_lock(self, number: int) -> Iterator[None]:
+        """Hold the per-number lock covering the Issue and PR records."""
+        lock_path = self._issues_dir / f"{number}.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._forge_lock(lock_path, "record lock"):
+            yield
+
+    @contextlib.contextmanager
+    def _milestones_lock(self) -> Iterator[None]:
+        """Hold the milestone list lock."""
+        lock_path = self._forge / "milestones.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._forge_lock(lock_path, "milestone lock"):
             yield
 
     def _rewrite_comment(
@@ -348,14 +367,16 @@ class LocalForge:
         return None
 
     def add_sub_issue(self, parent_number: int, child_id: int) -> dict | None:
-        parent = self._load_issue(parent_number)
+        self._load_issue(parent_number)
         self._load_issue(child_id)
-        sub_issues: list[int] = list(parent.get("sub_issues") or [])
-        if child_id in sub_issues:
-            return None
-        sub_issues.append(child_id)
-        parent["sub_issues"] = sub_issues
-        self._save_issue(parent)
+        with self._record_lock(parent_number):
+            parent = self._load_issue(parent_number)
+            sub_issues: list[int] = list(parent.get("sub_issues") or [])
+            if child_id in sub_issues:
+                return None
+            sub_issues.append(child_id)
+            parent["sub_issues"] = sub_issues
+            self._save_issue(parent)
         return self.issue_get(parent_number)
 
     def list_sub_issues(self, parent_number: int) -> list[dict]:
@@ -370,13 +391,14 @@ class LocalForge:
         return out
 
     def remove_sub_issue(self, parent_number: int, child_id: int) -> dict | None:
-        parent = self._load_issue(parent_number)
-        sub_issues: list[int] = list(parent.get("sub_issues") or [])
-        if child_id not in sub_issues:
-            return None
-        sub_issues = [x for x in sub_issues if x != child_id]
-        parent["sub_issues"] = sub_issues
-        self._save_issue(parent)
+        with self._record_lock(parent_number):
+            parent = self._load_issue(parent_number)
+            sub_issues: list[int] = list(parent.get("sub_issues") or [])
+            if child_id not in sub_issues:
+                return None
+            sub_issues = [x for x in sub_issues if x != child_id]
+            parent["sub_issues"] = sub_issues
+            self._save_issue(parent)
         return self.issue_get(parent_number)
 
     def sub_issues_summary(self, parent_number: int) -> dict:
@@ -423,24 +445,25 @@ class LocalForge:
         labels_remove: list[str] | None = None,
         milestone: int | None = None,
     ) -> None:
-        data = self._load_issue(number)
-        if title is not None:
-            data["title"] = title
-        if body is not None:
-            data["body"] = body
-        if milestone is not None:
-            data["milestone"] = self._milestone_ref(milestone)
-        names = self._label_names(data)
-        if labels_remove:
-            remove = set(labels_remove)
-            names = [n for n in names if n not in remove]
-        if labels_add:
-            for n in labels_add:
-                if n not in names:
-                    names.append(n)
-        if labels_add is not None or labels_remove is not None:
-            self._set_labels(data, names)
-        self._save_issue(data)
+        with self._record_lock(number):
+            data = self._load_issue(number)
+            if title is not None:
+                data["title"] = title
+            if body is not None:
+                data["body"] = body
+            if milestone is not None:
+                data["milestone"] = self._milestone_ref(milestone)
+            names = self._label_names(data)
+            if labels_remove:
+                remove = set(labels_remove)
+                names = [n for n in names if n not in remove]
+            if labels_add:
+                for n in labels_add:
+                    if n not in names:
+                        names.append(n)
+            if labels_add is not None or labels_remove is not None:
+                self._set_labels(data, names)
+            self._save_issue(data)
 
     def issue_close(self, number: int, *, reason: str = "completed") -> None:
         if reason not in ISSUE_CLOSE_REASONS:
@@ -450,23 +473,25 @@ class LocalForge:
                 code="FORGE_CLOSE_REASON_INVALID",
                 hint=f"use one of {sorted(ISSUE_CLOSE_REASONS)}",
             )
-        data = self._load_issue(number)
-        data["state"] = "closed"
-        data["state_reason"] = reason
-        data["closed_at"] = _utcnow()
-        self._save_issue(data)
-        pull_path = self._pull_path(number)
-        if pull_path.exists():
-            pull = self._read_json(pull_path)
-            pull["state"] = "closed"
-            self._write_json(pull_path, pull)
+        with self._record_lock(number):
+            data = self._load_issue(number)
+            data["state"] = "closed"
+            data["state_reason"] = reason
+            data["closed_at"] = _utcnow()
+            self._save_issue(data)
+            pull_path = self._pull_path(number)
+            if pull_path.exists():
+                pull = self._read_json(pull_path)
+                pull["state"] = "closed"
+                self._write_json(pull_path, pull)
 
     def reopen_issue(self, number: int) -> None:
-        data = self._load_issue(number)
-        data["state"] = "open"
-        data.pop("state_reason", None)
-        data.pop("closed_at", None)
-        self._save_issue(data)
+        with self._record_lock(number):
+            data = self._load_issue(number)
+            data["state"] = "open"
+            data.pop("state_reason", None)
+            data.pop("closed_at", None)
+            self._save_issue(data)
 
     def issue_comment(self, number: int, body: str) -> dict:
         # Ensure issue/PR exists
@@ -877,21 +902,26 @@ class LocalForge:
                     capture_output=True,
                     text=True,
                 )
-        p["state"] = "closed"
-        p["merged"] = True
-        p["merged_at"] = _utcnow()
-        p["mergeable"] = None
+        merge_sha: str | None = None
         if (self._root / ".git").exists():
-            p["merge_commit_sha"] = subprocess.check_output(
+            merge_sha = subprocess.check_output(
                 ["git", "rev-parse", "HEAD"],
                 cwd=self._root,
                 text=True,
             ).strip()
-        self._write_json(self._pull_path(number), p)
-        if self._issue_path(number).exists():
-            issue = self._read_json(self._issue_path(number))
-            issue["state"] = "closed"
-            self._save_issue(issue)
+        with self._record_lock(number):
+            p = self._load_pull(number)
+            p["state"] = "closed"
+            p["merged"] = True
+            p["merged_at"] = _utcnow()
+            p["mergeable"] = None
+            if merge_sha is not None:
+                p["merge_commit_sha"] = merge_sha
+            self._write_json(self._pull_path(number), p)
+            if self._issue_path(number).exists():
+                issue = self._read_json(self._issue_path(number))
+                issue["state"] = "closed"
+                self._save_issue(issue)
 
     def pr_diff(self, number: int, *, repo: str | None = None) -> str:
         del repo
@@ -953,19 +983,20 @@ class LocalForge:
         title: str | None = None,
         body: str | None = None,
     ) -> None:
-        p = self._load_pull(number)
-        if title is not None:
-            p["title"] = title
-        if body is not None:
-            p["body"] = body
-        self._write_json(self._pull_path(number), p)
-        if self._issue_path(number).exists():
-            issue = self._read_json(self._issue_path(number))
+        with self._record_lock(number):
+            p = self._load_pull(number)
             if title is not None:
-                issue["title"] = title
+                p["title"] = title
             if body is not None:
-                issue["body"] = body
-            self._save_issue(issue)
+                p["body"] = body
+            self._write_json(self._pull_path(number), p)
+            if self._issue_path(number).exists():
+                issue = self._read_json(self._issue_path(number))
+                if title is not None:
+                    issue["title"] = title
+                if body is not None:
+                    issue["body"] = body
+                self._save_issue(issue)
 
     # --- milestones / runners / misc ---
 
@@ -973,18 +1004,19 @@ class LocalForge:
         return self._milestones()
 
     def milestone_create(self, title: str, description: str = "") -> int:
-        items = self._milestones()
-        number = max((int(m.get("number", 0)) for m in items), default=0) + 1
-        items.append(
-            {
-                "number": number,
-                "title": title,
-                "description": description,
-                "state": "open",
-            }
-        )
-        self._save_milestones(items)
-        return number
+        with self._milestones_lock():
+            items = self._milestones()
+            number = max((int(m.get("number", 0)) for m in items), default=0) + 1
+            items.append(
+                {
+                    "number": number,
+                    "title": title,
+                    "description": description,
+                    "state": "open",
+                }
+            )
+            self._save_milestones(items)
+            return number
 
     def run_get(self, run_id: int, *, repo: str | None = None) -> dict:
         del repo

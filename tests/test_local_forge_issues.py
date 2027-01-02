@@ -363,3 +363,86 @@ def test_leftover_lock_files_do_not_block(tmp_path):
     forge.issue_comment(n, "hello")
     assert counter_lock.exists()
     assert comments_lock.exists()
+
+
+# concurrent writers (separate LocalForge instances on one root)
+
+
+def _run_threads(fns) -> None:
+    import threading
+
+    barrier = threading.Barrier(len(fns))
+    errors: list[BaseException] = []
+
+    def wrap(fn):
+        def run():
+            try:
+                barrier.wait()
+                fn()
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        return run
+
+    threads = [threading.Thread(target=wrap(f)) for f in fns]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors
+
+
+def test_concurrent_issue_update_keeps_every_label(tmp_path):
+    n = _new(LocalForge(tmp_path))
+    labels = [f"l{i}" for i in range(100)]
+
+    def writer(chunk):
+        f = LocalForge(tmp_path)
+
+        def run():
+            for name in chunk:
+                f.issue_update(n, labels_add=[name])
+
+        return run
+
+    _run_threads([writer(labels[i::4]) for i in range(4)])
+    got = {x["name"] for x in LocalForge(tmp_path).issue_get(n)["labels"]}
+    assert got == set(labels)
+
+
+def test_concurrent_add_sub_issue_keeps_every_child(tmp_path):
+    base = LocalForge(tmp_path)
+    parent = _new(base, "parent")
+    children = [_new(base, f"c{i}") for i in range(40)]
+
+    def writer(chunk):
+        f = LocalForge(tmp_path)
+
+        def run():
+            for c in chunk:
+                f.add_sub_issue(parent, c)
+
+        return run
+
+    _run_threads([writer(children[i::4]) for i in range(4)])
+    got = {x["number"] for x in LocalForge(tmp_path).list_sub_issues(parent)}
+    assert got == set(children)
+
+
+def test_concurrent_milestone_create_gives_distinct_numbers(tmp_path):
+    LocalForge(tmp_path)
+    titles = [f"m{i}" for i in range(40)]
+
+    def writer(chunk):
+        f = LocalForge(tmp_path)
+
+        def run():
+            for t in chunk:
+                f.milestone_create(t)
+
+        return run
+
+    _run_threads([writer(titles[i::4]) for i in range(4)])
+    items = LocalForge(tmp_path).milestone_list()
+    assert sorted(m["title"] for m in items) == sorted(titles)
+    assert len({m["number"] for m in items}) == len(titles)
