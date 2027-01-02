@@ -405,8 +405,7 @@ class McpToolRegistry:
                 prompt=prompt,
                 command=command,
             )
-            if ENGINE_SPECS[engine].input_mode is not InputMode.ARGV:
-                body = body.replace("$", "$$")
+            body = body.replace("$", "$$")
             depends = raw.get("depends", [])
             if depends is None:
                 depends = []

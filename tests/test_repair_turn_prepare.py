@@ -12,7 +12,11 @@ from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass
 from ghdag.dag.completion import CompletionDecision, ContractErrorFact
 from ghdag.dag.models import DagConfig, Task
-from ghdag.dag.repair_turn import fallback_decision, prepare_repair_turn
+from ghdag.dag.repair_turn import (
+    _replace_stdin_order,
+    fallback_decision,
+    prepare_repair_turn,
+)
 from ghdag.io.task_counts import TaskCounts, read_counts, write_counts
 from ghdag.llm.session import SessionStore
 from ghdag.quota import QuotaGate
@@ -124,3 +128,17 @@ def test_fallback_decision_returns_fallback_unchanged() -> None:
     fanout = CompletionDecision(failure_class=FailureClass.FANOUT_PARSE_FAILED)
     wrapper = CompletionDecision(fallback=fanout, repair=FACT)
     assert fallback_decision(UUID, wrapper) is fanout
+
+
+def test_replace_stdin_order_path_with_space(tmp_path: Path) -> None:
+    import subprocess
+
+    d = tmp_path / "my project"
+    d.mkdir()
+    (d / "order-repair1.md").write_text("fixed\n")
+    old = f"cat < '{d / 'order.md'}' | tee r.md"
+    out = _replace_stdin_order(old, str(d / "order-repair1.md"))
+    assert "order-repair1.md" in out and out.endswith("| tee r.md")
+    res = subprocess.run(["bash", "-c", out], capture_output=True, text=True, check=True, cwd=tmp_path)
+    assert res.stdout.startswith("fixed")
+    assert _replace_stdin_order("echo hi", "x.md") == "echo hi"

@@ -454,3 +454,21 @@ def test_resume_unsupported_engine(tmp_path: Path) -> None:
     task = _task("echo hi", engine="shell", annotations={"resume_from_uuid": "parent"})
     result = apply_resume("task-1", task, session_store=store, effective_cwd=str(tmp_path))
     assert result == ResumeResolution("unavailable", "unsupported_engine")
+
+
+def test_stdin_gate_ignores_less_than_inside_quotes(tmp_path: Path) -> None:
+    plan = _plan(cwd=str(tmp_path))
+    for cmd in ("awk '$1 < 5' data.txt", 'awk "\\$1 < 5" data.txt'):
+        assert StdinInputGate().check("t", _task(cmd), plan).outcome == "pass"
+
+
+def test_stdin_gate_quoted_path_with_space(tmp_path: Path) -> None:
+    (tmp_path / "my project").mkdir()
+    (tmp_path / "my project" / "order.md").write_text("x", encoding="utf-8")
+    plan = _plan(cwd=str(tmp_path))
+    gate = StdinInputGate()
+    ok = gate.check("t", _task("claude -p < '%s/my project/order.md'" % tmp_path), plan)
+    assert ok.outcome == "pass"
+    bad = gate.check("t", _task("claude -p < '%s/my project/none.md'" % tmp_path), plan)
+    assert bad.outcome == "fail"
+    assert bad.done_code == DONE_SKIPPED_MISSING_INPUT

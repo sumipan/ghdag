@@ -30,6 +30,8 @@ from ghdag.dag._process_host import (
     build_release_argv,
     build_remote_signal_argv,
     build_ssh_argv,
+    find_stdin_redirect,
+    replace_stdin_path,
     plan_node_inputs,
     split_quota_reports,
     split_stdin_redirect,
@@ -631,3 +633,55 @@ def test_wrapper_exit_143_is_treated_as_sigterm(tmp_path):
     proc, _ = _run_with_pid_file(tmp_path, "exit 143")
     assert proc.returncode == -15
     assert (tmp_path / "t.exit").read_text() == "143\n"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "awk '$1 < 5' data.txt",
+        'awk "\\$1 < 5" data.txt',
+        "cat \\< x",
+        "cat <<EOF\nx\nEOF",
+        "cat <<< word",
+        "echo 'unterminated < x",
+    ],
+)
+def test_find_stdin_redirect_none_for_non_redirects(command):
+    assert find_stdin_redirect(command) is None
+    assert split_stdin_redirect(command) == (command, None)
+
+
+def test_find_stdin_redirect_quoted_path_with_space():
+    cmd = "claude -p < '/work/my project/order.md' | tee r.md"
+    redirect = find_stdin_redirect(cmd)
+    assert redirect is not None
+    assert redirect.path == "/work/my project/order.md"
+    remainder, path = split_stdin_redirect(cmd)
+    assert path == "/work/my project/order.md"
+    assert remainder == "claude -p  | tee r.md"
+
+
+def test_stdin_redirect_round_trip_with_render_exec_command():
+    from ghdag.core.command import render_exec_command
+    from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+
+    name = next(n for n, s in ENGINE_SPECS.items() if s.input_mode is InputMode.STDIN)
+    order = "/work/my project/order.md"
+    cmd = render_exec_command(ENGINE_SPECS[name], order_path=order, model=None)
+    redirect = find_stdin_redirect(cmd)
+    assert redirect is not None and redirect.path == order
+    new_cmd = replace_stdin_path(cmd, redirect, "/work/my project/order-redo1.md")
+    again = find_stdin_redirect(new_cmd)
+    assert again is not None and again.path == "/work/my project/order-redo1.md"
+    assert new_cmd[: redirect.start] == cmd[: redirect.start]
+    assert new_cmd[again.end :] == cmd[redirect.end :]
+
+
+def test_plan_node_inputs_argv_path_with_space_quoted_once(tmp_path):
+    from ghdag.core.engine_spec import ENGINE_SPECS, InputMode
+
+    name = next(n for n, s in ENGINE_SPECS.items() if s.input_mode is InputMode.ARGV)
+    (tmp_path / "a b.md").write_text("x", encoding="utf-8")
+    command = shlex.join(["tool", "exec", "a b.md"])
+    planned = plan_node_inputs(command, name, [], str(tmp_path))
+    assert shlex.split(planned.command)[-1] == "a b.md"

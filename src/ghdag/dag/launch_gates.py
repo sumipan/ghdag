@@ -18,7 +18,7 @@ from ghdag.core.vocabulary import DONE_SKIPPED_MISSING_INPUT, DONE_UNKNOWN_FAILU
 from ghdag.dag._node_groups import NodeGroups
 from ghdag.dag._node_state import NodeState
 from ghdag.dag._nodes import NodeSpec, add_counts, pick_node
-from ghdag.dag._process_host import _STDIN_REDIR_RE
+from ghdag.dag._process_host import find_stdin_redirect
 from ghdag.dag.engine_quarantine import EngineQuarantine
 from ghdag.dag.models import Task
 from ghdag.io.atomic import atomic_write_text
@@ -189,10 +189,10 @@ class EngineQuarantineGate:
 @dataclass
 class StdinInputGate:
     def check(self, uuid: str, task: Task, plan: LaunchPlan) -> GateVerdict:
-        match = _STDIN_REDIR_RE.search(task.command)
-        if not match:
+        redirect = find_stdin_redirect(task.command)
+        if redirect is None:
             return GateVerdict("pass")
-        input_file = match.group(1)
+        input_file = redirect.path
         base = Path(plan.cwd) if plan.cwd else Path()
         check_path = (
             Path(input_file) if Path(input_file).is_absolute() else base / input_file

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import shlex
 from pathlib import Path
 from typing import TypedDict
 
 from ghdag.core.models.metrics import FailureClass, TaskMetrics
-from ghdag.dag._process_host import _STDIN_REDIR_RE
+from ghdag.dag._process_host import find_stdin_redirect
 from ghdag.dag._util import _extract_tee_target
 from ghdag.dag.hooks import DefaultHooks
 from ghdag.dag.models import Task
@@ -53,14 +52,6 @@ def _task_base_dir(task: Task, default_cwd: str | Path | None) -> str | Path | N
     return task.cwd or default_cwd or None
 
 
-def _unquote(value: str) -> str:
-    try:
-        parts = shlex.split(value)
-    except ValueError:
-        return value.strip("'\"")
-    return parts[0] if len(parts) == 1 else value
-
-
 def _original_order_path(task: Task, default_cwd: str | Path | None) -> Path | None:
     """Path of the original order file of the task.
 
@@ -71,9 +62,9 @@ def _original_order_path(task: Task, default_cwd: str | Path | None) -> Path | N
     command = task.annotations.get("_command_without_resume") or task.command
     if not command:
         return None
-    match = _STDIN_REDIR_RE.search(command)
-    if match:
-        given = _unquote(match.group(1))
+    redirect = find_stdin_redirect(command)
+    if redirect is not None:
+        given = redirect.path
     else:
         order = _ORDER_PATH_RE.search(command)
         if not order:

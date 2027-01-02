@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import sys
 from types import SimpleNamespace
 
@@ -415,8 +416,28 @@ def test_render_live_uses_trampoline(env):
     assert "frozen-body" not in text
     assert "ghdag.workflow.render" in text
     assert "templates/s.md" in text
-    assert text.startswith("python -m ghdag.workflow.render")
-    assert build_live_trampoline("x", {}).startswith("python -m ghdag.workflow.render")
+    prefix = shlex.quote(sys.executable) + " -m ghdag.workflow.render"
+    assert text.startswith(prefix)
+    assert build_live_trampoline("x", {}).startswith(prefix)
+
+
+def test_live_trampoline_runs_without_python_on_path(tmp_path):
+    import shutil
+    import subprocess
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    bash = shutil.which("bash")
+    assert bash
+    (bindir / "bash").symlink_to(bash)
+    template = tmp_path / "t.md"
+    template.write_text("echo hello $name\n", encoding="utf-8")
+    cmd = build_live_trampoline(template, {"name": "world"})
+    res = subprocess.run(
+        [bash, "-c", cmd], env={"PATH": str(bindir)}, capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr
+    assert "hello world" in res.stdout
 
 
 def test_context_hook_logs_and_error_have_no_token(env, caplog):

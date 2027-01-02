@@ -337,3 +337,21 @@ def test_enqueue_schema_has_requested_by() -> None:
     schema = _enqueue_schema()
     assert schema["properties"]["requested_by"]["type"] == "string"
     assert "requested_by" not in schema.get("required", [])
+
+
+def _order_text(env: _Env) -> str:
+    queue_dir = Path(env.paths.queue_dir)
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted(queue_dir.rglob("*.md")))
+    return text
+
+
+def test_shell_body_kept_as_sent(env: _Env) -> None:
+    body = "ts=$(date); echo $$ $ts"
+    env.enqueue([_shell(command=body)])
+    assert body in _order_text(env)
+
+
+def test_llm_prompt_kept_as_sent(env: _Env) -> None:
+    prompt = "cost $5 and $$ and $ts"
+    env.enqueue([_llm(prompt=prompt)])
+    assert prompt in _order_text(env)

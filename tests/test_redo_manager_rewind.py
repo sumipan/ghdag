@@ -295,3 +295,16 @@ def test_rewind_writes_audit_line(env):
     assert rec["event_type"] == "task_redo"
     assert rec["uuid"] == "c"
     assert rec["range"] == ["a", "b", "c"]
+
+
+def test_redo_command_path_with_space(env):
+    import subprocess
+
+    d = env.root / "my project"
+    d.mkdir()
+    (d / "instr.md").write_text("hello\n")
+    out = env.mgr.redo_command(f"cat < '{d / 'instr.md'}'", "claude", RedoLaunch(2, None, None))
+    assert "instr-redo2.md" in out
+    assert (d / "instr-redo2.md").is_file()
+    res = subprocess.run(["bash", "-c", out], capture_output=True, text=True, check=True)
+    assert res.stdout.startswith("hello")

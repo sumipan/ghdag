@@ -63,7 +63,7 @@ def render_template(template_path: Path, context: dict[str, str]) -> tuple[str, 
 def build_live_trampoline(template_path: Path | str, context: dict[str, str]) -> str:
     """Build a one-line bash trampoline that re-renders at execution time."""
     path = str(Path(template_path))
-    parts = ["python", "-m", "ghdag.workflow.render", path]
+    parts = [sys.executable, "-m", "ghdag.workflow.render", path]
     for key, value in context.items():
         parts.append(f"{key}={value}")
     return " ".join(shlex.quote(p) for p in parts)

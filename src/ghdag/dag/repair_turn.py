@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import logging
-import shlex
 from dataclasses import replace
 from pathlib import Path
 
 from ghdag.core.command import inject_resume
 from ghdag.core.engine_spec import ENGINE_SPECS
 from ghdag.core.models.metrics import FailureClass
-from ghdag.dag._process_host import _STDIN_REDIR_RE
+from ghdag.dag._process_host import find_stdin_redirect, replace_stdin_path
 from ghdag.dag._util import _runner_state_dir
 from ghdag.dag.completion import CompletionDecision, ContractErrorFact
 from ghdag.dag.models import DagConfig, Task
@@ -23,8 +22,10 @@ logger = logging.getLogger(__name__)
 
 
 def _replace_stdin_order(command: str, order_path: str) -> str:
-    quoted = shlex.quote(order_path)
-    return _STDIN_REDIR_RE.sub(f"< {quoted}", command, count=1)
+    redirect = find_stdin_redirect(command)
+    if redirect is None:
+        return command
+    return replace_stdin_path(command, redirect, order_path)
 
 
 def _repair_order_body(*, code: str, message: str, hint: str | None) -> str:

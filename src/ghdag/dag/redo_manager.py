@@ -42,6 +42,7 @@ from ghdag.core.vocabulary import FANOUT_SEPARATOR
 from ghdag.io import exec_jsonl, redo_state
 from ghdag.io.audit import write_task_redo_audit
 
+from ._process_host import find_stdin_redirect, replace_stdin_path
 from ._util import _runner_state_dir
 from .models import DagConfig, Task
 from .recover import prev_result_path, prev_timestamp
@@ -53,7 +54,6 @@ ENV_REASON_PATH = "GHDAG_REDO_REASON_PATH"
 ENV_PREVIOUS_RESULT = "GHDAG_REDO_PREVIOUS_RESULT"
 ENV_PREFIX = "GHDAG_REDO_"
 
-_STDIN_REDIR_RE = re.compile(r"(?<!<)<\s+(\S+)")
 _REDO_SUFFIX_RE = re.compile(r"-redo\d+$")
 
 
@@ -351,10 +351,10 @@ class RedoManager:
         spec = ENGINE_SPECS.get(engine) if isinstance(engine, str) else None
         if spec is None or spec.input_mode is InputMode.ARGV:
             return command
-        match = _STDIN_REDIR_RE.search(command)
-        if match is None:
+        redirect = find_stdin_redirect(command)
+        if redirect is None:
             return command
-        given = match.group(1)
+        given = redirect.path
         given_path = Path(given)
         base_stem = _REDO_SUFFIX_RE.sub("", given_path.stem)
         original = given_path.with_name(f"{base_stem}{given_path.suffix}")
@@ -381,4 +381,4 @@ class RedoManager:
             f"- Previous result of this step: {info.previous_result or '(none)'}\n"
         )
         redo_abs.write_text(text, encoding="utf-8")
-        return f"{command[: match.start(1)]}{redo_rel}{command[match.end(1):]}"
+        return replace_stdin_path(command, redirect, str(redo_rel))

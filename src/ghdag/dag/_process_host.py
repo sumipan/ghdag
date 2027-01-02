@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import shlex
 import signal
 import subprocess
@@ -160,7 +159,7 @@ def plan_node_inputs(
             resolved, rel = _normalize_rel(order_path, base_dir)
             _read_non_empty(resolved)
             by_rel[rel] = resolved
-            parts[-1] = shlex.quote(rel)
+            parts[-1] = rel
             command_out = shlex.join(parts)
 
     files = tuple((by_rel[rel], rel) for rel in sorted(by_rel))
@@ -283,17 +282,129 @@ def _encode_push_payload(files: Sequence[tuple[Path, str]]) -> bytes:
         chunks.append(data)
     return b"".join(chunks)
 
-_STDIN_REDIR_RE = re.compile(r"(?<!<)<\s+(\S+)")
+@dataclass(frozen=True)
+class StdinRedirect:
+    """A ``< file`` stdin redirect found in a command string."""
+
+    path: str  # the redirect target with shell quoting removed
+    start: int  # index of the "<" in the command
+    end: int  # index just after the target word in the command
+
+
+_WORD_END = frozenset(" \t\n;|&<>()")
+
+
+def _read_redirect_word(command: str, pos: int) -> tuple[str, int] | None:
+    """Read one shell word at *pos*; ``None`` when a quote is not closed."""
+    out: list[str] = []
+    n = len(command)
+    i = pos
+    while i < n:
+        ch = command[i]
+        if ch in _WORD_END:
+            break
+        if ch == "\\":
+            if i + 1 >= n:
+                out.append(ch)
+                i += 1
+                continue
+            out.append(command[i + 1])
+            i += 2
+        elif ch == "'":
+            close = command.find("'", i + 1)
+            if close < 0:
+                return None
+            out.append(command[i + 1 : close])
+            i = close + 1
+        elif ch == '"':
+            i += 1
+            while True:
+                if i >= n:
+                    return None
+                c = command[i]
+                if c == '"':
+                    i += 1
+                    break
+                if c == "\\" and i + 1 < n:
+                    out.append(command[i + 1])
+                    i += 2
+                else:
+                    out.append(c)
+                    i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out), i
+
+
+def find_stdin_redirect(command: str) -> StdinRedirect | None:
+    """Find the first ``< file`` stdin redirect, honoring shell quoting.
+
+    Here-documents and here-strings, a ``<`` inside quotes or escaped with a
+    backslash, and ``<`` without following blanks are not redirects.
+    """
+    n = len(command)
+    i = 0
+    while i < n:
+        ch = command[i]
+        if ch == "\\":
+            i += 2
+        elif ch == "'":
+            close = command.find("'", i + 1)
+            if close < 0:
+                return None
+            i = close + 1
+        elif ch == '"':
+            i += 1
+            while True:
+                if i >= n:
+                    return None
+                if command[i] == "\\":
+                    i += 2
+                elif command[i] == '"':
+                    i += 1
+                    break
+                else:
+                    i += 1
+        elif ch == "<":
+            run_end = i
+            while run_end < n and command[run_end] == "<":
+                run_end += 1
+            if run_end - i > 1 or run_end >= n or command[run_end] not in " \t":
+                i = run_end
+                continue
+            word_start = run_end
+            while word_start < n and command[word_start] in " \t":
+                word_start += 1
+            word = _read_redirect_word(command, word_start)
+            if word is None:
+                return None
+            path, end = word
+            if end == word_start or not path:
+                i = max(end, word_start)
+                continue
+            return StdinRedirect(path=path, start=i, end=end)
+        else:
+            i += 1
+    return None
+
+
+def replace_stdin_path(command: str, redirect: StdinRedirect, new_path: str) -> str:
+    """Return *command* with the redirect target replaced by *new_path*."""
+    return (
+        command[: redirect.start]
+        + "< "
+        + shlex.quote(new_path)
+        + command[redirect.end :]
+    )
 
 
 def split_stdin_redirect(command: str) -> tuple[str, str | None]:
     """Split a leading stdin redirect from *command* if present."""
-    match = _STDIN_REDIR_RE.search(command)
-    if match is None:
+    redirect = find_stdin_redirect(command)
+    if redirect is None:
         return command, None
-    path = match.group(1)
-    remainder = _STDIN_REDIR_RE.sub("", command, count=1)
-    return remainder, path
+    return command[: redirect.start] + command[redirect.end :], redirect.path
 
 
 def build_wrapper_script() -> str:

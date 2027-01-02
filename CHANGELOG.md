@@ -7,8 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- A `shell` command sent through the MCP tool `ghdag_enqueue` is no longer expanded as a template: the order file holds the text as sent, so write `$` where `$$` was written.
+
 ### Fixed
 
+- The stdin input check, SSH launch, audit, repair and redo now read a `< file` redirect with shell quoting: `awk '$1 < 5' data.txt` no longer ends as `SKIPPED_MISSING_INPUT`, and a quoted order path with a space is read whole.
+- An argv order path with a space is no longer quoted twice when it is pushed to a node.
+- `render: live` steps run the trampoline with the interpreter that runs ghdag, so they no longer need a `python` command on `PATH`.
 - A fan-out child id must now consist of ASCII letters, digits, `_` and `-`; other ids (for example with `/` or `.`) are refused at parse time instead of writing files outside the queue directory.
 - `depends` of a command child in a reply block is kept in its queued record, so the child waits for its siblings.
 - `GitHubClient` no longer sends the `Authorization` header to another scheme, host or port when a request is redirected.

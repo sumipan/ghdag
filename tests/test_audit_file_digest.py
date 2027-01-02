@@ -251,3 +251,14 @@ def test_hook_leaves_out_result_event_count_when_none(tmp_path, audit):
     task = Task(uuid="u", command="claude -p < order.md | tee result.md")
     hooks.on_task_success("u", task, replace(metrics(), result_event_count=None))
     assert "result_event_count" not in last(audit)
+
+
+def test_order_digest_for_path_with_space(tmp_path, audit):
+    d = tmp_path / "my project"
+    d.mkdir()
+    (d / "order.md").write_bytes(b"original")
+    (d / "order-redo1.md").write_bytes(b"redo")
+    hooks = AuditHooks(audit_path=audit, cwd=tmp_path)
+    task = Task(uuid="u", command=f"claude < '{d / 'order-redo1.md'}' | tee r.md")
+    hooks.on_task_success("u", task, metrics())
+    assert last(audit)["order_sha256"] == sha(b"original")
