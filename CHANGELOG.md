@@ -7,13 +7,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## 0.171.3 - 2027-01-02
+
 ### Changed
 
 - WARNING messages under `src/ghdag` now end with the next step. These records are lowered: `ghdag.dag.orphans`: "invalid `started_at`" → INFO; `ghdag.dag.redo_manager`: "interrupted redo rewind" → INFO; `ghdag.dag.task_launcher`: "stall guard SIGTERM" → INFO; `ghdag.dag.task_launcher`: "SIGKILL after grace period" → INFO; `ghdag.github_client`: "failed to serialize ETag cache entry" → DEBUG; `ghdag.llm.engines`: "[stall-guard] engine=cursor sent SIGTERM" → INFO; `ghdag.workflow.dispatcher`: "poll_once: list_all_issues(open) rate limited" → INFO.
+- dag: share runner path, first-line and timestamp helpers
 
 ### Fixed
 
 - `read_audit_records`, `read_task_exit_events` and `read_quota_reports` now log a warning (path, count, first reason) for unreadable lines they skip; an unfinished last line is logged at debug. `read_task_exit_events` no longer returns non-object lines or raises `AttributeError` on them.
+- io: log skipped unreadable lines in audit and quota JSONL readers
+- dag: keep TaskLauncher._pid_path delegate and restore tests
+- dag: end warning messages with the next step and lower handled records to info
+- dag: end launcher, gate and record warnings with the next step
+- io: end audit, atomic, done, counts and exec warnings with the next step
+- logging: end warnings in client, engines, dispatcher, render and metrics with the next step
 
 ## 0.171.2 - 2027-01-01
 
